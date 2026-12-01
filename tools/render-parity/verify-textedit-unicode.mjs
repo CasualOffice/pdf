@@ -14,7 +14,15 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+
+// Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
+// whatever the writer's serialization (object streams hide names in raw bytes).
+function pdfObjects(file) {
+  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('\\n'.join(d.xref_object(i) for i in range(1, d.xref_length())))", file], { maxBuffer: 64 * 1024 * 1024 }));
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 const MIME = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.pdf':'application/pdf','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json' };
@@ -56,7 +64,7 @@ try {
   assert(dirty > 0, 'CJK edit applied (doc dirty) — did NOT fail-closed');
   const [dl] = await Promise.all([ page.waitForEvent('download', { timeout: 20000 }), page.getByRole('button', { name: /Download changes/ }).click() ]);
   await dl.saveAs('/tmp/ui-unicode.pdf');
-  const bytes = await readFile('/tmp/ui-unicode.pdf');
+  const bytes = pdfObjects('/tmp/ui-unicode.pdf');
   const hasCID = bytes.includes('CIDFontType2');
   console.log('output size', bytes.length, '| CIDFontType2 embedded:', hasCID);
   assert(hasCID, 'a CID font was embedded for the CJK text (Noto Sans SC) — glyphs render, not tofu/fail');

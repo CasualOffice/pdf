@@ -8,7 +8,15 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+
+// Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
+// whatever the writer's serialization (object streams hide names in raw bytes).
+function pdfObjects(file) {
+  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('\\n'.join(d.xref_object(i) for i in range(1, d.xref_length())))", file], { maxBuffer: 64 * 1024 * 1024 }));
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 const fixtures = resolve(here, 'fixtures');
@@ -55,7 +63,7 @@ try {
   await page.waitForTimeout(600);
   const [dl] = await Promise.all([ page.waitForEvent('download', { timeout: 20000 }), page.keyboard.press('Meta+s') ]);
   await dl.saveAs('/tmp/ui-gf.pdf');
-  const bytes = await readFile('/tmp/ui-gf.pdf');
+  const bytes = pdfObjects('/tmp/ui-gf.pdf');
   console.log('output size', bytes.length, '| has Roboto:', bytes.includes('Roboto'), '| has Helvetica:', bytes.includes('Helvetica'));
   assert(!bytes.includes('Helvetica'), 'no standard Helvetica substitute → the Roboto Google Font was matched + embedded');
   assert(bytes.includes('Roboto'), 'Roboto font present in the output');

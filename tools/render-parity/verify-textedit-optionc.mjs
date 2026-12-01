@@ -8,7 +8,15 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+
+// Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
+// whatever the writer's serialization (object streams hide names in raw bytes).
+function pdfObjects(file) {
+  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('\\n'.join(d.xref_object(i) for i in range(1, d.xref_length())))", file], { maxBuffer: 64 * 1024 * 1024 }));
+}
+
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -58,7 +66,7 @@ try {
   ]);
   const path = '/tmp/ui-optionc.pdf';
   await dl.saveAs(path);
-  const bytes = await readFile(path);
+  const bytes = pdfObjects(path);
   const hasArimo = bytes.includes('Arimo'); // Buffer.includes(string) — embedded font name
   console.log('output contains "Arimo":', hasArimo, '| size', bytes.length);
   assert(hasArimo, 'matched Arimo font is EMBEDDED (typeface preserved, not a standard-14 substitute)');

@@ -23,6 +23,8 @@ try{
   // Mode must still be active: the "Edit text:" run buttons re-appear WITHOUT re-clicking the tool.
   const runsAfter = await page.getByRole('button',{name:/Edit text:/}).count();
   assert(runsAfter > 0, 'text-edit mode persisted after commit (run boxes still present — no remount)');
+  // The commit repaints ONLY the edited page (no whole-document reload per edit).
+  assert(await page.locator('[data-testid=page-patch]').count() === 1, 'commit repainted just the edited page (one page patch, no full reload)');
   // And a SECOND edit works.
   const run2 = page.getByRole('button',{name:/Edit text: first edit done/});
   await run2.first().click();

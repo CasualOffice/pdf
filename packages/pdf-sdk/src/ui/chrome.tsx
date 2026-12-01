@@ -3177,7 +3177,18 @@ export function Viewer({
   useEffect(() => {
     if (!apiRef) return;
     apiRef.current = {
-      download: () => exportCap?.download(),
+      download: () => {
+        if (textEditingRef.current && editDirtyRef.current && editBytesRef.current) {
+          const url = URL.createObjectURL(new Blob([editBytesRef.current.slice() as BlobPart], { type: 'application/pdf' }));
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'document.pdf';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          return;
+        }
+        exportCap?.download();
+      },
       canUndo: () => textEditingRef.current
         ? textEditUndoStackRef.current.length > 0
         : history?.canUndo() ?? false,
@@ -3191,8 +3202,7 @@ export function Viewer({
           const prev = textEditUndoStackRef.current.pop()!;
           if (curr) textEditRedoStackRef.current.push(curr);
           editBytesRef.current = prev; setEditBytes(prev);
-          const buf = prev.buffer.slice(prev.byteOffset, prev.byteOffset + prev.byteLength) as ArrayBuffer;
-          void docCapRef.current?.openDocumentBuffer({ buffer: buf, name: 'edited.pdf', autoActivate: true }).toPromise();
+          void repatchRef.current(prev);
         } else { history?.undo(); }
       },
       redo: () => {
@@ -3202,8 +3212,7 @@ export function Viewer({
           const next = textEditRedoStackRef.current.pop()!;
           if (curr) textEditUndoStackRef.current.push(curr);
           editBytesRef.current = next; setEditBytes(next);
-          const buf = next.buffer.slice(next.byteOffset, next.byteOffset + next.byteLength) as ArrayBuffer;
-          void docCapRef.current?.openDocumentBuffer({ buffer: buf, name: 'edited.pdf', autoActivate: true }).toPromise();
+          void repatchRef.current(next);
         } else { history?.redo(); }
       },
       deleteSelection: () => {
@@ -3228,6 +3237,8 @@ export function Viewer({
         });
       },
       getBytes: async () => {
+        // Text edits live in memory until the tool closes — export those bytes.
+        if (textEditingRef.current && editDirtyRef.current && editBytesRef.current) return editBytesRef.current.slice();
         if (!exportCap) return null;
         const ab = await exportCap.saveAsCopy().toPromise();
         return ab ? new Uint8Array(ab) : null;
@@ -3388,8 +3399,16 @@ export function Viewer({
   // underneath it (two placement banners, leaked editBytes).
   const deactivateTextEdit = () => {
     if (!textEditing) return;
-    if (editDirtyRef.current && editBytesRef.current && onDocumentReplacedRef.current) {
-      onDocumentReplacedRef.current(editBytesRef.current);
+    if (editDirtyRef.current && editBytesRef.current) {
+      // The ONE document reload of an editing session. Page patches stay up
+      // until the reloaded document replaces them (no flash of old text).
+      if (onDocumentReplacedRef.current) onDocumentReplacedRef.current(editBytesRef.current);
+      else {
+        const b = editBytesRef.current;
+        void docCap?.openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true }).toPromise().then(clearPatches);
+      }
+    } else {
+      clearPatches();
     }
     setTextEditing(false);
     editBytesRef.current = null; setEditBytes(null);
@@ -3537,6 +3556,51 @@ export function Viewer({
   // render behind, so it may call onCommit directly mid-commit; this catches it.
   const commitInFlightRef = useRef(false);
   const pendingParentCommitRef = useRef<[number, number, number[], string] | null>(null);
+  // ── Per-page repaint for text edits ──────────────────────────────────────
+  // pageIndex → object URL of that page rendered from the edited bytes, shown
+  // over the viewer's (stale) page bitmap until the single reload on exit.
+  const [pagePatches, setPagePatches] = useState<Record<number, string>>({});
+  const pagePatchesRef = useRef(pagePatches);
+  pagePatchesRef.current = pagePatches;
+  const clearPatches = useCallback(() => {
+    setPagePatches((cur) => {
+      Object.values(cur).forEach((u) => URL.revokeObjectURL(u));
+      return {};
+    });
+  }, []);
+  useEffect(() => () => Object.values(pagePatchesRef.current).forEach((u) => URL.revokeObjectURL(u)), []);
+  const patchPage = async (bytes: Uint8Array, pageIndex: number) => {
+    const size = docCapRef.current?.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    const widthPx = Math.min(3000, (size?.width ?? 612) * 2 * dpr); // ~144dpi × DPR: crisp at normal zooms
+    const { renderPageImage } = await import('../textedit-pdfium');
+    const url = URL.createObjectURL(await renderPageImage(bytes, pageIndex, widthPx));
+    setPagePatches((cur) => {
+      if (cur[pageIndex]) URL.revokeObjectURL(cur[pageIndex]);
+      return { ...cur, [pageIndex]: url };
+    });
+  };
+  // Search runs against the viewer's loaded document, which doesn't include text
+  // edits yet (they're repainted per page). Opening Find syncs ONCE: load the
+  // edited bytes, then drop the patches (the reloaded pages show the edits).
+  const syncedBytesRef = useRef<Uint8Array | null>(null);
+  useEffect(() => {
+    if (!searchOpen || !textEditingRef.current || !editDirtyRef.current) return;
+    const b = editBytesRef.current;
+    if (!b || syncedBytesRef.current === b || !docCapRef.current) return;
+    syncedBytesRef.current = b;
+    void docCapRef.current
+      .openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true })
+      .toPromise()
+      .then(() => clearPatches());
+  }, [searchOpen, editBytes, clearPatches]);
+
+  // Undo/redo swap whole byte states — repaint every page an edit has touched.
+  const repatchRef = useRef<(bytes: Uint8Array) => Promise<void>>(async () => {});
+  repatchRef.current = async (bytes: Uint8Array) => {
+    for (const k of Object.keys(pagePatchesRef.current)) await patchPage(bytes, Number(k));
+  };
+
   const commitTextEdit = async (pageIndex: number, objectIndex: number, objectIndices: number[], newText: string) => {
     if (!editBytesRef.current || !docCap) return;
     if (commitInFlightRef.current) {
@@ -3569,8 +3633,10 @@ export function Viewer({
           // — the original glyphs are rasterized away, not merely covered.
           const size = docCap.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
           if (!size) throw new Error('Could not read the page size for a secure edit.');
-          const blob = await renderCap.forDocument(documentId).renderPage({ pageIndex, options: { scaleFactor: SCALE, withAnnotations: true } }).toPromise();
-          if (!blob) throw new Error(`Could not render page ${pageIndex + 1} to bake the edit.`);
+          // Render from the CURRENT edited bytes (the viewer may still show the
+          // pre-edit page — edits repaint per page instead of reloading).
+          const { renderPageImage } = await import('../textedit-pdfium');
+          const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width * SCALE, { withAnnotations: true });
           const pad = Math.max(0.5, run.fontSizePt * 0.06);
           const png = await flattenPageWithOverlay(blob, {
             x: (run.left - pad) / size.width,
@@ -3597,7 +3663,8 @@ export function Viewer({
           const size = docCap.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
           if (renderCap && size) {
             try {
-              const blob = await renderCap.forDocument(documentId).renderPage({ pageIndex, options: { scaleFactor: 1, withAnnotations: true } }).toPromise();
+              const { renderPageImage } = await import('../textedit-pdfium');
+              const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width, { withAnnotations: true });
               const pad = Math.max(0.5, run.fontSizePt * 0.06);
               if (blob) {
                 bgColor = (await sampleBgFromBlob(blob, {
@@ -3640,11 +3707,10 @@ export function Viewer({
         const { editTextRun } = await import('../textedit-pdfium');
         ({ bytes: out, substituted, residual } = await editTextRun(editBytesRef.current, pageIndex, objectIndex, objectIndices, newText));
       }
-      // Use openDocumentBuffer (not onDocumentReplaced) so the Viewer stays mounted
-      // and the user can keep editing without re-clicking the tool. The text layer
-      // re-index via onDocumentReplaced is deferred to when they exit text-edit mode.
-      const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
-      await docCap.openDocumentBuffer({ buffer, name: 'edited.pdf', autoActivate: true }).toPromise();
+      // Repaint ONLY the edited page from the new bytes (no document reload, no
+      // re-render of every page). The document itself is reloaded once, when the
+      // user leaves text editing (deactivateTextEdit → onDocumentReplaced).
+      await patchPage(out, pageIndex);
       // Push pre-commit bytes onto the per-session undo stack (cap at 20 to bound memory).
       const prev = editBytesRef.current;
       if (prev) {
@@ -4048,6 +4114,9 @@ export function Viewer({
                     {/* EmbedPDF types RenderLayer props as HTMLAttributes (no `alt`),
                         so name the rendered page image via aria-label for WCAG image-alt. */}
                     <RenderLayer documentId={documentId} pageIndex={pageIndex} aria-label={`Page ${pageIndex + 1}`} />
+                    {pagePatches[pageIndex] && (
+                      <img className="cpdf__pagepatch" src={pagePatches[pageIndex]} alt="" aria-hidden="true" data-testid="page-patch" />
+                    )}
                     <SearchLayer documentId={documentId} pageIndex={pageIndex} />
                     {/* Text selection is needed in View mode (read/copy) and when a
                         text-markup tool is active (highlight/underline/… select text

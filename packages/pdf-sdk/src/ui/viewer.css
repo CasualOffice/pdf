@@ -1988,6 +1988,17 @@
 }
 
 
+/* A text-edited page, repainted from the in-memory bytes, sits exactly over the
+   viewer's page bitmap until the single reload when text editing ends. */
+.cpdf__pagepatch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* The page area: holds the scroller and the floating view bar. */
 .cpdf__stage {
   position: relative;

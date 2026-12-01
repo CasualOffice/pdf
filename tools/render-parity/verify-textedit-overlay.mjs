@@ -9,8 +9,15 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execSync, execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+
+// Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
+// whatever the writer's serialization (object streams hide names in raw bytes).
+function pdfObjects(file) {
+  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('\\n'.join(d.xref_object(i) for i in range(1, d.xref_length())))", file], { maxBuffer: 64 * 1024 * 1024 }));
+}
+
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -68,7 +75,7 @@ try {
     page.keyboard.press('Meta+s'),
   ]);
   await dl.saveAs('/tmp/ui-overlay.pdf');
-  const bytes = await readFile('/tmp/ui-overlay.pdf');
+  const bytes = pdfObjects('/tmp/ui-overlay.pdf');
   const text = execSync(`python3 ${join(here, 'extract-text.py')} /tmp/ui-overlay.pdf`, { maxBuffer: 64 * 1024 * 1024 }).toString();
   console.log('extracted (first 160):', JSON.stringify(text.slice(0, 160)));
   // The new overlay text was drawn on top. The sample's run is Helvetica → Option
