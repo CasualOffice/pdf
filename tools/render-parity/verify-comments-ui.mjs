@@ -47,7 +47,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
 
   // Switch to Edit mode so comments can be authored.
-  await page.locator('[aria-label="Edit mode"]').click();
+  await page.getByRole('button', { name: /^Mode:/ }).click(); await page.getByRole('menuitemradio', { name: 'Edit mode' }).click();
   // Open the Comments rail panel.
   await page.locator('[aria-label="Comments & annotations"]').click();
   const input = page.locator('[data-testid=comment-new-input]');

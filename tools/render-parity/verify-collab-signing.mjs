@@ -56,7 +56,7 @@ async function openClient() {
   page.on('pageerror', (e) => console.log('PAGEERROR', String(e)));
   await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
-  await page.getByRole('tab', { name: 'Edit mode' }).click(); // request form + sign need Edit
+  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click()); // request form + sign need Edit
   await page.waitForTimeout(200);
   await page.getByRole('button', { name: 'Request signatures' }).click(); // open the Signatures panel
   return { ctx, page };

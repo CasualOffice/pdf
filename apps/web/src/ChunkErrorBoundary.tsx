@@ -33,8 +33,8 @@ export class ChunkErrorBoundary extends Component<Props, State> {
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     return (
-      <div style={{ padding: 'var(--space-4, 16px)', fontSize: 13, color: 'var(--color-text-secondary, #667)', lineHeight: 1.5 }}>
-        <p style={{ margin: '0 0 10px' }}>
+      <div style={{ padding: 'var(--space-4, 1rem)', fontSize: 'var(--text-sm, 0.8125rem)', color: 'var(--color-text-secondary, #454d5a)', lineHeight: 1.5 }}>
+        <p style={{ margin: '0 0 0.625rem' }}>
           {this.props.label ?? 'This feature'} couldn’t load — the app may have updated since you opened the page.
         </p>
         <button

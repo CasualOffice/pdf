@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { Buffer } from 'buffer';
 if (!(globalThis as { Buffer?: unknown }).Buffer) (globalThis as { Buffer?: unknown }).Buffer = Buffer;
 import './desk-bridge-bootstrap';
-// Self-host Inter (OFL-1.1) — the neobrutalist system's heavy sans. Variable font
+// Self-host Inter (OFL-1.1) — the UI typeface. Variable font
 // covers 450 body → 700 heavy display. Offline-safe (bundled, no CDN), matching the
 // Casual Office suite (Drive/Docs). Without this, --font-sans fell back to system UI.
 import '@fontsource-variable/inter';
@@ -16,7 +16,7 @@ import '@fontsource-variable/inter';
 // once, before app styles, so component vars resolve. There is no ThemeProvider;
 // dark mode is opt-in via data-theme="dark" on an ancestor.
 import '@schnsrw/design-system/tokens.css';
-import './neobrutal.css'; // neobrutalist token override (after design-system, before app styles)
+import './theme.css'; // Signal theme tokens (after design-system, before app styles)
 import './styles.css';
 import { App } from './App';
 

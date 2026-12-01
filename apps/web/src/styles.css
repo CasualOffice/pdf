@@ -13,7 +13,7 @@ body,
 }
 
 body {
-  font: 14px/1.4 var(--font-sans, -apple-system, system-ui, 'Segoe UI', sans-serif);
+  font: 0.875rem/1.4 var(--font-sans, -apple-system, system-ui, 'Segoe UI', sans-serif);
   color: var(--color-text, #1b1c1f);
   background: var(--color-surface-strip, #eef1f5);
 }
@@ -28,8 +28,8 @@ body {
 .recoverybar {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
-  padding: 8px var(--space-3, 12px);
+  gap: var(--space-2, 0.5rem);
+  padding: 0.5rem var(--space-3, 0.75rem);
   background: var(--color-warning-soft, #fff4d6);
   color: var(--color-text, #1b1c1f);
   box-shadow: var(--shadow-1, 0 1px 4px rgba(0, 0, 0, 0.08));
@@ -44,8 +44,8 @@ body {
 }
 .recoverybar__btn {
   flex: none;
-  height: 30px;
-  padding: 0 12px;
+  height: 1.875rem;
+  padding: 0 0.75rem;
   border: 1px solid var(--color-border, #d4d7dd);
   border-radius: 8px;
   background: var(--color-surface-raised, #fff);
@@ -72,9 +72,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4, 16px);
-  height: 52px;
-  padding: 0 var(--space-3, 12px);
+  gap: var(--space-4, 1rem);
+  height: 3.25rem;
+  padding: 0 var(--space-3, 0.75rem);
   background: var(--color-surface-raised, #fff);
   box-shadow: var(--shadow-1, 0 1px 4px rgba(0, 0, 0, 0.08));
   z-index: 30;
@@ -82,7 +82,7 @@ body {
 .appbar__left {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2, 0.5rem);
   min-width: 0;
 }
 .appbar__logo {
@@ -90,14 +90,14 @@ body {
   border-radius: 6px;
 }
 .appbar__title {
-  font: 600 15px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 600 0.9375rem/1.3 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text, #1b1c1f);
   border: none;
   background: transparent;
-  padding: 3px 6px;
+  padding: 0.1875rem 0.375rem;
   border-radius: 6px;
   field-sizing: content;
-  min-width: 60px;
+  min-width: 3.75rem;
   max-width: 38vw;
 }
 .appbar__title:hover {
@@ -110,24 +110,24 @@ body {
 }
 .appbar__dirty {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 0.4375rem;
+  height: 0.4375rem;
   border-radius: 50%;
   background: var(--color-warning, #f5a623);
   flex: none;
-  margin-left: -4px;
+  margin-left: -0.25rem;
 }
 .appbar__sigstatus {
   flex: none;
-  height: 22px;
+  height: 1.375rem;
   display: inline-flex;
   align-items: center;
-  padding: 0 8px;
+  padding: 0 0.5rem;
   border: 1px solid var(--color-border, #d4d7dd);
   border-radius: 6px;
   color: var(--color-text-secondary, #555);
   background: var(--color-surface, #fff);
-  font: 600 11px/1 var(--font-sans, system-ui, sans-serif);
+  font: 600 0.6875rem/1 var(--font-sans, system-ui, sans-serif);
 }
 .appbar__sigstatus[data-state='certified'],
 .appbar__sigstatus[data-state='signed'] {
@@ -157,14 +157,14 @@ button.appbar__sigstatus:focus-visible {
 .appbar__quick {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
+  gap: 0.3125rem;
+  height: 1.875rem;
+  padding: 0 0.625rem;
   border: 1px solid var(--color-border, #d4d7dd);
   border-radius: var(--radius-md, 8px);
   background: var(--color-surface-raised, #fff);
   color: var(--color-text-secondary, #444);
-  font: 500 13px/1 var(--font-sans, system-ui, sans-serif);
+  font: 500 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
   white-space: nowrap;
@@ -192,19 +192,19 @@ button.appbar__sigstatus:focus-visible {
 /* Vertical separator between quick buttons and mode control. */
 .appbar__sep {
   width: 1px;
-  height: 22px;
+  height: 1.375rem;
   background: var(--color-divider, rgba(0,0,0,0.1));
   flex: none;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 37.5rem) {
   .appbar__quick span { display: none; }
-  .appbar__quick { padding: 0 8px; }
+  .appbar__quick { padding: 0 0.5rem; }
   .appbar__sep { display: none; }
   .appbar__sigstatus { display: none; }
   .appbar {
-    gap: 6px;
-    padding: 0 8px;
+    gap: 0.375rem;
+    padding: 0 0.5rem;
   }
   .appbar__left {
     flex: 0 1 auto;
@@ -213,7 +213,7 @@ button.appbar__sigstatus:focus-visible {
     display: none;
   }
   .appbar__actions {
-    gap: 4px;
+    gap: 0.25rem;
   }
   .appbar__avatar {
     display: none;
@@ -223,14 +223,14 @@ button.appbar__sigstatus:focus-visible {
 .appbar__actions {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2, 0.5rem);
 }
 .appbar__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
   border: none;
   background: transparent;
   color: var(--color-text-secondary, #444);
@@ -249,53 +249,13 @@ button.appbar__sigstatus:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   border-radius: 50%;
   background: var(--color-accent);
-  border: 2px solid var(--color-border);
+  border: 1px solid var(--color-border);
   color: var(--color-text-on-accent, #fff);
-  font: 700 13px/1 var(--font-sans, system-ui, sans-serif);
-}
-
-/* ── Mode segmented control (View / Suggest / Edit) ─────────────────────── */
-.modeseg {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  background: var(--color-surface-alt, rgba(0, 0, 0, 0.05));
-  border-radius: var(--radius-pill, 999px);
-}
-.modeseg__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary, #555);
-  border-radius: var(--radius-pill, 999px);
-  font: 600 13px/1 var(--font-sans, system-ui, sans-serif);
-  cursor: pointer;
-}
-.modeseg__btn:hover {
-  color: var(--color-text, #111);
-}
-.modeseg__btn[data-active='true'] {
-  background: var(--color-surface-raised, #fff);
-  color: var(--color-accent, #4658ff);
-  box-shadow: var(--shadow-1, 0 1px 3px rgba(0, 0, 0, 0.12));
-}
-.modeseg__btn:focus-visible {
-  outline: 2px solid var(--color-focus-ring, #4658ff);
-  outline-offset: 2px;
-}
-@media (max-width: 720px) {
-  .modeseg__btn span {
-    display: none;
-  }
+  font: 700 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
 }
 
 /* ── Menu (hamburger) ───────────────────────────────────────────────────── */
@@ -309,9 +269,9 @@ button.appbar__sigstatus:focus-visible {
 .menubar__btn {
   border: none;
   background: transparent;
-  padding: 2px 8px;
+  padding: 2px 0.5rem;
   border-radius: 6px;
-  font: 500 13px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 500 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text-secondary, #444);
   cursor: pointer;
 }
@@ -319,8 +279,8 @@ button.appbar__sigstatus:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
   border-radius: 50%;
   padding: 0;
 }
@@ -335,11 +295,11 @@ button.appbar__sigstatus:focus-visible {
 }
 .menubar__dropdown {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 0.25rem);
   left: 0;
   z-index: 50;
-  min-width: 240px;
-  padding: 6px;
+  min-width: 15rem;
+  padding: 0.375rem;
   background: var(--color-surface-raised, #fff);
   border-radius: var(--radius-lg, 12px);
   box-shadow: var(--shadow-3, 0 8px 28px rgba(0, 0, 0, 0.18));
@@ -347,14 +307,14 @@ button.appbar__sigstatus:focus-visible {
 .menubar__item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   width: 100%;
-  padding: 7px 12px 7px 6px;
+  padding: 0.4375rem 0.75rem 0.4375rem 0.375rem;
   border: none;
   background: transparent;
   border-radius: 7px;
   color: var(--color-text, #111);
-  font: 400 13px/1 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
   text-align: left;
   cursor: pointer;
 }
@@ -370,7 +330,7 @@ button.appbar__sigstatus:focus-visible {
   outline-offset: -2px;
 }
 .menubar__check {
-  width: 16px;
+  width: 1rem;
   display: inline-flex;
   justify-content: center;
   color: var(--color-accent, #4658ff);
@@ -380,12 +340,12 @@ button.appbar__sigstatus:focus-visible {
 }
 .menubar__item-sc {
   color: var(--color-text-secondary, #555);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 .menubar__divider {
   height: 1px;
-  margin: 6px 4px;
+  margin: 0.375rem 0.25rem;
   background: var(--color-divider, rgba(0, 0, 0, 0.08));
 }
 
@@ -405,8 +365,8 @@ button.appbar__sigstatus:focus-visible {
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: 24px;
-  gap: 24px;
+  padding: 1.5rem;
+  gap: 1.5rem;
   text-align: center;
 }
 .welcome__logo {
@@ -416,28 +376,28 @@ button.appbar__sigstatus:focus-visible {
 .welcome__hero {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0.375rem;
 }
 .welcome__title {
   margin: 0;
-  font: 700 28px/1.2 var(--font-sans, system-ui, sans-serif);
+  font: 700 1.75rem/1.2 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text, #1b1c1f);
 }
 .welcome__sub {
   margin: 0;
-  font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+  font: 0.875rem/1.5 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text-secondary, #6b7280);
 }
 .welcome__dropzone {
   width: 100%;
-  max-width: 420px;
-  padding: 44px 32px;
+  max-width: 26.25rem;
+  padding: 2.75rem 2rem;
   border: 2px dashed var(--color-border, #d4d7dd);
   border-radius: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   cursor: pointer;
   color: var(--color-text-secondary, #6b7280);
   transition: border-color 120ms, background 120ms, color 120ms;
@@ -450,26 +410,26 @@ button.appbar__sigstatus:focus-visible {
   color: var(--color-accent, #4658ff);
 }
 .welcome__drop-label {
-  font: 600 15px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 600 0.9375rem/1.4 var(--font-sans, system-ui, sans-serif);
 }
 .welcome__drop-hint {
-  font: 13px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 0.8125rem/1.4 var(--font-sans, system-ui, sans-serif);
   opacity: 0.75;
 }
 .welcome__actions {
   display: flex;
-  gap: 10px;
+  gap: 0.625rem;
   flex-wrap: wrap;
   justify-content: center;
 }
 .welcome__btn {
-  height: 40px;
-  padding: 0 20px;
+  height: 2.5rem;
+  padding: 0 1.25rem;
   border: 1px solid var(--color-border, #d4d7dd);
   border-radius: 10px;
   background: var(--color-surface-raised, #fff);
   color: var(--color-text, #1b1c1f);
-  font: 500 14px/1 var(--font-sans, system-ui, sans-serif);
+  font: 500 0.875rem/1 var(--font-sans, system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
   transition: background 100ms, border-color 100ms;
@@ -511,13 +471,13 @@ button.appbar__sigstatus:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 28px 40px;
+  gap: 0.75rem;
+  padding: 1.75rem 2.5rem;
   background: var(--color-surface-raised, #fff);
   border-radius: 14px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
   color: var(--color-accent, #4658ff);
-  font: 700 16px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 700 1rem/1.3 var(--font-sans, system-ui, sans-serif);
 }
 
 /* ── About dialog ───────────────────────────────────────────────────────── */
@@ -531,28 +491,28 @@ button.appbar__sigstatus:focus-visible {
   background: var(--color-scrim, rgba(0, 0, 0, 0.45));
 }
 .dialog {
-  width: 400px;
-  max-width: calc(100% - 32px);
-  padding: 28px 24px;
+  width: 25rem;
+  max-width: calc(100% - 2rem);
+  padding: 1.75rem 1.5rem;
   text-align: center;
   background: var(--color-surface-raised, #fff);
   border-radius: var(--radius-xl, 18px);
   box-shadow: var(--shadow-4, 0 20px 60px rgba(0, 0, 0, 0.3));
 }
 .dialog__title {
-  margin: 12px 0 8px;
-  font: 700 20px/1.2 var(--font-sans, system-ui, sans-serif);
+  margin: 0.75rem 0 0.5rem;
+  font: 700 1.25rem/1.2 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text, #111);
 }
 .dialog__body {
-  margin: 0 0 12px;
+  margin: 0 0 0.75rem;
   color: var(--color-text-secondary, #444);
-  font: 400 13px/1.5 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.8125rem/1.5 var(--font-sans, system-ui, sans-serif);
 }
 .dialog__shortcuts {
-  margin: 0 0 18px;
+  margin: 0 0 1.125rem;
   text-align: left;
-  font: 400 12px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.75rem/1.4 var(--font-sans, system-ui, sans-serif);
   border: 1px solid var(--color-border, #e0e3e8);
   border-radius: 10px;
   overflow: hidden;
@@ -561,8 +521,8 @@ button.appbar__sigstatus:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px;
+  gap: 0.75rem;
+  padding: 0.375rem 0.75rem;
   border-bottom: 1px solid var(--color-border, #e0e3e8);
 }
 .dialog__shortcuts > div:last-child { border-bottom: none; }
@@ -572,22 +532,22 @@ button.appbar__sigstatus:focus-visible {
 }
 .dialog__shortcuts dd {
   margin: 0;
-  font: 600 11px/1.3 var(--font-mono, ui-monospace, monospace);
+  font: 600 0.6875rem/1.3 var(--font-mono, ui-monospace, monospace);
   color: var(--color-text, #111);
   white-space: nowrap;
   background: var(--color-surface-raised, #fff);
   border: 1px solid var(--color-border, #d0d3d8);
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 1px 0.3125rem;
 }
 .dialog__close {
-  height: 36px;
-  padding: 0 22px;
+  height: 2.25rem;
+  padding: 0 1.375rem;
   border: none;
   border-radius: var(--radius-pill, 999px);
   background: var(--color-accent, #4658ff);
   color: var(--color-text-on-accent, #fff);
-  font: 600 14px/1 var(--font-sans, system-ui, sans-serif);
+  font: 600 0.875rem/1 var(--font-sans, system-ui, sans-serif);
   cursor: pointer;
 }
 .dialog__close:focus-visible {
@@ -597,36 +557,36 @@ button.appbar__sigstatus:focus-visible {
 
 /* ── Digitally-sign dialog (form variant) ───────────────────────────────── */
 .dialog--form {
-  width: 420px;
-  padding: 22px 22px 18px;
+  width: 26.25rem;
+  padding: 1.375rem 1.375rem 1.125rem;
   text-align: left;
 }
 .signdlg__head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 0.625rem;
+  margin-bottom: 0.5rem;
   color: var(--color-accent, #4658ff);
 }
 .signdlg__field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-  font: 600 11px/1 var(--font-sans, system-ui, sans-serif);
+  gap: 0.25rem;
+  margin-bottom: 0.625rem;
+  font: 600 0.6875rem/1 var(--font-sans, system-ui, sans-serif);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--color-text-secondary, #555);
 }
 .signdlg__field input,
 .signdlg__cert input {
-  height: 34px;
-  padding: 0 10px;
+  height: 2.125rem;
+  padding: 0 0.625rem;
   border: 1px solid var(--color-border, #d8dce4);
   border-radius: var(--radius-md, 8px);
   background: var(--color-surface, #fff);
   color: var(--color-text, #111);
-  font: 400 14px/1 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.875rem/1 var(--font-sans, system-ui, sans-serif);
   text-transform: none;
   letter-spacing: normal;
 }
@@ -636,67 +596,67 @@ button.appbar__sigstatus:focus-visible {
   outline-offset: 1px;
 }
 .signdlg__identity {
-  margin: 4px 0 12px;
-  padding: 10px 12px;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.625rem 0.75rem;
   border: 1px solid var(--color-divider, #e6e9ee);
   border-radius: var(--radius-md, 10px);
 }
 .signdlg__identity legend {
-  padding: 0 6px;
-  font: 600 11px/1 var(--font-sans, system-ui, sans-serif);
+  padding: 0 0.375rem;
+  font: 600 0.6875rem/1 var(--font-sans, system-ui, sans-serif);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--color-text-secondary, #555);
 }
 .signdlg__radio {
   display: flex;
-  gap: 8px;
-  padding: 6px 0;
+  gap: 0.5rem;
+  padding: 0.375rem 0;
   cursor: pointer;
 }
 .signdlg__radio input {
-  margin-top: 3px;
+  margin-top: 0.1875rem;
   accent-color: var(--color-accent, #4658ff);
 }
 .signdlg__radio span {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font: 600 13px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 600 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text, #1b1c1f);
 }
 .signdlg__radio em {
-  font: 400 12px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.75rem/1.4 var(--font-sans, system-ui, sans-serif);
   font-style: normal;
   color: var(--color-text-secondary, #667);
 }
 .signdlg__cert {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 8px 0 2px;
-  padding-left: 24px;
+  gap: 0.5rem;
+  margin: 0.5rem 0 2px;
+  padding-left: 1.5rem;
 }
 .signdlg__error {
-  margin: 0 0 10px;
+  margin: 0 0 0.625rem;
   color: var(--color-danger, #e5484d);
-  font: 500 13px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 500 0.8125rem/1.4 var(--font-sans, system-ui, sans-serif);
 }
 .signdlg__actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
 }
 .signdlg__btn {
   width: 100%;
-  height: 42px;
-  padding: 0 18px;
+  height: 2.625rem;
+  padding: 0 1.125rem;
   border: 1px solid var(--color-border, #d8dce4);
   border-radius: var(--radius-md, 10px);
   background: var(--color-surface-raised, #fff);
   color: var(--color-text, #1b1c1f);
-  font: 600 14px/1 var(--font-sans, system-ui, sans-serif);
+  font: 600 0.875rem/1 var(--font-sans, system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -721,25 +681,25 @@ button.appbar__sigstatus:focus-visible {
 
 /* ── Signature details / verification dialog ────────────────────────────── */
 .signinfo__head {
-  margin-bottom: 12px;
+  margin-bottom: 0.75rem;
 }
 .signinfo__card {
   border: 1px solid var(--color-border, #e0e3e8);
   border-radius: 12px;
-  padding: 14px 16px;
-  margin-bottom: 12px;
+  padding: 0.875rem 1rem;
+  margin-bottom: 0.75rem;
 }
 .signinfo__verdict {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font: 600 13px/1.3 var(--font-sans, system-ui, sans-serif);
-  margin-bottom: 12px;
+  gap: 0.5rem;
+  font: 600 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
+  margin-bottom: 0.75rem;
 }
 .signinfo__verdict-dot {
   flex: none;
-  width: 9px;
-  height: 9px;
+  width: 0.5625rem;
+  height: 0.5625rem;
   border-radius: 50%;
 }
 .signinfo__verdict--ok { color: var(--color-success, #16794c); }
@@ -749,33 +709,33 @@ button.appbar__sigstatus:focus-visible {
 .signinfo__rows {
   margin: 0;
   display: grid;
-  gap: 6px;
+  gap: 0.375rem;
 }
 .signinfo__rows > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
+  gap: 1rem;
 }
 .signinfo__rows dt {
   flex: none;
   color: var(--color-text-secondary, #555);
-  font: 400 12px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.75rem/1.4 var(--font-sans, system-ui, sans-serif);
 }
 .signinfo__rows dd {
   margin: 0;
   text-align: right;
   color: var(--color-text, #111);
-  font: 500 12px/1.4 var(--font-sans, system-ui, sans-serif);
+  font: 500 0.75rem/1.4 var(--font-sans, system-ui, sans-serif);
   word-break: break-word;
 }
 .signinfo__note {
-  margin: 10px 0 0;
-  padding: 8px 10px;
+  margin: 0.625rem 0 0;
+  padding: 0.5rem 0.625rem;
   border-radius: 8px;
   background: var(--color-surface-strip, #f5f6f8);
   color: var(--color-text-secondary, #555);
-  font: 400 12px/1.5 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.75rem/1.5 var(--font-sans, system-ui, sans-serif);
 }
 .signinfo__note--warn {
   background: var(--color-warning-soft, #fff4d6);
@@ -784,28 +744,28 @@ button.appbar__sigstatus:focus-visible {
 .signinfo__actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 4px;
+  margin-top: 0.25rem;
 }
 
 /* ── Page Furniture dialog ─────────────────────────────────────────────── */
 .pf-dialog {
-  width: min(540px, 96vw);
+  width: min(33.75rem, 96vw);
 }
 .pf-tabs {
   display: flex;
   gap: 2px;
-  margin: 12px 0 16px;
+  margin: 0.75rem 0 1rem;
   background: var(--color-surface-2, #f0f0f0);
   border-radius: 8px;
-  padding: 3px;
+  padding: 0.1875rem;
 }
 .pf-tab {
   flex: 1;
-  padding: 6px 4px;
+  padding: 0.375rem 0.25rem;
   border: none;
   border-radius: 6px;
   background: transparent;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--color-text-2, #555);
   cursor: pointer;
@@ -819,63 +779,63 @@ button.appbar__sigstatus:focus-visible {
 .pf-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0.75rem;
 }
 .pf-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 0.75rem;
 }
 .pf-fieldset {
   border: 1px solid var(--color-border, #e0e0e0);
   border-radius: 8px;
-  padding: 10px 12px 12px;
+  padding: 0.625rem 0.75rem 0.75rem;
   margin: 0;
 }
 .pf-fieldset legend {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--color-text-2, #666);
-  padding: 0 4px;
+  padding: 0 0.25rem;
 }
 .pf-trio {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .pf-trio label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+  gap: 0.25rem;
+  font-size: 0.75rem;
   color: var(--color-text-2, #555);
 }
 .pf-trio label input {
-  padding: 5px 8px;
+  padding: 0.3125rem 0.5rem;
   border: 1px solid var(--color-border, #d8d8d8);
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
   width: 100%;
   box-sizing: border-box;
 }
 .pf-check {
   flex-direction: row !important;
   align-items: center;
-  gap: 8px !important;
-  padding-top: 18px;
+  gap: 0.5rem !important;
+  padding-top: 1.125rem;
 }
 .pf-hint {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--color-text-2, #666);
   margin: 0;
 }
 .pf-hint code {
   background: var(--color-surface-2, #f0f0f0);
   border-radius: 3px;
-  padding: 1px 4px;
-  font-size: 11px;
+  padding: 1px 0.25rem;
+  font-size: 0.6875rem;
 }
 [data-theme='dark'] .pf-tabs { background: #2a2d35; }
 [data-theme='dark'] .pf-tab[data-active] { background: #383d48; }
@@ -886,183 +846,219 @@ button.appbar__sigstatus:focus-visible {
 .signdlg__owncert-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 4px 0 0;
-  font: 500 13px/1.3 var(--font-sans, system-ui, sans-serif);
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+  font: 500 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text, #1b1c1f);
   cursor: pointer;
 }
 .signdlg__owncert {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 10px 0 4px;
-  padding: 12px;
+  gap: 0.5rem;
+  margin: 0.625rem 0 0.25rem;
+  padding: 0.75rem;
   border: 1px solid var(--color-border, rgba(0, 0, 0, 0.12));
   border-radius: var(--radius-md, 8px);
   background: var(--color-surface-2, rgba(0, 0, 0, 0.02));
 }
 .signdlg__owncert-pass {
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   border: 1px solid var(--color-border, rgba(0, 0, 0, 0.12));
   border-radius: var(--radius-md, 6px);
   background: var(--color-surface, #fff);
   color: var(--color-text, #1b1c1f);
-  font: 400 13px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
 }
 .signdlg__owncert-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--color-text-secondary, #667);
   line-height: 1.4;
 }
 
 /* ── Restrict-permissions dialog ─────────────────────────────────────────── */
 .restrictdlg__label {
-  font: 500 12px/1.3 var(--font-sans, system-ui, sans-serif);
+  font: 500 0.75rem/1.3 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text-secondary, #667);
 }
 .restrictdlg__perms {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 0.5rem;
+  margin-top: 0.375rem;
 }
 .restrictdlg__perm {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font: 400 13px/1.3 var(--font-sans, system-ui, sans-serif);
+  gap: 0.5rem;
+  font: 400 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
   color: var(--color-text, #1b1c1f);
   cursor: pointer;
 }
 
 /* ── Share (co-editing) dialog ───────────────────────────────────────────── */
 .share__warn {
-  margin: 0 0 4px;
-  padding: 10px 12px;
+  margin: 0 0 0.25rem;
+  padding: 0.625rem 0.75rem;
   border-radius: var(--radius-md, 8px);
   background: var(--color-warning-bg, rgba(180, 83, 9, 0.1));
   color: var(--color-warning, #b45309);
-  font: 400 12px/1.5 var(--font-sans, system-ui, sans-serif);
+  font: 400 0.75rem/1.5 var(--font-sans, system-ui, sans-serif);
   text-align: left;
 }
 .share__link {
   display: flex;
-  gap: 8px;
-  margin: 4px 0 8px;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.5rem;
 }
 .share__link-input {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 0.5rem 0.625rem;
   border: 1px solid var(--color-border, rgba(0, 0, 0, 0.14));
   border-radius: var(--radius-md, 6px);
   background: var(--color-surface-2, rgba(0, 0, 0, 0.03));
   color: var(--color-text, #1b1c1f);
-  font: 400 12px/1.3 var(--font-mono, ui-monospace, monospace);
+  font: 400 0.75rem/1.3 var(--font-mono, ui-monospace, monospace);
 }
 
-/* ── Ask-AI FAB (neobrutalist: violet, ink border, tactile press) ───────── */
-.ai-fab {
-  position: absolute;
-  right: var(--space-4, 16px);
-  bottom: var(--space-4, 16px);
-  z-index: 20;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  padding: 9px 15px;
-  border-radius: var(--radius-md, 10px);
-  border: 2px solid var(--color-border);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent, #fff);
-  cursor: pointer;
-  box-shadow: var(--shadow-2);
-  font: 700 14px/1 var(--font-sans, system-ui, sans-serif);
-  transition: transform var(--dur, 140ms) var(--ease), box-shadow var(--dur, 140ms) var(--ease), background var(--dur, 140ms) var(--ease);
-}
-.ai-fab:hover { transform: translate(-1px, -1px); box-shadow: var(--shadow-3); background: var(--color-accent-hover); }
-.ai-fab:active { transform: translate(2px, 2px); box-shadow: var(--shadow-1); }
-@media (prefers-reduced-motion: reduce) {
-  .ai-fab { transition: box-shadow var(--dur, 140ms) var(--ease), background var(--dur, 140ms) var(--ease); }
-  .ai-fab:hover, .ai-fab:active { transform: none; }
-}
-
-/* ═══ NEOBRUTALIST shell overrides (Phase 3) ═══════════════════════════════ */
-/* App bar: structural 2px ink underline instead of a soft shadow. */
+/* ═══ App shell ═══════════════════════════════════════════════════════════
+   The same pieces render either in the standalone bar (no document) or inside
+   the editor's single header. Rhythm: 48px bar · 32px controls · 8px edge ·
+   4px grid. Icons: 16px inline, 20px icon buttons. */
 .appbar {
-  border-bottom: 2px solid var(--color-border);
+  height: var(--bar-h, 3rem);
+  padding: 0 var(--space-2, 0.5rem);
+  gap: var(--space-2, 0.5rem);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
   box-shadow: none;
 }
-/* Quick-action + status buttons: 2px ink borders, bold, tactile press. */
-.appbar__quick,
-.appbar__sigstatus,
-.recoverybar__btn {
-  border-width: 2px;
-  font-weight: 700;
+.appbar__title {
+  min-width: 0;
+  max-width: 20rem;
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  font: 600 var(--text-md, 0.875rem)/1.3 var(--font-sans);
+  text-overflow: ellipsis;
 }
 .appbar__quick {
-  transition: transform var(--dur, 140ms) var(--ease), background var(--dur, 140ms) var(--ease), border-color var(--dur, 140ms) var(--ease), color var(--dur, 140ms) var(--ease);
-}
-.appbar__quick:active { transform: translate(1px, 1px); }
-
-/* Mode segmented control → bordered card, non-pill, VIOLET-fill active. */
-.modeseg {
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md, 10px);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  height: var(--control-h, 2rem);
+  padding: 0 var(--space-3, 0.75rem);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
-  padding: 2px;
-  gap: 2px;
+  color: var(--color-text);
+  font: 600 var(--text-sm, 0.8125rem)/1 var(--font-sans);
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
-.modeseg__btn { border-radius: var(--radius-sm, 8px); }
-.modeseg__btn[data-active='true'] {
+.appbar__quick:hover { background: var(--color-hover); }
+.appbar__quick--ghost { border-color: transparent; }
+.appbar__quick--ghost[aria-pressed='true'] { background: var(--color-accent-soft); color: var(--color-accent-ink); }
+.appbar__quick--save,
+.appbar__quick--primary {
+  border-color: transparent;
   background: var(--color-accent);
-  color: var(--color-text-on-accent, #fff);
+  color: var(--color-text-on-accent);
 }
-.modeseg__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.appbar__quick--save:hover,
+.appbar__quick--primary:hover { background: var(--color-accent-hover); }
+.appbar__icon {
+  width: var(--control-h, 2rem);
+  height: var(--control-h, 2rem);
+  border-radius: var(--radius-md);
+}
+.appbar__sep { height: 1.25rem; }
+.appbar__avatar { width: var(--control-h, 2rem); height: var(--control-h, 2rem); font-size: var(--text-sm, 0.8125rem); }
+.appbar__quick:focus-visible,
+.appbar__icon:focus-visible,
+.appbar__title:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.appbar__sigstatus { border-width: 1px; font-weight: 600; }
 
-/* Welcome: 2px ink dashed dropzone + bordered, tactile CTAs. */
-.welcome__dropzone { border-width: 2px; }
+/* Inside the editor header the host buttons follow the EDITOR's width. */
+@container cpdf (max-width: 80rem) {
+  .appbar__quick--ghost span,
+  .appbar__quick:not(.appbar__quick--primary) span { display: none; }
+  .appbar__quick:not(.appbar__quick--primary) { padding: 0 0.375rem; }
+  .appbar__title { max-width: 12rem; }
+}
+@container cpdf (max-width: 47.5rem) {
+  .appbar__quick--primary span { display: none; }
+  .appbar__quick--primary { padding: 0 0.375rem; }
+  .appbar__logo, .appbar__sep { display: none; }
+}
+@container cpdf (max-width: 35rem) {
+  .appbar__title, .appbar__dirty, .appbar__sigstatus,
+  .appbar__icon[aria-pressed], .appbar__avatar { display: none; }
+}
+/* Standalone bar (welcome): same collapse by viewport. */
+@media (max-width: 30rem) {
+  .appbar__icon[aria-pressed], .appbar__avatar { display: none; }
+}
+
+/* Welcome */
+.welcome__dropzone { border: 1.5px dashed var(--color-border-strong); }
 .welcome__btn {
-  border: 2px solid var(--color-border);
-  font-weight: 700;
-  box-shadow: var(--shadow-1);
-  transition: transform var(--dur, 140ms) var(--ease), box-shadow var(--dur, 140ms) var(--ease), background var(--dur, 140ms) var(--ease);
+  border: 1px solid var(--color-border-strong);
+  font-weight: 600;
+  transition: background var(--dur) var(--ease);
 }
-.welcome__btn--primary { border-color: var(--color-border); }
-.welcome__btn:hover { transform: translate(-1px, -1px); box-shadow: var(--shadow-2); }
-.welcome__btn:active { transform: translate(2px, 2px); box-shadow: none; }
+.welcome__btn:hover { background: var(--color-hover); }
+.welcome__btn--primary {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+.welcome__btn--primary:hover { background: var(--color-accent-hover); }
 
-@media (prefers-reduced-motion: reduce) {
-  .appbar__quick, .welcome__btn { transition: background var(--dur, 140ms) var(--ease); }
-  .appbar__quick:active, .welcome__btn:hover, .welcome__btn:active { transform: none; }
+/* Dialogs float: hairline + soft elevation. */
+.dialog {
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-4);
 }
 
-/* Dialogs → bordered neobrutalist modals (2px ink + the hard-offset shadow token). */
-.dialog { border: 2px solid var(--color-border); }
+/* AI panel docks on the right, under the header and tool row. */
+.ai-dock {
+  position: absolute;
+  /* Below the editor's header + tool row — never over Share / Download. */
+  top: calc(var(--bar-h, 3rem) + var(--toolrow-h, 2.75rem) + 2px);
+  right: 0;
+  bottom: 0;
+  width: 22.5rem;
+  z-index: 19;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  box-shadow: var(--shadow-3);
+}
 
 /* Transient busy toast for file-picker long ops (Insert/merge) — bordered, violet spinner. */
 .app-busy {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: 1.5rem;
   transform: translateX(-50%);
   z-index: 120;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border: 2px solid var(--color-border);
+  gap: 0.625rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md, 10px);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-3);
-  font: 700 13px/1 var(--font-sans, system-ui, sans-serif);
+  font: 700 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
 }
 .app-busy__spinner {
-  width: 14px;
-  height: 14px;
+  width: 0.875rem;
+  height: 0.875rem;
   border: 2px solid var(--color-accent-soft, #ede6ff);
   border-top-color: var(--color-accent, #8b5cf6);
   border-radius: 50%;

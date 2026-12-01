@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi } from '@casualoffice/pdf';
+import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction } from '@casualoffice/pdf';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -73,15 +73,11 @@ function initialSrc(): string | null {
   }
 }
 
-const MODES: { id: Mode; label: string; icon: 'eye' | 'suggest' | 'pencil' }[] = [
-  { id: 'view', label: 'View', icon: 'eye' },
-  { id: 'suggest', label: 'Suggest', icon: 'suggest' },
-  { id: 'edit', label: 'Edit', icon: 'pencil' },
-];
 
 /**
- * Professional PDF-editor shell: a slim top bar (menu + title + mode switch +
- * theme), with the tool rail / properties panel / view bar living inside the
+ * Professional PDF-editor shell: with a document open, the app's bar merges into
+ * the editor's single header (menu · title · tasks · actions); the tool row,
+ * view bar and panels live inside the
  * @casualoffice/pdf viewer. Open/Download/Print + theme are host concerns here.
  */
 export function App() {
@@ -673,6 +669,18 @@ export function App() {
     };
   }, [src, dirty, mode]);
 
+  // AI needs a model runtime: the desktop app or a collab server. On the plain
+  // static web build there is none, so the entry point is hidden, not offered
+  // and then refused.
+  const aiAvailable = desktop || !!COLLAB_WS_URL || !!(window as { __casualPdfAiTransport__?: unknown }).__casualPdfAiTransport__;
+  // Menu-only features also live in their task's toolbar (one home each).
+  const taskActions: TaskAction[] = [
+    { task: 'pages', id: 'insert-pdf', label: 'Insert PDF…', icon: 'file-plus', title: 'Append pages from another PDF', onSelect: () => insertFileRef.current?.click() },
+    { task: 'pages', id: 'furniture', label: 'Watermark & numbering…', icon: 'stamp', title: 'Watermark, header & footer, Bates numbers', onSelect: () => setPageFurniture(true) },
+    { task: 'sign', id: 'certify', label: 'Certify…', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', onSelect: () => setCertSigning(true) },
+    { task: 'sign', id: 'restrict', label: 'Restrict…', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', onSelect: () => setRestricting(true) },
+  ];
+
   const menus: MenuDef[] = [
     {
       label: 'Menu',
@@ -691,6 +699,7 @@ export function App() {
         { label: 'Watermark / Header / Bates…', disabled: !src, onSelect: () => setPageFurniture(true) },
         { label: 'Restrict permissions…', disabled: !src, onSelect: () => setRestricting(true) },
         { divider: true },
+        { label: dark ? 'Light theme' : 'Dark theme', onSelect: () => setDark((v) => !v) },
         { label: 'About Casual PDF', onSelect: () => setAbout(true) },
       ],
     },
@@ -737,119 +746,90 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, title, dirty]);
 
+  const headerStart = (
+    <>
+      <MenuBar menus={menus} />
+      <img className="appbar__logo" src="/logo.svg" alt="" width={24} height={24} />
+      <input
+        className="appbar__title"
+        value={title}
+        placeholder={src ? 'Untitled document' : 'No document open'}
+        spellCheck={false}
+        aria-label="Document name"
+        readOnly={!src}
+        onChange={(e) => { setTitle(e.target.value); if (src) markEdited(); }}
+        onFocus={(e) => src && e.target.select()}
+      />
+      {dirty && <span className="appbar__dirty" aria-label="Unsaved changes" title="Unsaved changes" />}
+      {src && (signatureStatus === 'certified' || signatureStatus === 'signed') && (
+        <button
+          type="button"
+          className="appbar__sigstatus"
+          data-state={signatureStatus}
+          onClick={() => setSigInfo(true)}
+          title="View signature details & verification"
+        >
+          {signatureStatus === 'certified' ? 'Certified' : 'Signed'}
+        </button>
+      )}
+    </>
+  );
+  // Secondary actions first, the primary (Download) rightmost — then account.
+  const headerEnd = (
+    <>
+      {src && aiAvailable && (
+        <button type="button" className="appbar__quick appbar__quick--ghost" data-testid="ai-toggle" aria-pressed={aiOpen} onClick={() => setAiOpen((v) => !v)}>
+          <Icon name="sparkles" size={16} />
+          <span>Ask AI</span>
+        </button>
+      )}
+      {src && collabAvailable && (
+        <button
+          type="button"
+          className="appbar__quick"
+          aria-label={collab ? 'Co-editing active — get the invite link' : 'Share for co-editing'}
+          title={collab ? 'Co-editing active — get the invite link' : 'Share for co-editing'}
+          data-testid="share-button"
+          onClick={() => setSharing(true)}
+        >
+          <Icon name="send" size={16} />
+          <span>{collab ? 'Sharing' : 'Share'}</span>
+        </button>
+      )}
+      <button type="button" className="appbar__quick" aria-label="Open PDF (⌘O)" title="Open PDF (⌘O)" onClick={openDocument}>
+        <Icon name="open" size={16} />
+        <span>Open</span>
+      </button>
+      {src && (
+        <button
+          type="button"
+          className="appbar__quick appbar__quick--primary"
+          aria-label={desktop ? 'Save (⌘S)' : dirty ? 'Download changes (⌘S)' : 'Download (⌘S)'}
+          title={desktop ? 'Save (⌘S)' : dirty ? 'Download changes (⌘S)' : 'Download (⌘S)'}
+          onClick={() => void download()}
+        >
+          <Icon name="download" size={16} />
+          <span>{desktop ? 'Save' : 'Download'}</span>
+        </button>
+      )}
+      <span className="appbar__sep" aria-hidden="true" />
+      <button type="button" className="appbar__icon" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={() => setDark((v) => !v)}>
+        <Icon name={dark ? 'sun' : 'moon'} size={20} />
+      </button>
+      <div className="appbar__avatar" aria-hidden="true">S</div>
+    </>
+  );
+
   return (
     <div className="app">
-      <header className="appbar">
-        <div className="appbar__left">
-          <MenuBar menus={menus} />
-          <img className="appbar__logo" src="/logo.svg" alt="" width={26} height={26} />
-          <input
-            className="appbar__title"
-            value={title}
-            placeholder={src ? 'Untitled document' : 'No document open'}
-            spellCheck={false}
-            aria-label="Document name"
-            readOnly={!src}
-            onChange={(e) => { setTitle(e.target.value); if (src) markEdited(); }}
-            onFocus={(e) => src && e.target.select()}
-          />
-          {dirty && <span className="appbar__dirty" aria-label="Unsaved changes" title="Unsaved changes" />}
-          {src && (signatureStatus === 'certified' || signatureStatus === 'signed') && (
-            <button
-              type="button"
-              className="appbar__sigstatus"
-              data-state={signatureStatus}
-              onClick={() => setSigInfo(true)}
-              title="View signature details & verification"
-            >
-              {signatureStatus === 'certified' ? 'Certified' : 'Signed'}
-            </button>
-          )}
-          {src && (signatureStatus === 'unsigned' || signatureStatus === 'unknown') && (
-            <span
-              className="appbar__sigstatus"
-              data-state={signatureStatus}
-              title={
-                signatureStatus === 'unsigned'
-                  ? 'No signature was detected.'
-                  : 'Signature status could not be confirmed yet.'
-              }
-            >
-              {signatureStatus === 'unsigned' ? 'Unsigned' : 'Unknown'}
-            </span>
-          )}
-        </div>
-        <div className="appbar__actions">
-          <button
-            type="button"
-            className="appbar__quick"
-            aria-label="Open PDF (⌘O)"
-            title="Open PDF (⌘O)"
-            onClick={openDocument}
-          >
-            <Icon name="open" size={15} />
-            <span>Open</span>
-          </button>
-          {src && (
-            <button
-              type="button"
-              className={`appbar__quick${dirty ? ' appbar__quick--save' : ''}`}
-              aria-label={desktop ? 'Save (⌘S)' : dirty ? 'Download changes (⌘S)' : 'Download (⌘S)'}
-              title={desktop ? 'Save (⌘S)' : dirty ? 'Download changes (⌘S)' : 'Download (⌘S)'}
-              onClick={() => void download()}
-            >
-              <Icon name="download" size={15} />
-              <span>{desktop ? 'Save' : dirty ? 'Download changes' : 'Download'}</span>
-            </button>
-          )}
-          {src && collabAvailable && (
-            <button
-              type="button"
-              className={`appbar__quick${collab ? ' appbar__quick--save' : ''}`}
-              aria-label={collab ? 'Co-editing active — get the invite link' : 'Share for co-editing'}
-              title={collab ? 'Co-editing active — get the invite link' : 'Share for co-editing'}
-              data-testid="share-button"
-              onClick={() => setSharing(true)}
-            >
-              <Icon name="comments" size={15} />
-              <span>{collab ? 'Sharing' : 'Share'}</span>
-            </button>
-          )}
-          {src && <span className="appbar__sep" aria-hidden="true" />}
-          {src && <div className="modeseg" role="tablist" aria-label="Editing mode">
-            {MODES.map(({ id, label, icon }) => {
-              const disabled = modeAllowed ? !modeAllowed.includes(id) : false;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === id}
-                  aria-label={`${label} mode`}
-                  title={disabled ? `${label} mode — not permitted by your access` : `${label} mode`}
-                  className="modeseg__btn"
-                  data-active={mode === id ? 'true' : undefined}
-                  disabled={disabled}
-                  onClick={() => { if (!disabled) setMode(id); }}
-                >
-                  <Icon name={icon} filled={mode === id} size={16} />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>}
-          <button
-            type="button"
-            className="appbar__icon"
-            aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
-            aria-pressed={dark}
-            onClick={() => setDark((v) => !v)}
-          >
-            <Icon name={dark ? 'sun' : 'moon'} size={18} />
-          </button>
-          <div className="appbar__avatar" aria-hidden="true">S</div>
-        </div>
-      </header>
+      {/* No document → a plain app bar. With a document, the same pieces are
+          handed to the editor so it renders ONE header (start · tasks · end). */}
+      {!src && (
+        <header className="appbar">
+          <div className="appbar__left">{headerStart}</div>
+          <div className="appbar__actions">{headerEnd}</div>
+        </header>
+      )}
 
       {busyMsg && (
         <div className="app-busy" role="status" aria-live="polite">
@@ -941,18 +921,15 @@ export function App() {
               collab={collab}
               identity={identity}
               role={role}
+              actions={taskActions}
+              headerStart={headerStart}
+              headerEnd={headerEnd}
               className="viewer"
             />
-            {!aiOpen && (
-              <button type="button" className="ai-fab" data-testid="ai-toggle" onClick={() => setAiOpen(true)} aria-pressed={aiOpen}>
-                <Icon name="comments" size={18} />
-                Ask AI
-              </button>
-            )}
             {aiOpen && (
-              <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 360, zIndex: 19, background: 'var(--color-surface, #fff)', boxShadow: 'var(--shadow-3, -2px 0 16px rgba(0,0,0,.14))' }}>
+              <div className="ai-dock">
                 <ChunkErrorBoundary label="The AI panel">
-                  <Suspense fallback={<div style={{ padding: 'var(--space-4, 16px)', color: 'var(--color-text-muted, #666)' }}>Loading AI…</div>}>
+                  <Suspense fallback={<div style={{ padding: 'var(--space-4, 1rem)', color: 'var(--color-text-muted, #5d6573)' }}>Loading AI…</div>}>
                     <AiPanel
                       getApi={() => api.current}
                       onClose={() => setAiOpen(false)}

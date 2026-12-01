@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import type { CSSProperties, MutableRefObject } from 'react';
+import type { CSSProperties, MutableRefObject, ReactNode } from 'react';
 import type { PageText } from './extract';
 import type { FormFieldInfo, FillValue } from './ai/form';
 
@@ -51,6 +51,24 @@ export function allowedModes(role: Role): Mode[] {
  *  `view`. Defense-in-depth so the editor never renders write UI above the role. */
 export function clampMode(mode: Mode, role: Role): Mode {
   return allowedModes(role).includes(mode) ? mode : roleToMode(role);
+}
+
+/** The editor's task tabs. Each groups the tools for one job, so every feature
+ *  has exactly one home (Acrobat-style tool sets). */
+export type TaskId = 'read' | 'comment' | 'draw' | 'edit' | 'sign' | 'redact' | 'pages';
+
+/** A host-provided action shown in a task's toolbar (e.g. the web app's
+ *  "Watermark…" or "Certify…", which live outside the SDK). */
+export interface TaskAction {
+  task: TaskId;
+  id: string;
+  label: string;
+  /** Lucide-backed icon name from the SDK icon set (see ui/icons.tsx). */
+  icon?: string;
+  /** Tooltip / accessible description. Defaults to `label`. */
+  title?: string;
+  disabled?: boolean;
+  onSelect: () => void;
 }
 
 /** Collab connection. Omit on `CasualPdfProps` for solo / local-persistence mode. */
@@ -177,6 +195,14 @@ export interface CasualPdfProps {
   onUndo?: () => void;
   /** Symmetric with `onUndo` — called for redo actions from the viewer chrome. */
   onRedo?: () => void;
+  /** Host actions to place in the task toolbar (one home per feature). */
+  actions?: TaskAction[];
+  /** Host content for the START of the editor's single header row (menu,
+   *  logo, file name…). With `headerEnd`, lets the host merge its app bar into
+   *  the editor header so there is ONE top bar, not two. */
+  headerStart?: ReactNode;
+  /** Host content for the END of the header row (Share, Download, account…). */
+  headerEnd?: ReactNode;
   className?: string;
   style?: CSSProperties;
 }

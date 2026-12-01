@@ -102,6 +102,9 @@ try {
   assert(await page.locator('[data-testid=ai-stop]').isVisible(), 'Stop button shown while busy');
 
   // Live streaming bubble shows partial text during the turn.
+  // Wait for the first streamed token (the fake transport emits after ~400ms);
+  // reading the bubble the instant it mounts raced and could see "".
+  await page.waitForFunction(() => (document.querySelector('[data-testid=ai-streaming]')?.textContent ?? '').length > 0, null, { timeout: 5000 }).catch(() => {});
   const streamed = await page.locator('[data-testid=ai-streaming]').first().textContent({ timeout: 5000 }).catch(() => null);
   assert(!!streamed && streamed.length > 0, `streaming text renders live (${JSON.stringify((streamed || '').slice(0, 40))})`);
 
