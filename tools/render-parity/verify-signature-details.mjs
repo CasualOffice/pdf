@@ -40,7 +40,7 @@ try {
   console.log('unsigned badge:', preBadge);
   assert(preBadge !== 'Certified', 'unsigned document is NOT badged Certified');
   await p1.getByRole('button', { name: 'Menu' }).first().click(); await p1.waitForTimeout(200);
-  await p1.getByRole('menuitem', { name: /Sign document/ }).click(); await p1.waitForTimeout(300);
+  await p1.getByRole('menuitem', { name: /Certify with digital ID/ }).click(); await p1.waitForTimeout(300);
   const [dl] = await Promise.all([
     p1.waitForEvent('download', { timeout: 30000 }),
     p1.getByRole('button', { name: /Sign and download/ }).click(),

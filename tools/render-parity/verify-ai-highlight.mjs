@@ -69,7 +69,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
 
   // Enter Edit mode so annotations render + Download bakes them.
-  await page.getByRole('tab', { name: 'Edit mode' }).click().catch(() => {});
+  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click()).catch(() => {});
   await page.waitForTimeout(300);
 
   await page.locator('[data-testid=ai-toggle]').click();

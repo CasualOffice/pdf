@@ -49,7 +49,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.waitForTimeout(2000);
 
-  await page.getByRole('tab', { name: 'Edit mode' }).click();
+  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
   await page.waitForTimeout(300);
 
   const pageEl = page.locator('.cpdf__page').first();
@@ -132,7 +132,7 @@ try {
     return total(await page.locator('.cpdf__search-count').textContent());
   };
 
-  await page.getByRole('tab', { name: 'Edit mode' }).click();
+  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
   await page.waitForTimeout(300);
   if (await page.locator('.cpdf__panel[aria-label="Comments"]').isVisible().catch(() => false)) {
     await page.getByRole('button', { name: 'Comments & annotations' }).click();

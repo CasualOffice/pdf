@@ -168,8 +168,8 @@ import { TilingPluginPackage } from '@embedpdf/plugin-tiling/react';
 import { Viewer } from './ui/chrome';
 import { Icon } from './ui/icons';
 import './ui/viewer.css';
-import type { CasualPdfProps } from './modes';
-import { clampMode } from './modes';
+import type { CasualPdfProps, Mode } from './modes';
+import { allowedModes, clampMode } from './modes';
 
 /**
  * The single embeddable surface for all of Casual PDF. The same component backs
@@ -198,11 +198,15 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onUndo, onRedo, collab, identity, role, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onUndo, onRedo, collab, identity, role, actions, headerStart, headerEnd, initialTask, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine();
   // Clamp the requested mode to what the role permits (defense-in-depth — the
   // collab server is the real enforcer). A viewer asked to `edit` renders `view`.
   const effectiveMode = role ? clampMode(mode, role) : mode;
+  // The mode a tool pick in View switches to (edit if granted, else suggest);
+  // null = read-only role, so the editing tasks are hidden.
+  const granted: readonly Mode[] = role ? allowedModes(role) : ['view', 'suggest', 'edit'];
+  const writeMode = granted.includes('edit') ? 'edit' : granted.includes('suggest') ? 'suggest' : null;
 
   // Wrap the engine so geometry runs are sorted in visual reading order.
   // This fixes drag-selection on PDFs whose content stream order ≠ visual order.
@@ -294,7 +298,7 @@ export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, 
                       </div>
                     }
                   >
-                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onUndo={onUndo} onRedo={onRedo} collab={collab} identity={identity} engine={patchedEngine} />
+                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onUndo={onUndo} onRedo={onRedo} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerEnd={headerEnd} initialTask={initialTask} />
                   </ViewerHost>
                 )
               }

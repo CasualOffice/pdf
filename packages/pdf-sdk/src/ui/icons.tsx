@@ -24,6 +24,7 @@ import {
   MoveHorizontal,
   Scaling,
   RotateCw,
+  RotateCcw,
   Search,
   LayoutGrid,
   List,
@@ -71,6 +72,12 @@ import {
   RefreshCw,
   Image,
   RectangleHorizontal,
+  Send,
+  TextCursorInput,
+  ShieldCheck,
+  Stamp,
+  FilePlus2,
+  Sparkles,
   type LucideProps,
 } from 'lucide-react';
 
@@ -83,6 +90,7 @@ export type IconName =
   | 'fit-width'
   | 'fit-page'
   | 'rotate'
+  | 'rotate-left'
   | 'search'
   | 'thumbnails'
   | 'outline'
@@ -130,7 +138,13 @@ export type IconName =
   | 'keyboard'
   | 'refresh'
   | 'image'
-  | 'redact';
+  | 'redact'
+  | 'send'
+  | 'text-edit'
+  | 'shield'
+  | 'stamp'
+  | 'file-plus'
+  | 'sparkles';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -145,6 +159,7 @@ const MAP: Record<IconName, Glyph> = {
   'fit-width': MoveHorizontal,
   'fit-page': Scaling,
   rotate: RotateCw,
+  'rotate-left': RotateCcw,
   search: Search,
   thumbnails: LayoutGrid,
   outline: List,
@@ -192,18 +207,36 @@ const MAP: Record<IconName, Glyph> = {
   refresh: RefreshCw,
   image: Image,
   redact: RectangleHorizontal,
+  send: Send,
+  'text-edit': TextCursorInput,
+  shield: ShieldCheck,
+  stamp: Stamp,
+  'file-plus': FilePlus2,
+  sparkles: Sparkles,
 };
 
 interface IconProps {
   name: IconName;
-  /** Active/selected toggle → a slightly heavier stroke (the violet bg cues state too). */
+  /** Active/selected toggle. State is shown by the control's background, so the
+   *  glyph keeps one consistent stroke (no weight jumps between states). */
   filled?: boolean;
-  /** Rendered glyph size in px. Default 20 (desktop-toolbar standard). */
+  /** Requested size in px; snapped to the industry icon scale below. */
   size?: number;
   className?: string;
 }
 
-export function Icon({ name, filled, size = 20, className }: IconProps) {
+/** Icon scale (Material / Fluent / Spectrum): 16 small · 20 toolbar · 24 touch.
+ *  Larger sizes (empty-state art) pass through. Rendered in rem so icons scale
+ *  with the user's font size (WCAG 1.4.4). */
+function iconRem(px: number): string {
+  if (px <= 17) return 'var(--icon-sm, 1rem)';
+  if (px <= 22) return 'var(--icon-md, 1.25rem)';
+  if (px <= 26) return 'var(--icon-lg, 1.5rem)';
+  return `${px / 16}rem`;
+}
+
+export function Icon({ name, size = 20, className }: IconProps) {
   const Glyph = MAP[name];
-  return <Glyph size={size} strokeWidth={filled ? 2.4 : 1.9} className={className} aria-hidden />;
+  const dim = iconRem(size);
+  return <Glyph strokeWidth={2} absoluteStrokeWidth={false} className={className} style={{ width: dim, height: dim, flex: 'none' }} aria-hidden />;
 }

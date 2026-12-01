@@ -65,7 +65,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   // Stay in VIEW mode (the default). Asking the AI to redact must auto-switch to
   // Edit so the marks are visible + reviewable (P1 fix).
-  assert((await page.getByRole('tab', { name: 'View mode' }).getAttribute('aria-selected')) === 'true', 'starts in View mode');
+  assert((await page.getByRole('button', { name: /^Mode:/ }).getAttribute('aria-label')) === 'Mode: Viewing', 'starts in View mode');
 
   // Ask the AI to redact PII → detect_pii marks it.
   await page.locator('[data-testid=ai-toggle]').click();
@@ -86,7 +86,7 @@ try {
 
   // P1: adding marks auto-switched View → Edit so they're visible/reviewable.
   await page.waitForTimeout(300);
-  assert((await page.getByRole('tab', { name: 'Edit mode' }).getAttribute('aria-selected')) === 'true', 'AI redaction auto-switched to Edit mode (marks visible)');
+  assert((await page.getByRole('button', { name: /^Mode:/ }).getAttribute('aria-label')) === 'Mode: Editing', 'AI redaction auto-switched to Edit mode (marks visible)');
 
   // Apply the redactions (the human confirm step) and remove.
   await page.getByRole('button', { name: 'Apply redactions' }).click();

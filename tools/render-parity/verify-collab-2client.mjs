@@ -86,7 +86,7 @@ try {
   console.log('B annotations before:', beforeB);
 
   // Client A: Edit mode → draw a rectangle annotation.
-  await a.page.getByRole('tab', { name: 'Edit mode' }).click();
+  await a.page.getByRole('button', { name: /^Mode:/ }).click().then(() => a.page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
   await a.page.waitForTimeout(300);
   const el = a.page.locator('.cpdf__page').first();
   const box = await el.boundingBox();
@@ -109,7 +109,7 @@ try {
   // ── Suggest mode: A draws a suggestion → B renders the distinct on-canvas
   //    overlay, positioned in the upper region where A drew (confirms the y-flip
   //    isn't inverted). The overlay is display-only (never mutates the annotation).
-  await a.page.getByRole('tab', { name: 'Suggest mode' }).click();
+  await a.page.getByRole('button', { name: /^Mode:/ }).click().then(() => a.page.getByRole('menuitemradio', { name: 'Suggest mode' }).click());
   await a.page.waitForTimeout(300);
   const sbox = await a.page.locator('.cpdf__page').first().boundingBox();
   await a.page.keyboard.press('r');
@@ -131,7 +131,7 @@ try {
 
   // ── Remote cursors: A moves the pointer over the page → B shows A's cursor at
   //    the matching fractional position.
-  await a.page.getByRole('tab', { name: 'Edit mode' }).click();
+  await a.page.getByRole('button', { name: /^Mode:/ }).click().then(() => a.page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
   await a.page.keyboard.press('Escape'); // deactivate any tool → Select (pointerMode active)
   await a.page.waitForTimeout(200);
   const cbox = await a.page.locator('.cpdf__page').first().boundingBox();

@@ -10,7 +10,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-width: 320px;
+  min-width: 20rem;
   background: var(--color-surface, #fff);
   color: var(--color-text, #14181f);
   font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
@@ -20,8 +20,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2, 8px);
-  padding: var(--space-3, 12px) var(--space-4, 16px);
+  gap: var(--space-2, 0.5rem);
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
   font-weight: 600;
   background: var(--color-surface-raised, #fff);
   box-shadow: var(--shadow-1, 0 1px 2px rgba(0, 0, 0, 0.06));
@@ -34,22 +34,22 @@
 .cpdf__ai-headbtns {
   display: flex;
   align-items: center;
-  gap: var(--space-1, 4px);
+  gap: var(--space-1, 0.25rem);
 }
 
 .cpdf__ai-log {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-4, 16px);
+  padding: var(--space-4, 1rem);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3, 12px);
+  gap: var(--space-3, 0.75rem);
 }
 
 .cpdf__ai-msg {
   align-self: flex-start;
   max-width: 85%;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
   border-radius: var(--radius-lg, 14px);
   background: var(--color-surface-alt, rgba(0, 0, 0, 0.05));
   line-height: 1.5;
@@ -66,7 +66,7 @@
   border: none;
   background: var(--color-accent-soft, rgba(37, 99, 235, 0.12));
   color: var(--color-accent, #2563eb);
-  padding: 0 4px;
+  padding: 0 0.25rem;
   border-radius: var(--radius-sm, 4px);
   font: inherit;
   font-weight: 500;
@@ -79,14 +79,14 @@
 .cpdf__ai-thinking {
   display: flex;
   align-items: center;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2, 0.5rem);
   align-self: flex-start;
   color: var(--color-text-secondary, #6b7280);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .cpdf__ai-dot {
-  width: 8px;
-  height: 8px;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
   background: var(--color-accent, currentColor);
   animation: cpdf-ai-pulse 1s ease-in-out infinite;
@@ -98,15 +98,15 @@
 
 .cpdf__ai-empty {
   margin: auto;
-  max-width: 260px;
+  max-width: 16.25rem;
   text-align: center;
   color: var(--color-text-secondary, #6b7280);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2, 8px);
+  gap: var(--space-2, 0.5rem);
 }
 .cpdf__ai-quick {
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
   border: none;
   border-radius: var(--radius-pill, 999px);
   background: var(--color-surface-alt, rgba(0, 0, 0, 0.05));
@@ -119,26 +119,26 @@
 .cpdf__ai-quick:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 2px; }
 
 .cpdf__ai-error {
-  margin: 0 var(--space-4, 16px) var(--space-2, 8px);
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  margin: 0 var(--space-4, 1rem) var(--space-2, 0.5rem);
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
   border-radius: var(--radius-md, 10px);
   background: var(--color-danger-soft, rgba(220, 38, 38, 0.12));
   color: var(--color-danger, #b91c1c);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .cpdf__ai-foot {
   display: flex;
   align-items: flex-end;
-  gap: var(--space-2, 8px);
-  padding: var(--space-3, 12px);
+  gap: var(--space-2, 0.5rem);
+  padding: var(--space-3, 0.75rem);
   background: var(--color-surface-raised, #fff);
   box-shadow: var(--shadow-1, 0 -1px 2px rgba(0, 0, 0, 0.06));
 }
 .cpdf__ai-input {
   flex: 1;
   resize: none;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
   border: none;
   border-radius: var(--radius-md, 10px);
   background: var(--color-surface-alt, rgba(0, 0, 0, 0.05));
@@ -149,7 +149,7 @@
 .cpdf__ai-input:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 1px; }
 
 .cpdf__ai-btn {
-  padding: var(--space-2, 8px) var(--space-4, 16px);
+  padding: var(--space-2, 0.5rem) var(--space-4, 1rem);
   border: none;
   border-radius: var(--radius-md, 10px);
   background: var(--color-accent, #2563eb);
@@ -167,8 +167,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   border: none;
   border-radius: var(--radius-md, 8px);
   background: none;
