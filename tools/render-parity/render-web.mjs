@@ -31,7 +31,9 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 
 await page.goto(target, { waitUntil: 'networkidle', timeout: 60000 });
-const img = page.locator('.cpdf__viewport img, main img').first();
+// Scope to the rendered PAGE bitmap — the editor header (inside <main>) also has
+// an <img> (the logo), which a broad `main img` would pick first.
+const img = page.locator('.cpdf__viewport .cpdf__page img').first();
 await img.waitFor({ state: 'visible', timeout: 60000 });
 await page.waitForTimeout(2500); // let PDFium finish painting the bitmap
 
