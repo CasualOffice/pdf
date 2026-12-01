@@ -24,6 +24,7 @@ import {
   MoveHorizontal,
   Scaling,
   RotateCw,
+  RotateCcw,
   Search,
   LayoutGrid,
   List,
@@ -89,6 +90,7 @@ export type IconName =
   | 'fit-width'
   | 'fit-page'
   | 'rotate'
+  | 'rotate-left'
   | 'search'
   | 'thumbnails'
   | 'outline'
@@ -157,6 +159,7 @@ const MAP: Record<IconName, Glyph> = {
   'fit-width': MoveHorizontal,
   'fit-page': Scaling,
   rotate: RotateCw,
+  'rotate-left': RotateCcw,
   search: Search,
   thumbnails: LayoutGrid,
   outline: List,

@@ -838,6 +838,8 @@ function TaskBar({
   showHistory,
   onUndo,
   onRedo,
+  redactMode,
+  onRedactMode,
   mode,
   modes,
   onModeChange,
@@ -865,6 +867,8 @@ function TaskBar({
   showHistory: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  redactMode: 'text' | 'flatten';
+  onRedactMode: (m: 'text' | 'flatten') => void;
   mode: Mode;
   modes: readonly Mode[];
   onModeChange?: (m: Mode) => void;
@@ -949,6 +953,16 @@ function TaskBar({
       tools = [
         <ToolBtn labelled key="mark" icon="redact" label="Mark areas" title="Redact (permanently remove regions) — drag over anything to remove" active={redacting} onClick={() => { ensureWrite(); onToggleRedact(); }} />,
         <ToolBtn labelled key="find" icon="search" label="Mark search results" title="Find text, then redact every match" active={searchOpen} onClick={() => { ensureWrite(); if (!redacting) onToggleRedact(); if (!searchOpen) onToggleSearch(); }} />,
+        <span key="sep" className="cpdf__tools-sep" aria-hidden="true" />,
+        // The method is a visible choice up front, not buried in the confirm dialog.
+        <div key="method" className="cpdf__seg" role="radiogroup" aria-label="Redaction method">
+          <button type="button" role="radio" aria-checked={redactMode === 'text'} className="cpdf__seg-btn" title="Delete only the marked text; the rest of the page stays selectable" onClick={() => onRedactMode('text')}>
+            Remove text only
+          </button>
+          <button type="button" role="radio" aria-checked={redactMode === 'flatten'} className="cpdf__seg-btn" title="Turn marked pages into images — for scans, pictures and drawings" onClick={() => onRedactMode('flatten')}>
+            Flatten pages
+          </button>
+        </div>,
       ];
       break;
     case 'pages':
@@ -2353,82 +2367,230 @@ function OrganizeOverlay({
   onApplied?: () => void;
   onDocumentReplaced?: (bytes: Uint8Array) => void;
 }) {
+  // Page grid (Acrobat / PDF Expert / Preview pattern): drag to reorder (the
+  // whole selection moves as a block), click / ⌘-click / ⇧-click to select,
+  // rotate / delete / extract the selection, full keyboard support. Nothing is
+  // written until Apply.
+  type Item = { src: number; rot: 0 | 90 | 180 | 270 };
   const { provides: docCap } = useDocumentManagerCapability();
-  const [order, setOrder] = useState<number[]>(() => Array.from({ length: totalPages }, (_, i) => i));
+  const [items, setItems] = useState<Item[]>(() => Array.from({ length: totalPages }, (_, i) => ({ src: i, rot: 0 })));
+  const [sel, setSel] = useState<Set<number>>(new Set()); // selected by src index
+  const [anchor, setAnchor] = useState<number | null>(null); // position for ⇧-range
+  const [focusPos, setFocusPos] = useState(0);
+  const [dragOver, setDragOver] = useState<number | null>(null); // insertion position
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Escape closes the overlay (unless mid-apply).
+  const [status, setStatus] = useState<string | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const dragging = useRef<number[] | null>(null);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        e.preventDefault();
-        onClose();
-      }
+      if (e.key === 'Escape' && !busy) { e.preventDefault(); onClose(); }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
-  const move = (i: number, dir: -1 | 1) =>
-    setOrder((o) => {
-      const j = i + dir;
-      if (j < 0 || j >= o.length) return o;
-      const n = [...o];
-      [n[i], n[j]] = [n[j], n[i]];
-      return n;
+  useEffect(() => {
+    gridRef.current?.querySelector<HTMLElement>(`[data-pos="${focusPos}"]`)?.focus();
+  }, [focusPos, items.length]);
+
+  const selected = items.filter((it) => sel.has(it.src));
+  const targets = (pos?: number) => (sel.size ? items.filter((it) => sel.has(it.src)).map((it) => it.src) : pos !== undefined && items[pos] ? [items[pos].src] : []);
+
+  const pick = (pos: number, e: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean }) => {
+    const src = items[pos].src;
+    setFocusPos(pos);
+    if (e.shiftKey && anchor !== null) {
+      const [lo, hi] = [Math.min(anchor, pos), Math.max(anchor, pos)];
+      setSel(new Set(items.slice(lo, hi + 1).map((it) => it.src)));
+      return;
+    }
+    setAnchor(pos);
+    if (e.metaKey || e.ctrlKey) {
+      setSel((cur) => { const n = new Set(cur); if (n.has(src)) n.delete(src); else n.add(src); return n; });
+    } else {
+      setSel(new Set([src]));
+    }
+  };
+  // Move the given pages (by src) as a block so they land before `to`.
+  const moveTo = (srcs: number[], to: number) => {
+    setItems((cur) => {
+      const moving = cur.filter((it) => srcs.includes(it.src));
+      const before = cur.slice(0, to).filter((it) => !srcs.includes(it.src)).length;
+      const rest = cur.filter((it) => !srcs.includes(it.src));
+      const next = [...rest.slice(0, before), ...moving, ...rest.slice(before)];
+      setFocusPos(before);
+      return next;
     });
-  const del = (i: number) => setOrder((o) => (o.length > 1 ? o.filter((_, k) => k !== i) : o));
+  };
+  const rotate = (srcs: number[], by: 90 | -90) =>
+    setItems((cur) => cur.map((it) => (srcs.includes(it.src) ? { ...it, rot: ((it.rot + by + 360) % 360) as Item['rot'] } : it)));
+  const remove = (srcs: number[]) => {
+    if (!srcs.length) return;
+    if (srcs.length >= items.length) { setStatus('A PDF needs at least one page.'); return; }
+    setItems((cur) => cur.filter((it) => !srcs.includes(it.src)));
+    setSel(new Set());
+    setFocusPos((p) => Math.max(0, Math.min(p, items.length - srcs.length - 1)));
+    setStatus(`${srcs.length} page${srcs.length === 1 ? '' : 's'} removed`);
+  };
+
+  // Bytes for an ordered subset, with per-page rotation applied on top of the
+  // page's own /Rotate.
+  const build = async (list: Item[]): Promise<Uint8Array> => {
+    if (!engine) throw new Error('engine not ready');
+    const file = await engine.mergePages([{ docId: documentId, pageIndices: list.map((it) => it.src) }]).toPromise();
+    let bytes: Uint8Array = new Uint8Array(file.content);
+    if (list.some((it) => it.rot)) {
+      const { PDFDocument, degrees } = await import('pdf-lib');
+      const pdf = await PDFDocument.load(bytes);
+      pdf.getPages().forEach((pg, i) => {
+        const r = list[i].rot;
+        if (r) pg.setRotation(degrees((pg.getRotation().angle + r) % 360));
+      });
+      bytes = await pdf.save();
+    }
+    return bytes;
+  };
   const apply = async () => {
-    if (!engine || !docCap || !order.length) return;
+    if (!engine || !docCap || !items.length) return;
     setBusy(true);
-    setError(null);
+    setStatus(null);
     try {
-      const file = await engine.mergePages([{ docId: documentId, pageIndices: order }]).toPromise();
-      if (onDocumentReplaced) {
-        onDocumentReplaced(new Uint8Array(file.content));
-      } else {
-        await docCap.openDocumentBuffer({ buffer: file.content, name: 'organized.pdf', autoActivate: true }).toPromise();
-      }
+      const bytes = await build(items);
+      if (onDocumentReplaced) onDocumentReplaced(bytes);
+      else await docCap.openDocumentBuffer({ buffer: bytes.buffer as ArrayBuffer, name: 'organized.pdf', autoActivate: true }).toPromise();
       onApplied?.();
       onClose();
     } catch {
-      setError("Couldn't apply the page changes. Try again.");
+      setStatus("Couldn't apply the page changes. Try again.");
       setBusy(false);
     }
   };
+  const extract = async () => {
+    if (!selected.length) return;
+    setBusy(true);
+    try {
+      const bytes = await build(selected);
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `pages-${selected.map((it) => it.src + 1).join('-').slice(0, 40)}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setStatus(`Extracted ${selected.length} page${selected.length === 1 ? '' : 's'} to a new PDF`);
+    } catch {
+      setStatus("Couldn't extract those pages.");
+    }
+    setBusy(false);
+  };
+
+  const onCellKey = (e: React.KeyboardEvent, pos: number) => {
+    const cols = Math.max(1, Math.round((gridRef.current?.clientWidth ?? 1) / ((gridRef.current?.firstElementChild as HTMLElement | null)?.offsetWidth || 1)));
+    const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols } as Record<string, number>)[e.key];
+    if (step !== undefined) {
+      e.preventDefault();
+      const to = Math.max(0, Math.min(items.length - 1, pos + step));
+      if (e.altKey) moveTo(targets(pos), step > 0 ? to + 1 : to); // ⌥+arrow moves the page(s)
+      else if (e.shiftKey) pick(to, { shiftKey: true });
+      else setFocusPos(to);
+    } else if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      pick(pos, { metaKey: true });
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      remove(targets(pos));
+    } else if (e.key.toLowerCase() === 'r') {
+      e.preventDefault();
+      rotate(targets(pos), e.shiftKey ? -90 : 90);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      setSel(new Set(items.map((it) => it.src)));
+    }
+  };
+
+  const n = sel.size;
   return (
     <div className="cpdf__organize" role="dialog" aria-modal="true" aria-label="Organize pages">
       <div className="cpdf__organize-bar">
         <span className="cpdf__organize-title">Organize pages</span>
-        <span className="cpdf__organize-hint">{error ? error : `${order.length} page${order.length === 1 ? '' : 's'}`}</span>
+        <span className="cpdf__organize-hint" role="status" aria-live="polite">
+          {status ?? (n ? `${n} of ${items.length} selected` : `${items.length} page${items.length === 1 ? '' : 's'} · drag to reorder`)}
+        </span>
+        <div className="cpdf__organize-tools" role="toolbar" aria-label="Page actions">
+          <ToolBtn icon="check" label="Select all" title="Select all (⌘A)" onClick={() => setSel(n === items.length ? new Set() : new Set(items.map((it) => it.src)))} labelled />
+          <ToolBtn icon="rotate-left" label="Rotate left" title="Rotate selected pages left (⇧R)" disabled={!n} onClick={() => rotate([...sel], -90)} />
+          <ToolBtn icon="rotate" label="Rotate right" title="Rotate selected pages right (R)" disabled={!n} onClick={() => rotate([...sel], 90)} />
+          <ToolBtn icon="file-plus" label="Extract" title="Save the selected pages as a new PDF" disabled={!n || busy} onClick={() => void extract()} labelled />
+          <ToolBtn icon="trash" label="Delete" title="Delete selected pages (Delete)" disabled={!n} onClick={() => remove([...sel])} labelled />
+        </div>
         <div className="cpdf__organize-acts">
           <button type="button" className="cpdf__btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={apply} disabled={busy || !order.length}>
-            {busy ? 'Applying…' : 'Apply'}
+          <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={apply} disabled={busy || !items.length}>
+            {busy ? 'Applying…' : 'Apply changes'}
           </button>
         </div>
       </div>
-      <div className="cpdf__organize-grid">
-        {order.map((pageIndex, i) => (
-          <div key={pageIndex} className="cpdf__organize-cell">
-            <div className="cpdf__organize-thumb">
-              <RenderLayer documentId={documentId} pageIndex={pageIndex} scale={0.22} aria-label={`Page ${pageIndex + 1}`} />
+      <div
+        ref={gridRef}
+        className="cpdf__organize-grid"
+        role="listbox"
+        aria-multiselectable="true"
+        aria-label="Pages — arrows to move focus, Space to select, Alt+arrows to move, R to rotate, Delete to remove"
+        onDragLeave={(e) => { if (!gridRef.current?.contains(e.relatedTarget as Node)) setDragOver(null); }}
+      >
+        {items.map((it, pos) => {
+          const isSel = sel.has(it.src);
+          return (
+            <div
+              key={it.src}
+              data-pos={pos}
+              role="option"
+              aria-selected={isSel}
+              aria-label={`Page ${pos + 1}${it.src !== pos ? ` (was ${it.src + 1})` : ''}${it.rot ? `, rotated ${it.rot}°` : ''}`}
+              tabIndex={pos === focusPos ? 0 : -1}
+              className="cpdf__organize-cell"
+              data-selected={isSel ? 'true' : undefined}
+              data-drop={dragOver === pos ? 'before' : dragOver === pos + 1 && pos === items.length - 1 ? 'after' : undefined}
+              draggable
+              onClick={(e) => pick(pos, e)}
+              onKeyDown={(e) => onCellKey(e, pos)}
+              onDragStart={(e) => {
+                const block = isSel ? [...sel] : [it.src];
+                if (!isSel) setSel(new Set([it.src]));
+                dragging.current = block;
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', String(it.src));
+              }}
+              onDragOver={(e) => {
+                if (!dragging.current) return;
+                e.preventDefault();
+                const r = e.currentTarget.getBoundingClientRect();
+                setDragOver(e.clientX > r.left + r.width / 2 ? pos + 1 : pos);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragging.current && dragOver !== null) moveTo(dragging.current, dragOver);
+                dragging.current = null;
+                setDragOver(null);
+              }}
+              onDragEnd={() => { dragging.current = null; setDragOver(null); }}
+            >
+              <div className="cpdf__organize-thumb">
+                <div className="cpdf__organize-rot" style={{ transform: `rotate(${it.rot}deg)` }}>
+                  <RenderLayer documentId={documentId} pageIndex={it.src} scale={0.5} aria-label={`Page ${it.src + 1}`} />
+                </div>
+                {isSel && (
+                  <span className="cpdf__organize-check" aria-hidden="true">
+                    <Icon name="check" size={16} />
+                  </span>
+                )}
+              </div>
+              <span className="cpdf__organize-num">{pos + 1}</span>
             </div>
-            <div className="cpdf__organize-cellbar">
-              <button type="button" className="cpdf-iconbtn" title="Move left" aria-label="Move left" disabled={i === 0} onClick={() => move(i, -1)}>
-                <Icon name="chevron-left" size={16} />
-              </button>
-              <span className="cpdf__organize-num">{i + 1}</span>
-              <button type="button" className="cpdf-iconbtn" title="Move right" aria-label="Move right" disabled={i === order.length - 1} onClick={() => move(i, 1)}>
-                <Icon name="chevron-right" size={16} />
-              </button>
-              <button type="button" className="cpdf-iconbtn" title="Delete page" aria-label="Delete page" onClick={() => del(i)}>
-                <Icon name="trash" size={16} />
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -2774,6 +2936,7 @@ export function Viewer({
   modes = ['view', 'suggest', 'edit'],
   headerStart,
   headerEnd,
+  initialTask = 'read',
 }: {
   documentId: string;
   mode: Mode;
@@ -2792,9 +2955,10 @@ export function Viewer({
   modes?: readonly Mode[];
   headerStart?: ReactNode;
   headerEnd?: ReactNode;
+  initialTask?: TaskId;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
-  const [task, setTask] = useState<TaskId>('read');
+  const [task, setTask] = useState<TaskId>(initialTask);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>(null);
   // Pending comment anchor captured from a text selection (page + rect in page
   // points) → the next comment posted in the panel anchors to it, not the page.
@@ -3853,6 +4017,8 @@ export function Viewer({
             showHistory={mode !== 'view'}
             onUndo={onUndo}
             onRedo={onRedo}
+            redactMode={redactMode}
+            onRedactMode={setRedactMode}
             mode={mode}
             modes={modes}
             onModeChange={onModeChange}

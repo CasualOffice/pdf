@@ -203,6 +203,8 @@ export interface CasualPdfProps {
   headerStart?: ReactNode;
   /** Host content for the END of the header row (Share, Download, account…). */
   headerEnd?: ReactNode;
+  /** Task tab to open on (e.g. a welcome-screen "Sign a PDF" shortcut). */
+  initialTask?: TaskId;
   className?: string;
   style?: CSSProperties;
 }

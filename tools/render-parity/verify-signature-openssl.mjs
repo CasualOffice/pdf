@@ -28,7 +28,7 @@ try {
   await page.goto('http://127.0.0.1:8185/?src=%2Fsample.pdf', { waitUntil:'networkidle', timeout:60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state:'visible', timeout:60000 });
   await page.getByRole('button',{name:'Menu'}).first().click(); await page.waitForTimeout(200);
-  await page.getByRole('menuitem',{name:/Sign document/}).click(); await page.waitForTimeout(300);
+  await page.getByRole('menuitem',{name:/Certify with digital ID/}).click(); await page.waitForTimeout(300);
   const [dl] = await Promise.all([ page.waitForEvent('download',{timeout:30000}), page.getByRole('button',{name:/Sign and download/}).click() ]);
   await dl.saveAs('/tmp/sig-ossl.pdf');
   await page.close();

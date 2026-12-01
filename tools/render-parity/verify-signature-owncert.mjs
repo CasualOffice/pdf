@@ -42,7 +42,7 @@ try {
   await p1.goto('http://127.0.0.1:8172/?src=%2Fsample.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await p1.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await p1.getByRole('button', { name: 'Menu' }).first().click(); await p1.waitForTimeout(200);
-  await p1.getByRole('menuitem', { name: /Sign document/ }).click(); await p1.waitForTimeout(300);
+  await p1.getByRole('menuitem', { name: /Certify with digital ID/ }).click(); await p1.waitForTimeout(300);
 
   // Toggle own-cert → the file + passphrase inputs appear, primary button changes.
   await p1.getByText('Use my own certificate').click();

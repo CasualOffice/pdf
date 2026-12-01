@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction } from '@casualoffice/pdf';
+import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId } from '@casualoffice/pdf';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -74,6 +74,24 @@ function initialSrc(): string | null {
 }
 
 
+/** Welcome-screen shortcuts: pick a job, then the file opens straight into it. */
+const WELCOME_TASKS: { task: TaskId; label: string; hint: string; icon: 'sign' | 'redact' | 'organize' | 'text-edit' | 'comments' | 'stamp' }[] = [
+  { task: 'sign', label: 'Sign a PDF', hint: 'Signature, certify, request', icon: 'sign' },
+  { task: 'comment', label: 'Review & comment', hint: 'Highlight, notes, threads', icon: 'comments' },
+  { task: 'edit', label: 'Edit text', hint: 'Fix typos, names, numbers', icon: 'text-edit' },
+  { task: 'redact', label: 'Redact', hint: 'Permanently remove content', icon: 'redact' },
+  { task: 'pages', label: 'Organize pages', hint: 'Reorder, rotate, extract, merge', icon: 'organize' },
+  { task: 'pages', label: 'Watermark & number', hint: 'Watermark, header, Bates', icon: 'stamp' },
+];
+
+/** Keyboard shortcut reference ("?" or Menu → Keyboard shortcuts). Kept next to
+ *  the handlers' owners: app keys here, tool keys in the SDK's TOOLS table. */
+const SHORTCUTS: { title: string; items: [string, string][] }[] = [
+  { title: 'General', items: [['Open', '⌘O'], ['Save / Download', '⌘S'], ['Print', '⌘P'], ['Find', '⌘F'], ['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Shortcuts', '?']] },
+  { title: 'Annotations', items: [['Select', 'V'], ['Highlight · Underline', 'H · U'], ['Strike · Squiggly', 'K · G'], ['Pen · Text box · Note', 'D · T · N'], ['Rectangle · Ellipse · Arrow', 'R · O · A'], ['Copy · Paste · Duplicate', '⌘C · ⌘V · ⌘D'], ['Select all', '⌘A'], ['Nudge (×10 with ⇧)', '← ↑ ↓ →'], ['Delete', '⌫'], ['Cancel / deselect', 'Esc']] },
+  { title: 'Organize pages', items: [['Move focus', '← ↑ ↓ →'], ['Select · add · range', 'Space · ⌘-click · ⇧-click'], ['Move selected pages', '⌥ + arrows / drag'], ['Rotate right / left', 'R / ⇧R'], ['Delete selected', '⌫']] },
+];
+
 /**
  * Professional PDF-editor shell: with a document open, the app's bar merges into
  * the editor's single header (menu · title · tasks · actions); the tool row,
@@ -106,6 +124,9 @@ export function App() {
   const objectUrl = useRef<string | null>(null);
   const api = useRef<CasualPdfApi | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  // Task a welcome-screen shortcut asked for; the next opened file starts in it.
+  const [startTask, setStartTask] = useState<TaskId | undefined>(undefined);
   // Live co-editing opt-in: enable when a collab server is configured AND the URL
   // carries a `?room=`. The share token (→ role, server-enforced) rides `?share=`.
   // The Yjs endpoint is `/yjs` on the collab server.
@@ -694,12 +715,12 @@ export function App() {
         { divider: true },
         { label: 'Insert PDF…', disabled: !src, onSelect: () => insertFileRef.current?.click() },
         { divider: true },
-        { label: 'Add visible signature…', disabled: !src, onSelect: addVisibleSignature },
-        { label: 'Sign document…', disabled: !src, onSelect: () => setCertSigning(true) },
-        { label: 'Watermark / Header / Bates…', disabled: !src, onSelect: () => setPageFurniture(true) },
+        { label: 'Certify with digital ID…', disabled: !src, onSelect: () => setCertSigning(true) },
+        { label: 'Watermark & numbering…', disabled: !src, onSelect: () => setPageFurniture(true) },
         { label: 'Restrict permissions…', disabled: !src, onSelect: () => setRestricting(true) },
         { divider: true },
         { label: dark ? 'Light theme' : 'Dark theme', onSelect: () => setDark((v) => !v) },
+        { label: 'Keyboard shortcuts', shortcut: '?', onSelect: () => setShortcuts(true) },
         { label: 'About Casual PDF', onSelect: () => setAbout(true) },
       ],
     },
@@ -711,7 +732,7 @@ export function App() {
       const isTyping = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable;
       if ((e.key === '?' || e.key === '/') && !isTyping && !(e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        setAbout(true);
+        setShortcuts(true);
         return;
       }
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -738,7 +759,7 @@ export function App() {
       }
       else if ((e.key === '?' || e.key === '/') && !isTyping) {
         e.preventDefault();
-        setAbout(true);
+        setShortcuts(true);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -922,6 +943,7 @@ export function App() {
               identity={identity}
               role={role}
               actions={taskActions}
+              initialTask={startTask}
               headerStart={headerStart}
               headerEnd={headerEnd}
               className="viewer"
@@ -961,6 +983,26 @@ export function App() {
               <button type="button" className="welcome__btn" onClick={() => { setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); }}>
                 Try sample
               </button>
+            </div>
+            <div className="welcome__tasks" role="group" aria-label="Start with a task">
+              {WELCOME_TASKS.map((t) => (
+                <button
+                  key={t.task}
+                  type="button"
+                  className="welcome__task"
+                  onClick={() => {
+                    setStartTask(t.task);
+                    if (t.task !== 'read') setMode('edit');
+                    fileRef.current?.click();
+                  }}
+                >
+                  <Icon name={t.icon} size={20} />
+                  <span className="welcome__task-text">
+                    <span className="welcome__task-label">{t.label}</span>
+                    <span className="welcome__task-hint">{t.hint}</span>
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -1007,6 +1049,35 @@ export function App() {
         />
       )}
 
+      {shortcuts && (
+        <div className="dialog__scrim" role="presentation" onClick={() => setShortcuts(false)}>
+          <div
+            className="dialog dialog--wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kbd-title"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === 'Escape') setShortcuts(false); }}
+          >
+            <h2 id="kbd-title" className="dialog__title">Keyboard shortcuts</h2>
+            <div className="kbd-groups">
+              {SHORTCUTS.map((g) => (
+                <section key={g.title} className="kbd-group">
+                  <h3 className="kbd-group__title">{g.title}</h3>
+                  <dl className="dialog__shortcuts">
+                    {g.items.map(([what, keys]) => (
+                      <div key={what}><dt>{what}</dt><dd>{keys}</dd></div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
+            <button type="button" className="dialog__close" autoFocus onClick={() => setShortcuts(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
       {about && (
         <div className="dialog__scrim" role="presentation" onClick={() => setAbout(false)}>
           <div className="dialog" role="dialog" aria-modal="true" aria-label="About Casual PDF" onClick={(e) => e.stopPropagation()}>
@@ -1016,19 +1087,6 @@ export function App() {
               A high-fidelity PDF viewer &amp; editor — one PDFium engine across web and desktop, with annotation,
               e-signing, and granular rights.
             </p>
-            <dl className="dialog__shortcuts">
-              <div><dt>Open</dt><dd>⌘O</dd></div>
-              <div><dt>Save / Download</dt><dd>⌘S</dd></div>
-              <div><dt>Print / open in tab</dt><dd>⌘P</dd></div>
-              <div><dt>Find</dt><dd>⌘F</dd></div>
-              <div><dt>Undo / Redo</dt><dd>⌘Z / ⌘⇧Z</dd></div>
-              <div><dt>Copy / Paste / Duplicate</dt><dd>⌘C / ⌘V / ⌘D</dd></div>
-              <div><dt>Select all</dt><dd>⌘A</dd></div>
-              <div><dt>Nudge (×10 with ⇧)</dt><dd>← ↑ ↓ →</dd></div>
-              <div><dt>Tools</dt><dd>V · H · D · T · N · R · O · A · S</dd></div>
-              <div><dt>Cancel / Deselect</dt><dd>Esc</dd></div>
-              <div><dt>Delete selected</dt><dd>⌫ Delete</dd></div>
-            </dl>
             <button ref={closeBtnRef} type="button" className="dialog__close" onClick={() => setAbout(false)}>
               Close
             </button>
