@@ -19,6 +19,149 @@
      the SDK is embeddable. */
   container: cpdf / inline-size;
 }
+/* ── Native chrome → themed (scrollbars, focus, selection, form controls) ──
+   Every scroll container in the viewer (page viewport, thumbnails, outline,
+   right panel, ⌘K list, menus, dialogs, organize grid, textareas) gets a thin,
+   rounded, track-less scrollbar instead of the OS default. The thumb is always
+   visible (it's the position indicator) at ≥3:1 on surface AND canvas
+   (WCAG 1.4.11), and darkens on hover.
+   Chromium/Safari: ::-webkit-scrollbar (rounded + inset — the standard
+   properties can't round, and setting them would disable these pseudos in
+   Chromium 121+). Firefox: the standard scrollbar-width/-color.
+   Forced colors (Windows High Contrast): everything here is skipped, so the
+   system scrollbars/controls show in the user's chosen colours.
+   Zero-specificity :where() so any component rule still wins. A host can opt
+   its own surfaces (dialogs, menus outside the viewer) in with class
+   `cpdf-themed` on an ancestor — the web app puts it on <body>. */
+@media (forced-colors: none) {
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *)::-webkit-scrollbar {
+    width: var(--scrollbar-size, 0.625rem);
+    height: var(--scrollbar-size, 0.625rem);
+    background: transparent;
+  }
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *)::-webkit-scrollbar-track,
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *)::-webkit-scrollbar-thumb {
+    min-height: 2rem;
+    min-width: 2rem;
+    border: 2px solid transparent; /* inset: ~6px visible thumb in a 10px hit area */
+    border-radius: 999px;
+    background: var(--scrollbar-thumb, var(--color-border-strong, #7b8290)) padding-box;
+  }
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *)::-webkit-scrollbar-thumb:hover,
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *)::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-thumb-hover, var(--color-text-muted, #5d6573));
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb, var(--color-border-strong, #7b8290)) transparent;
+    }
+  }
+
+  /* Text selection in the chrome (inputs, comments, AI answers). */
+  :where(.cpdf, .cpdf-themed) ::selection {
+    background: var(--color-text-selection, #c7dafc);
+    color: var(--color-text, #111827);
+  }
+
+  /* Default focus ring for anything without its own (UA rings are thin,
+     off-theme, and differ per browser). Component rules override. */
+  :where(.cpdf *:focus-visible, .cpdf-themed *:focus-visible) {
+    outline: 2px solid var(--color-focus-ring, #2563eb);
+    outline-offset: 2px;
+  }
+
+  /* Form controls: themed checkbox/radio/range, no stray UA styling. */
+  :where(.cpdf, .cpdf-themed) {
+    accent-color: var(--color-accent, #2563eb);
+  }
+  :where(.cpdf, .cpdf-themed) :where(input, textarea, select, button) {
+    font-family: inherit;
+  }
+  :where(.cpdf, .cpdf-themed) ::placeholder {
+    color: var(--color-text-muted, #5d6573);
+    opacity: 1;
+  }
+  :where(.cpdf, .cpdf-themed) :where(select) {
+    box-sizing: border-box;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    border: 1px solid var(--color-border-strong, #858c99);
+    border-radius: var(--radius-md, 0.5rem);
+    background-color: var(--color-surface, #fff);
+    color: var(--color-text, #111827);
+  }
+  /* The chevron is a currentColor gradient so it follows the theme; this rule
+     out-ranks a component's `background:` shorthand for the image only. */
+  :is(.cpdf, .cpdf-themed) select:not([multiple]):not([size]) {
+    appearance: none;
+    padding-right: 1.75rem;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      right 0.875rem center,
+      right 0.5625rem center;
+    background-size: 0.3125rem 0.3125rem;
+    background-repeat: no-repeat;
+    cursor: pointer;
+  }
+  /* Number inputs: no tiny UA spinners (arrow keys still step). */
+  :where(.cpdf, .cpdf-themed) input[type='number'] { appearance: textfield; }
+  :where(.cpdf, .cpdf-themed) input[type='number']::-webkit-inner-spin-button,
+  :where(.cpdf, .cpdf-themed) input[type='number']::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  /* Colour inputs: a clean rounded swatch, not the UA bevel. */
+  :where(.cpdf, .cpdf-themed) input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
+  :where(.cpdf, .cpdf-themed) input[type='color']::-webkit-color-swatch {
+    border: none;
+    border-radius: calc(var(--radius-sm, 0.375rem) - 2px);
+  }
+  :where(.cpdf, .cpdf-themed) input[type='color']::-moz-color-swatch {
+    border: none;
+    border-radius: calc(var(--radius-sm, 0.375rem) - 2px);
+  }
+  /* File inputs: the picker button looks like our secondary button. */
+  :where(.cpdf, .cpdf-themed) ::file-selector-button {
+    margin-right: 0.625rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-border-strong, #858c99);
+    border-radius: var(--radius-md, 0.5rem);
+    background: var(--color-surface, #fff);
+    color: var(--color-text, #111827);
+    font: inherit;
+    cursor: pointer;
+  }
+  :where(.cpdf, .cpdf-themed) ::file-selector-button:hover { background: var(--color-surface-alt, #f2f4f7); }
+  /* Browser autofill: keep our surface + text instead of the yellow/blue wash. */
+  /* (Two rules: an unsupported pseudo would void a combined selector list.) */
+  :where(.cpdf, .cpdf-themed) :where(input, textarea, select):-webkit-autofill {
+    -webkit-text-fill-color: var(--color-text, #111827);
+    caret-color: var(--color-text, #111827);
+    box-shadow: 0 0 0 100rem var(--color-surface, #fff) inset;
+  }
+  :where(.cpdf, .cpdf-themed) :where(input, textarea, select):autofill {
+    -webkit-text-fill-color: var(--color-text, #111827);
+    caret-color: var(--color-text, #111827);
+    box-shadow: 0 0 0 100rem var(--color-surface, #fff) inset;
+  }
+}
+/* Panels and lists whose content width would jump when a scrollbar appears. */
+.cpdf__viewport,
+.cpdf__panel-body,
+.cpdf__rightpanel-body,
+.cpdf__palette-list {
+  scrollbar-gutter: stable;
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(.cpdf, .cpdf *, .cpdf-themed, .cpdf-themed *) { scroll-behavior: auto !important; }
+}
+
 .cpdf__main {
   position: relative;
   display: flex;
@@ -120,8 +263,7 @@
   border-bottom: 1px solid var(--color-border, #e2e5ea);
   overflow-x: auto; /* never clip: a visible scrollbar on very narrow widths */
   overflow-y: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border-strong, #858c99) transparent;
+  /* Scrollbar look comes from the shared "Native chrome" block below. */
 }
 .cpdf__strip-group { display: flex; align-items: center; gap: 0.125rem; flex: none; }
 .cpdf__strip-spacer { flex: 1; min-width: var(--space-2, 0.5rem); }
@@ -388,35 +530,9 @@
     background var(--motion-fast, 120ms) var(--ease-out, ease),
     color var(--motion-fast, 120ms) var(--ease-out, ease);
 }
-/* Tooltip for bottom-bar icon buttons only (appears above; 200ms delay).
-   Scoped to .cpdf__bottom so it doesn't get clipped inside panel containers
-   that have overflow:hidden. */
-.cpdf__bottom .cpdf-iconbtn::after {
-  content: attr(title);
-  position: absolute;
-  bottom: calc(100% + 0.5rem);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 200;
-  padding: 0.25rem 0.5625rem;
-  background: var(--color-text, #111);
-  color: #fff;
-  font: 500 0.75rem/1.4 var(--font-sans, system-ui, sans-serif);
-  border-radius: 6px;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 60ms ease;
-  transition-delay: 0ms;
-}
-.cpdf__bottom .cpdf-iconbtn:not(:disabled):hover::after {
-  opacity: 1;
-  transition-delay: 200ms;
-}
-[data-theme='dark'] .cpdf__bottom .cpdf-iconbtn::after {
-  background: #e8eaf0;
-  color: #111;
-}
+/* Tooltips: icon buttons carry `title` (+ aria-label). The host app turns
+   `title` into a themed tooltip (apps/web/src/tooltip.ts); an embedder that
+   doesn't gets the browser's native one — never both. */
 .cpdf-iconbtn:hover:not(:disabled) {
   background: var(--color-hover, rgba(0, 0, 0, 0.05));
   color: var(--color-text, #111);
@@ -750,7 +866,6 @@
   background: var(--color-surface, #fff);
   border-top: 1px solid var(--color-border, #e2e5ea);
   overflow-x: auto;
-  scrollbar-width: thin;
 }
 .cpdf__group {
   display: flex;
