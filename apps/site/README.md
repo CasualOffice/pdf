@@ -13,6 +13,27 @@ Theme: follows the OS (`prefers-color-scheme`) until the visitor uses the toggle
 (remembered in `localStorage`); an inline script in `index.html` applies it before
 first paint.
 
+## SEO / GEO
+
+`pnpm build:site` = typecheck → client build → SSR build of `src/entry-server.tsx`
+→ `scripts/prerender.mjs`, which:
+
+- **prerenders** the page into `dist/index.html` (full content without JS for
+  crawlers and AI answer engines; the client hydrates);
+- generates the **`<head>`** from `src/seo.ts`: title, description, keywords,
+  robots, canonical, hreflang, Open Graph, Twitter card, and **JSON-LD**
+  (`Organization`, `WebSite`, `SoftwareApplication` with `featureList`,
+  `FAQPage` mirroring the visible FAQ);
+- writes **`sitemap.xml`** (with image entries), **`robots.txt`** (points at the
+  sitemap; crawlers incl. AI allowed), **`llms.txt`** (plain-text, quotable
+  product summary + limits + FAQ for generative engines) and
+  **`site.webmanifest`**.
+
+`src/seo.ts` is the single source of truth (copy, keywords, features, FAQ) —
+keep it true to the shipped product. Absolute URLs use `SITE_URL`
+(default `DEFAULT_SITE_URL` in `seo.ts`, a placeholder until the domain is
+decided): `SITE_URL=https://example.org/ pnpm build:site`.
+
 ## Screenshots are real
 
 `public/shots/*.webp` are captured from the built editor by Playwright — nothing
@@ -40,5 +61,6 @@ plain static folder; any static host works:
 - **Sub-path hosting** (e.g. `casualoffice.org/pdf/`): build with
   `SITE_BASE=/pdf/ pnpm build:site`; asset and screenshot URLs follow the base.
 
-Once the domain is chosen, add `<link rel="canonical">` and make the `og:image`
-URL in `index.html` absolute on that domain.
+Once the domain is chosen, set `DEFAULT_SITE_URL` in `src/seo.ts` (or pass
+`SITE_URL` in the deploy build) so canonical, OG, sitemap and robots point at it,
+then submit `sitemap.xml` in Google Search Console / Bing Webmaster Tools.

@@ -1,0 +1,102 @@
+// Copyright (c) 2026 Casual Office
+// SPDX-License-Identifier: Apache-2.0
+//
+// Single source of truth for search / answer-engine metadata. Used by the page
+// (visible FAQ) AND by the build (JSON-LD, sitemap, llms.txt), so structured data
+// always matches what a visitor can read — a requirement for FAQ rich results
+// and the main thing generative engines reward. Every statement must be true of
+// the shipped product (see CLAUDE.md status).
+
+/** Public URL of THIS site (trailing slash). Domain decision is pending:
+ *  override at build with `SITE_URL=https://… pnpm build:site`. Used for
+ *  canonical, og:url/og:image, sitemap.xml, robots.txt and llms.txt. */
+export const DEFAULT_SITE_URL = 'https://casualoffice.org/pdf/';
+
+export const EDITOR_URL = 'https://pdf.casualoffice.org';
+export const REPO_URL = 'https://github.com/CasualOffice/pdf';
+
+export const TITLE = 'Casual PDF: free open-source PDF editor that works on your device';
+export const DESCRIPTION =
+  'Edit, annotate, sign, redact and OCR PDFs in your browser or desktop app without uploading them. Verifiable digital signatures, true redaction, real-time co-editing. Free and open source (Apache-2.0).';
+
+export const KEYWORDS = [
+  'PDF editor',
+  'free PDF editor',
+  'open source PDF editor',
+  'offline PDF editor',
+  'private PDF editor',
+  'edit PDF without uploading',
+  'sign PDF',
+  'digital signature PDF',
+  'verify PDF signature',
+  'redact PDF',
+  'PDF redaction',
+  'OCR PDF',
+  'make scanned PDF searchable',
+  'annotate PDF',
+  'fill PDF forms',
+  'merge PDF',
+  'Bates numbering',
+  'PDF watermark',
+  'password protect PDF',
+  'collaborative PDF editing',
+  'PDF SDK React',
+  'Acrobat alternative',
+];
+
+export const FEATURES = [
+  'Annotate: highlight, underline, strikeout, freehand ink, shapes, notes, text boxes, images',
+  'Threaded comments with replies, resolve and mentions',
+  'Fill interactive PDF forms (AcroForm)',
+  'Visible signatures and certified PKCS#7 digital signatures, with your own .p12/.pfx certificate',
+  'Built-in signature verifier (document integrity, signature validity, signer certificate)',
+  'True redaction: marked text is removed from the file, not just covered',
+  'On-device OCR (PaddleOCR) that adds a searchable text layer to scanned PDFs',
+  'Organize pages: reorder, rotate, delete, extract, insert/merge PDFs',
+  'Watermarks, headers and footers, Bates numbering',
+  'AES-256 permission restrictions (print/copy/edit)',
+  'Real-time co-editing with presence, cursors and suggestions',
+  'Ask-AI over the document with page citations',
+  'Web app, desktop app (Tauri, offline) and React SDK (@casualoffice/pdf)',
+];
+
+export type Faq = { q: string; a: string };
+
+export const FAQ: Faq[] = [
+  {
+    q: 'Does Casual PDF upload my files?',
+    a: 'No. Opening, editing, signing, redacting and OCR all run on your device: in the browser through WebAssembly, or natively in the desktop app. Data only leaves your device if you start a co-editing session (annotations and comments sync through a collaboration server) or use Ask AI, which runs on a local model in the desktop app or on a server your team configures.',
+  },
+  {
+    q: 'Is Casual PDF free?',
+    a: 'Yes. The editor is free to use with no account, and the source code is open under the Apache-2.0 license.',
+  },
+  {
+    q: 'Can I sign a PDF with a real digital signature?',
+    a: 'Yes. Casual PDF adds a standard PKCS#7 digital signature as an incremental update, using your own certificate (.p12 or .pfx, read locally and never uploaded) or a generated self-signed one. You can also place a drawn or typed visible signature.',
+  },
+  {
+    q: 'How do I check whether a signed PDF has been changed?',
+    a: 'Open it in Casual PDF and click the signature badge. The built-in verifier checks that the document is intact since signing, that the signature is cryptographically valid, and shows who the certificate was issued to. It says plainly when a certificate is self-signed.',
+  },
+  {
+    q: 'Is the redaction real, or just a black box?',
+    a: 'Real. Casual PDF deletes the marked characters from the page content, so they are not in the file you download, and keeps the rest of the page as selectable text. If it cannot prove a region is clean, it flattens that page to an image instead of leaving the text behind.',
+  },
+  {
+    q: 'Can it make a scanned PDF searchable?',
+    a: 'Yes. When you open a scanned document the editor offers to recognise its text. OCR runs in a background worker on your device and adds an invisible text layer, so you can search, select and copy while the page looks the same.',
+  },
+  {
+    q: 'Can I edit the existing text in a PDF?',
+    a: 'For quick fixes, yes: you can change a line of text in place, keeping a matching typeface where one is available. It does not reflow whole paragraphs the way a word processor would.',
+  },
+  {
+    q: 'Does it work offline?',
+    a: 'The desktop app works fully offline. The web editor processes files locally too; OCR models are downloaded once and then cached.',
+  },
+  {
+    q: 'Can I embed the editor in my own app?',
+    a: 'Yes. The editor is a React component, @casualoffice/pdf, with signing, verification, redaction and OCR available as separate entry points.',
+  },
+];

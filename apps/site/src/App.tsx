@@ -3,7 +3,7 @@
 //
 // Casual PDF marketing page. Every claim here maps to a shipped feature in the
 // repo (see CLAUDE.md status); limits are stated, not hidden.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   Code2,
@@ -22,12 +22,14 @@ import {
   EyeOff,
 } from 'lucide-react';
 
-const EDITOR_URL = 'https://pdf.casualoffice.org';
-const REPO_URL = 'https://github.com/CasualOffice/pdf';
+import { EDITOR_URL, FAQ, REPO_URL } from './seo';
 const BASE = import.meta.env.BASE_URL;
 
 function ThemeToggle() {
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
+  // Starts light so the prerendered HTML and the first client render match; the
+  // real theme (set before paint by index.html) is read after hydration.
+  const [dark, setDark] = useState(false);
+  useEffect(() => setDark(document.documentElement.dataset.theme === 'dark'), []);
   const toggle = () => {
     const next = dark ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
@@ -55,7 +57,6 @@ function Shot({ name, alt, eager = false }: { name: string; alt: string; eager?:
         height={1800}
         loading={eager ? 'eager' : 'lazy'}
         decoding="async"
-        {...(eager ? { fetchPriority: 'high' as const } : {})}
       />
     </figure>
   );
@@ -115,6 +116,7 @@ export function App() {
             <a href="#features">Features</a>
             <a href="#privacy">Privacy</a>
             <a href="#developers">Developers</a>
+            <a href="#faq">FAQ</a>
             <a href={REPO_URL}>GitHub</a>
           </nav>
           <div className="nav__end">
@@ -330,6 +332,18 @@ export function ContractReview() {
               support and screen-reader labels, and a dark theme that keeps the page itself readable.
             </p>
           </Feature>
+
+          <section className="faq" id="faq" aria-labelledby="faq-title">
+            <h2 id="faq-title">Questions</h2>
+            <dl>
+              {FAQ.map(({ q, a }) => (
+                <div key={q} className="faq__item">
+                  <dt>{q}</dt>
+                  <dd>{a}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
 
           <section className="oss" aria-labelledby="oss-title">
             <Github size={28} aria-hidden="true" className="oss__icon" />
