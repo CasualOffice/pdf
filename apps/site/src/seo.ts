@@ -10,9 +10,9 @@
 /** Public URL of THIS site (trailing slash). Domain decision is pending:
  *  override at build with `SITE_URL=https://… pnpm build:site`. Used for
  *  canonical, og:url/og:image, sitemap.xml, robots.txt and llms.txt. */
-export const DEFAULT_SITE_URL = 'https://casualoffice.org/pdf/';
+export const DEFAULT_SITE_URL = 'https://pdf.casualoffice.org/';
 
-export const EDITOR_URL = 'https://pdf.casualoffice.org';
+export const EDITOR_URL = 'https://pdf.casualoffice.org/app/';
 export const REPO_URL = 'https://github.com/CasualOffice/pdf';
 
 export const TITLE = 'Casual PDF: free open-source PDF editor that works on your device';

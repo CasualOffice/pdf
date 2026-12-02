@@ -1,26 +1,11 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 //
-// Casual PDF marketing page. Every claim here maps to a shipped feature in the
-// repo (see CLAUDE.md status); limits are stated, not hidden.
-import { useEffect, useState, type ReactNode } from 'react';
-import {
-  ArrowRight,
-  Code2,
-  FileLock2,
-  FileSearch,
-  FileSignature,
-  Github,
-  HardDrive,
-  Highlighter,
-  Layers,
-  Monitor,
-  Moon,
-  Sparkles,
-  Sun,
-  Users,
-  EyeOff,
-} from 'lucide-react';
+// Casual PDF website. The page is a sheet of paper on a viewer's grey desk; the
+// one loud thing is a working redaction demo. Every claim maps to a shipped
+// feature (CLAUDE.md status), and the limits are stated, not hidden.
+import { useEffect, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 
 import { EDITOR_URL, FAQ, REPO_URL } from './seo';
 const BASE = import.meta.env.BASE_URL;
@@ -41,63 +26,103 @@ function ThemeToggle() {
     setDark(!dark);
   };
   return (
-    <button type="button" className="iconbtn" onClick={toggle} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
-      {dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
+    <button type="button" className="theme" onClick={toggle} aria-label={dark ? 'Use light theme' : 'Use dark theme'}>
+      {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
     </button>
   );
 }
 
-function Shot({ name, alt, eager = false }: { name: string; alt: string; eager?: boolean }) {
+function Shot({ name, alt, eager = false, className = '' }: { name: string; alt: string; eager?: boolean; className?: string }) {
   return (
-    <figure className="shot">
-      <img
-        src={`${BASE}shots/${name}.webp`}
-        alt={alt}
-        width={2880}
-        height={1800}
-        loading={eager ? 'eager' : 'lazy'}
-        decoding="async"
-      />
+    <figure className={`shot ${className}`}>
+      <img src={`${BASE}shots/${name}.webp`} alt={alt} width={2880} height={1800} loading={eager ? 'eager' : 'lazy'} decoding="async" />
     </figure>
   );
 }
 
-function Feature({
-  id,
-  eyebrow,
-  title,
-  children,
-  shot,
-  alt,
-  flip = false,
-}: {
-  id: string;
-  eyebrow: string;
-  title: string;
-  children: ReactNode;
-  shot: string;
-  alt: string;
-  flip?: boolean;
-}) {
+/**
+ * The page's one loud moment: redact a value and see what the saved file
+ * contains. Mirrors what the editor does — the characters are removed from the
+ * page content, not covered.
+ */
+function RedactionDemo() {
+  const [state, setState] = useState<'idle' | 'marked' | 'applied'>('idle');
+  const SECRET = '40-12-77 31926584';
+  const before = 'The Renter pays a refundable deposit of £1,500.00 by bank transfer to account ';
+  const after = ' before pickup. The balance is due on return.';
   return (
-    <section className={`feature${flip ? ' feature--flip' : ''}`} aria-labelledby={`${id}-title`}>
-      <div className="feature__text">
-        <p className="eyebrow">{eyebrow}</p>
-        <h2 id={`${id}-title`}>{title}</h2>
-        {children}
+    <div className="demo">
+      <div className="demo__page" aria-live="polite">
+        <p className="demo__para">
+          {before}
+          <span className={`demo__secret demo__secret--${state}`}>
+            <span className="demo__digits" aria-hidden={state === 'applied'}>{SECRET}</span>
+            {state === 'applied' && <span className="sr-only">(redacted)</span>}
+          </span>
+          {after}
+        </p>
       </div>
-      <Shot name={shot} alt={alt} />
-    </section>
+      <div className="demo__controls">
+        {state === 'idle' && (
+          <button type="button" className="btn btn--ink" onClick={() => setState('marked')}>
+            Mark the account number
+          </button>
+        )}
+        {state === 'marked' && (
+          <button type="button" className="btn btn--ink" onClick={() => setState('applied')}>
+            Apply redaction
+          </button>
+        )}
+        {state === 'applied' && (
+          <button type="button" className="btn btn--quiet" onClick={() => setState('idle')}>
+            Start again
+          </button>
+        )}
+      </div>
+      <div className={`demo__file${state === 'applied' ? ' is-shown' : ''}`}>
+        <p className="demo__file-label">Text in the saved file</p>
+        <p className="demo__file-text">
+          {state === 'applied' ? (
+            <>
+              {before}
+              <span className="demo__gap" aria-label="nothing">&nbsp;</span>
+              {after}
+            </>
+          ) : (
+            <span className="demo__file-hint">Apply the redaction to see what the downloaded PDF contains.</span>
+          )}
+        </p>
+      </div>
+    </div>
   );
 }
 
-const MORE = [
-  { icon: Layers, title: 'Organize pages', body: 'Reorder by dragging, rotate, delete, extract a selection to a new PDF, or insert another PDF.' },
-  { icon: FileSearch, title: 'Watermark, headers, Bates', body: 'Diagonal watermarks, header and footer bands with page numbers and dates, and sequential Bates stamps.' },
-  { icon: FileLock2, title: 'Permissions', body: 'AES-256 restrictions on printing, copying and editing for compliant readers. It limits actions, not who can open the file.' },
-  { icon: Users, title: 'Co-editing', body: 'Share a link and edit together: live presence, cursors, comments and suggestions an owner can accept or reject.' },
-  { icon: Sparkles, title: 'Ask this PDF', body: 'Chat with the document: summaries with page citations, search, PII detection, and redaction marks for you to review.' },
-  { icon: Highlighter, title: 'Quick text edits', body: 'Fix a typo or a figure in place, keeping a matching typeface where one is available. One line at a time, no paragraph reflow.' },
+const CAN = [
+  ['Read', 'Large documents open fast. Search, thumbnails, outline, zoom, rotate, two-page spread, dark theme.'],
+  ['Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand and shapes. Comments with replies you can resolve.'],
+  ['Fill forms', 'Type into interactive fields, then flatten them when you’re finished.'],
+  ['Sign', 'Draw or type a signature, or certify the file with a digital signature using your own certificate. Open any signed PDF to see who signed it and whether it changed since.'],
+  ['Redact', 'Mark an area, a text selection or every match of a search. The text is removed from the file.'],
+  ['Fix text', 'Correct a typo or a figure in place, in a matching typeface where one is available.'],
+  ['Scan', 'Scanned pages are detected when you open them, and one click makes them searchable.'],
+  ['Pages', 'Reorder, rotate, delete and extract pages. Insert another PDF. Add a watermark, page numbers or Bates numbers.'],
+  ['Convert and tidy', 'Split, compress, crop and flatten. Turn pages into images and images into a PDF. Compare two versions. Add or remove a password. Strip hidden data.'],
+  ['Work together', 'Share a link to edit at the same time, see where others are, and suggest changes for the owner to accept.'],
+] as const;
+
+const WHERE = [
+  ['Where the file is processed', 'On their server, after you upload it', 'In your browser, or in the desktop app'],
+  ['Account', 'Often required for larger files', 'None'],
+  ['Redaction', 'Varies; some only draw a box', 'Characters are removed from the file'],
+  ['Signatures', 'Usually a picture of a signature', 'A real digital signature you can verify'],
+  ['Source code', 'Closed', 'Open, Apache-2.0'],
+] as const;
+
+const NOT = [
+  'It doesn’t reflow paragraphs. Text edits change one line at a time; PDF isn’t a word processor.',
+  'It doesn’t convert Word, Excel or PowerPoint files. That needs a server, and this tool doesn’t have one.',
+  'Restricting permissions limits what readers allow. It doesn’t stop someone opening the file; use a password for that.',
+  'A self-signed digital signature is valid but anonymous. Use your own certificate when the signer’s identity matters.',
 ];
 
 export function App() {
@@ -106,277 +131,149 @@ export function App() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="nav">
-        <div className="wrap nav__inner">
-          <a className="brand" href="#top" aria-label="Casual PDF, home">
-            <img src={`${BASE}logo.svg`} alt="" width={28} height={28} />
-            <span>Casual PDF</span>
-          </a>
-          <nav aria-label="Primary" className="nav__links">
-            <a href="#features">Features</a>
-            <a href="#privacy">Privacy</a>
-            <a href="#developers">Developers</a>
-            <a href="#faq">FAQ</a>
-            <a href={REPO_URL}>GitHub</a>
-          </nav>
-          <div className="nav__end">
-            <ThemeToggle />
-            <a className="btn btn--primary btn--sm" href={EDITOR_URL}>
-              Open the editor
-            </a>
-          </div>
-        </div>
+      <header className="top">
+        <a className="brand" href="#main" aria-label="Casual PDF, home">
+          <img src={`${BASE}logo.svg`} alt="" width={26} height={26} />
+          <span>Casual PDF</span>
+        </a>
+        <nav aria-label="Primary" className="top__nav">
+          <a href="#can">Features</a>
+          <a href="#developers">Developers</a>
+          <a href="#faq">Questions</a>
+          <a href={REPO_URL}>Source</a>
+        </nav>
+        <ThemeToggle />
+        <a className="btn btn--blue btn--small" href={EDITOR_URL}>
+          Open the editor
+        </a>
       </header>
 
       <main id="main">
-        <section className="hero" id="top" aria-labelledby="hero-title">
-          <div className="wrap hero__text">
-            <p className="eyebrow">Open-source PDF editor</p>
-            <h1 id="hero-title">Edit, sign and redact PDFs without uploading them anywhere.</h1>
-            <p className="lede">
-              Casual PDF runs in your browser and as a desktop app. Your documents are opened, edited and saved on your own
-              device, not sent to a conversion server.
+        <article className="sheet">
+          <header className="lede">
+            <h1>Edit PDFs without sending them anywhere.</h1>
+            <p className="lede__sub">
+              Casual PDF opens, marks up, signs, redacts and scans your documents on your own computer. Nothing is uploaded, and there’s no
+              account.
             </p>
-            <div className="cta">
-              <a className="btn btn--primary" href={EDITOR_URL}>
-                Open the editor <ArrowRight size={18} aria-hidden="true" />
+            <p className="lede__actions">
+              <a className="btn btn--blue" href={EDITOR_URL}>
+                Open the editor
               </a>
-              <a className="btn btn--ghost" href={REPO_URL}>
-                <Github size={18} aria-hidden="true" /> Source on GitHub
+              <a className="btn btn--quiet" href={REPO_URL}>
+                Read the source
               </a>
-            </div>
-            <p className="fine">Free. No account. Apache-2.0.</p>
-          </div>
-          <div className="wrap hero__shot">
-            <Shot
-              eager
-              name="editor"
-              alt="The Casual PDF editor in Edit mode: a rental agreement with a highlighted payment clause and a comment thread in the side panel."
-            />
-          </div>
-        </section>
-
-        <div className="wrap" id="features">
-          <Feature
-            id="annotate"
-            eyebrow="Review"
-            title="Mark up, comment and fill in"
-            shot="editor"
-            alt="A highlighted clause and a threaded comment with a reply."
-          >
-            <p>
-              Highlight, underline, draw, add notes, text boxes and images. Comments are threaded, can be resolved, and can be
-              pinned to a passage. Interactive form fields fill in place. Everything you add is written into the PDF when you
-              download it, so it opens the same in any reader.
             </p>
-            <p>View, Suggest and Edit are separate modes, so reading a document never changes it by accident.</p>
-          </Feature>
+          </header>
 
-          <Feature
-            id="sign"
-            eyebrow="Signatures"
-            title="Signatures anyone can verify"
-            shot="sign"
-            alt="The signature details dialog reporting a valid signature: content digest matches and the signature is cryptographically valid, with a self-signed certificate caveat."
-            flip
-          >
+          <Shot name="editor" eager className="shot--bleed" alt="The Casual PDF editor with a rental agreement open, a highlighted clause and a comment thread in the side panel." />
+
+          <section aria-labelledby="redact-title">
+            <h2 id="redact-title">Redaction that removes the words</h2>
             <p>
-              Draw or type a visible signature, and certify the document with a standard PKCS#7 digital signature. Use your own
-              certificate (.p12 / .pfx, read locally and never uploaded) or a generated one.
+              A black rectangle over text hides nothing: copy the page and the words are still there. Casual PDF deletes the marked characters
+              from the page and keeps everything else as real, selectable text. Try it:
             </p>
-            <p>
-              Open a signed PDF and the built-in verifier checks it: is the document intact since signing, is the signature
-              mathematically valid, and who issued the certificate. It tells you plainly when a certificate is self-signed.
-            </p>
-          </Feature>
-
-          <Feature
-            id="redact"
-            eyebrow="Redaction"
-            title="Redaction that removes the text"
-            shot="redact"
-            alt="Two redaction marks over a renter's address and a bank account number, with an Apply redactions bar."
-          >
-            <p>
-              A black box drawn over text hides nothing: the words are still in the file. Casual PDF deletes the marked glyphs
-              from the page content, keeps the rest of the page as real, selectable text, and falls back to flattening a page
-              when it cannot prove the region is clean.
-            </p>
-            <p>Mark by dragging, from a text selection, or every match of a search. Nothing is removed until you apply.</p>
-          </Feature>
-
-          <Feature
-            id="ocr"
-            eyebrow="OCR"
-            title="Scans become searchable, on your device"
-            shot="ocr"
-            alt="A scanned invoice with a banner: this PDF looks scanned, with a Make searchable button."
-            flip
-          >
-            <p>
-              Open a scanned document and the editor notices. One click runs text recognition in a background worker on your
-              own machine and adds an invisible text layer, so the page looks the same but you can search, select and copy.
-            </p>
-            <p>The recognition models are downloaded once and cached; your pages are never sent anywhere to be read.</p>
-          </Feature>
-
-          <section className="more" aria-labelledby="more-title">
-            <h2 id="more-title">And the rest of the job</h2>
-            <ul className="grid">
-              {MORE.map(({ icon: I, title, body }) => (
-                <li key={title} className="card">
-                  <I size={22} aria-hidden="true" className="card__icon" />
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-
-        <section className="band" id="privacy" aria-labelledby="privacy-title">
-          <div className="wrap band__inner">
-            <div>
-              <p className="eyebrow">Privacy</p>
-              <h2 id="privacy-title">Your files stay on your device</h2>
-              <p>
-                Most online PDF tools upload your document to their servers to edit, sign or convert it. Casual PDF does that
-                work locally: rendering, editing, redaction, signing and OCR run in your browser through WebAssembly, or natively
-                in the desktop app.
-              </p>
-            </div>
-            <ul className="checks">
-              <li>
-                <HardDrive size={20} aria-hidden="true" />
-                <span>
-                  <strong>Local by default.</strong> Opening a file reads it into the page; nothing is uploaded.
-                </span>
-              </li>
-              <li>
-                <Users size={20} aria-hidden="true" />
-                <span>
-                  <strong>Sharing is opt-in.</strong> Co-editing syncs annotations and comments through a collaboration server
-                  only when you start a session.
-                </span>
-              </li>
-              <li>
-                <Sparkles size={20} aria-hidden="true" />
-                <span>
-                  <strong>AI runs where you choose.</strong> A local model in the desktop app, or your own team server. There is
-                  no hidden third-party call.
-                </span>
-              </li>
-              <li>
-                <EyeOff size={20} aria-hidden="true" />
-                <span>
-                  <strong>Removal, not covering.</strong> Redacted text is deleted from the bytes you download.
-                </span>
-              </li>
-            </ul>
-          </div>
-        </section>
-
-        <div className="wrap">
-          <section className="feature feature--flip" id="developers" aria-labelledby="dev-title">
-            <div className="feature__text">
-              <p className="eyebrow">Desktop and developers</p>
-              <h2 id="dev-title">One engine on the web, the desktop and in your app</h2>
-              <p>
-                The same PDFium engine renders every page everywhere, so a document looks identical in the browser and the
-                desktop app. The desktop app (Tauri) works offline, opens .pdf files from your system and saves with crash
-                recovery.
-              </p>
-              <p>
-                The editor is also a React component, <code>@casualoffice/pdf</code>, with the viewer, signing, verification,
-                redaction and OCR available as separate entry points so you only load what you use.
-              </p>
-              <ul className="pills" aria-label="Available on">
-                <li>
-                  <Monitor size={16} aria-hidden="true" /> Web
-                </li>
-                <li>
-                  <HardDrive size={16} aria-hidden="true" /> Desktop
-                </li>
-                <li>
-                  <Code2 size={16} aria-hidden="true" /> React SDK
-                </li>
-              </ul>
-            </div>
-            <figure className="code" aria-label="Embedding example">
-              <figcaption>App.tsx</figcaption>
-              <pre tabIndex={0}>
-                <code>{`import { CasualPdf } from '@casualoffice/pdf';
-
-export function ContractReview() {
-  return (
-    <CasualPdf
-      src="/contracts/rental-agreement.pdf"
-      mode="edit"
-      onEdited={() => setDirty(true)}
-    />
-  );
-}`}</code>
-              </pre>
-            </figure>
+            <RedactionDemo />
           </section>
 
-          <Feature
-            id="dark"
-            eyebrow="Built to be used all day"
-            title="Calm, keyboard-friendly, light or dark"
-            shot="dark"
-            alt="The editor in its dark theme with a document open."
-          >
-            <p>
-              One tool strip that never rearranges itself, a command palette (⌘K) that reaches every action, full keyboard
-              support and screen-reader labels, and a dark theme that keeps the page itself readable.
-            </p>
-          </Feature>
-
-          <section className="faq" id="faq" aria-labelledby="faq-title">
-            <h2 id="faq-title">Questions</h2>
-            <dl>
-              {FAQ.map(({ q, a }) => (
-                <div key={q} className="faq__item">
-                  <dt>{q}</dt>
-                  <dd>{a}</dd>
+          <section id="can" aria-labelledby="can-title">
+            <h2 id="can-title">What you can do</h2>
+            <dl className="can">
+              {CAN.map(([k, v]) => (
+                <div key={k} className="can__row">
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
                 </div>
               ))}
             </dl>
           </section>
 
-          <section className="oss" aria-labelledby="oss-title">
-            <Github size={28} aria-hidden="true" className="oss__icon" />
-            <h2 id="oss-title">Open source, Apache-2.0</h2>
-            <p>
-              Read the code, run it yourself, or build on it. Casual PDF is built from permissively licensed parts: PDFium,
-              pdf-lib, Yjs, PaddleOCR models and fonts under the SIL Open Font License.
-            </p>
-            <div className="cta cta--center">
-              <a className="btn btn--primary" href={EDITOR_URL}>
-                Open the editor <ArrowRight size={18} aria-hidden="true" />
-              </a>
-              <a className="btn btn--ghost" href={REPO_URL}>
-                <FileSignature size={18} aria-hidden="true" /> Read the source
-              </a>
+          <Shot name="sign" className="shot--bleed" alt="The signature details dialog reporting a valid signature: the document is unchanged since signing and the signature checks out." />
+
+          <section aria-labelledby="where-title">
+            <h2 id="where-title">Where your file goes</h2>
+            <p>Most online PDF tools upload your document to process it. Here is the difference.</p>
+            <div className="table-scroll">
+              <table className="where">
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      <span className="sr-only">Question</span>
+                    </th>
+                    <th scope="col">Upload-based tools</th>
+                    <th scope="col">Casual PDF</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {WHERE.map(([q, them, us]) => (
+                    <tr key={q}>
+                      <th scope="row">{q}</th>
+                      <td>{them}</td>
+                      <td>{us}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+            <p className="aside">
+              Two features use a network, and only when you turn them on: co-editing syncs annotations and comments through a server, and Ask AI
+              runs on a local model in the desktop app or on a server your team sets up.
+            </p>
           </section>
-        </div>
+
+          <section aria-labelledby="not-title">
+            <h2 id="not-title">What it doesn’t do</h2>
+            <ul className="not">
+              {NOT.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </section>
+
+          <section id="developers" aria-labelledby="dev-title">
+            <h2 id="dev-title">For developers</h2>
+            <p>
+              The editor is a React component. The same PDFium engine renders pages in the browser, in the desktop app and in yours, so a document
+              looks the same everywhere.
+            </p>
+            <pre className="code" aria-label="Example code" tabIndex={0}>
+              <code>{`import { CasualPdf } from '@casualoffice/pdf';
+
+<CasualPdf
+  src="/contracts/agreement.pdf"
+  mode="edit"
+  onEdited={() => setDirty(true)}
+/>`}</code>
+            </pre>
+            <p className="aside">
+              Signing, verification, redaction, OCR and each tool are separate imports, loaded only when used. The package is used from the
+              repository today; an npm release is planned.
+            </p>
+          </section>
+
+          <section id="faq" aria-labelledby="faq-title">
+            <h2 id="faq-title">Questions</h2>
+            {FAQ.map((f) => (
+              <details key={f.q} className="faq">
+                <summary>{f.q}</summary>
+                <p>{f.a}</p>
+              </details>
+            ))}
+          </section>
+
+          <footer className="sheet__end">
+            <p>
+              Casual PDF is free and open source under the Apache-2.0 license. <a href={REPO_URL}>Read the code on GitHub</a>, or{' '}
+              <a href={EDITOR_URL}>open the editor</a>.
+            </p>
+          </footer>
+        </article>
       </main>
 
-      <footer className="footer">
-        <div className="wrap footer__inner">
-          <div className="brand brand--muted">
-            <img src={`${BASE}logo.svg`} alt="" width={22} height={22} />
-            <span>Casual PDF</span>
-          </div>
-          <nav aria-label="Footer">
-            <a href={EDITOR_URL}>Editor</a>
-            <a href={REPO_URL}>GitHub</a>
-            <a href={`${REPO_URL}/blob/main/LICENSE`}>License</a>
-          </nav>
-          <p className="footer__note">Screenshots show the real editor working on a fictional document.</p>
-        </div>
+      <footer className="foot">
+        <span>Screenshots show the real editor with a fictional document.</span>
+        <a href={`${REPO_URL}/blob/main/LICENSE`}>License</a>
       </footer>
     </>
   );

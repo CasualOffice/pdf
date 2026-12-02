@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <!-- The editor moved to /app/: keep old editor links (?src=, ?room= …) working. -->
+    <script>(function(){var q=location.search;if(/[?&](src|room|collab|share|role|desk)=/.test(q))location.replace('/app/'+q+location.hash);})();</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- SEO head: generated at build by scripts/prerender.mjs from src/seo.ts -->
@@ -11,8 +13,8 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#e4e8ee" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
     <link rel="preload" as="image" href="/shots/editor.webp" type="image/webp" fetchpriority="high" />
     <script>

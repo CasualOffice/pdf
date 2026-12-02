@@ -1015,7 +1015,7 @@ export function App() {
   ];
   const headerStart = (
     <>
-      <img className="appbar__logo" src="/logo.svg" alt="" width={24} height={24} />
+      <img className="appbar__logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={24} height={24} />
       <input
         className="appbar__title"
         value={title}
@@ -1238,7 +1238,7 @@ export function App() {
           </>
         ) : (
           <div className={`welcome${dragOver ? ' welcome--drag' : ''}`} aria-label="Welcome to Casual PDF">
-            <img src="/logo.svg" alt="" className="welcome__logo" width={56} height={56} />
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="welcome__logo" width={56} height={56} />
             <div className="welcome__hero">
               <h1 className="welcome__title">Casual PDF</h1>
               <p className="welcome__sub">High-fidelity PDF viewer &amp; editor</p>
@@ -1444,7 +1444,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="dialog__scrim" role="presentation" onClick={onClose}>
       <div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-label="About Casual PDF" onClick={(e) => e.stopPropagation()}>
-        <img src="/logo.svg" alt="" width={48} height={48} />
+        <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={48} height={48} />
         <h2 className="dialog__title">Casual PDF</h2>
         <p className="dialog__body">
           A high-fidelity PDF viewer &amp; editor — one PDFium engine across web and desktop, with annotation,
