@@ -155,7 +155,7 @@ export type IconName =
   | 'first-page'
   | 'last-page'
   | 'scan'
-  | 'scissors';
+  | 'scissors'
   | 'crop';
 
 type Glyph = ComponentType<LucideProps>;
