@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '@casualoffice/pdf';
+import { useMemo, useRef, useState } from 'react';
+import { Icon, useModalDialog } from '@casualoffice/pdf';
 import { TOOLS, CATEGORY_LABEL } from './registry';
 import type { ToolContext, ToolDef } from './types';
 
@@ -29,19 +29,12 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
   const closeRef = useRef(close);
   closeRef.current = close;
 
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>('input, button')?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      if (busyRef.current) return;
-      if (activeRef.current && !initialTool) { leave(); setActive(null); } else closeRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); prev?.focus?.(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Shared dialog behaviour; Esc inside a tool goes back to the grid first.
+  useModalDialog(dialogRef, {
+    onClose: () => closeRef.current(),
+    onEscape: () => { if (activeRef.current && !initialTool) { leave(); setActive(null); } else closeRef.current(); },
+    busy,
+  });
   const activeRef = useRef(active);
   activeRef.current = active;
 

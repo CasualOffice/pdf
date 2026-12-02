@@ -348,6 +348,14 @@ button.appbar__sigstatus:focus-visible {
   margin: 0.375rem 0.25rem;
   background: var(--color-divider, rgba(0, 0, 0, 0.08));
 }
+/* Group heading inside a menu (the compact ☰ menu labels each former menu). */
+.menubar__heading {
+  padding: 0.5rem 0.75rem 0.25rem;
+  color: var(--color-text-secondary, #454d5a);
+  font: 600 0.6875rem/1 var(--font-sans, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 
 .canvas {
   flex: 1;

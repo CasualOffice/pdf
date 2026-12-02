@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { CasualPdf, Icon, allowedModes, useModalDialog, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
 const AiPanel = lazy(() => import('@casualoffice/pdf/ai').then((m) => ({ default: m.AiPanel })));
-import { MenuBar, type MenuDef } from './Menu';
+import { MenuBar, menuItemsOf, type MenuDef, type MenuItemDef } from './Menu';
 import { SignDialog } from './SignDialog';
 import { SignatureInfoDialog } from './SignatureInfoDialog';
 import { PageFurnitureDialog } from './PageFurnitureDialog';
@@ -204,7 +204,6 @@ export function App() {
   // the initial document load through the native Tauri bridge instead of the
   // browser file picker / <a download>. A no-op in a plain browser.
   const desktop = isDesktop();
-  const closeBtnRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef(title);
   titleRef.current = title;
   const srcRef = useRef(src);
@@ -386,31 +385,6 @@ export function App() {
     document.documentElement.dataset.theme = dark ? 'dark' : '';
   }, [dark]);
 
-  // About dialog: ARIA modal behavior — move focus in on open, Escape to
-  // close, trap Tab (the dialog has a single focusable), restore focus on close.
-  useEffect(() => {
-    if (!about) return;
-    const opener = document.activeElement as HTMLElement | null;
-    closeBtnRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setAbout(false);
-      } else if (e.key === 'Tab') {
-        e.preventDefault();
-        closeBtnRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      const restore =
-        opener && opener !== document.body && opener.isConnected
-          ? opener
-          : document.querySelector<HTMLElement>('[aria-label="Menu"]');
-      restore?.focus();
-    };
-  }, [about]);
   const revokeObjectUrl = () => {
     if (objectUrl.current) {
       URL.revokeObjectURL(objectUrl.current);
@@ -502,6 +476,12 @@ export function App() {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
+  // The file name a download gets: the document's own name (the editable title),
+  // with "-edited" when it carries changes — never a generic "document.pdf".
+  const downloadName = () => {
+    const base = (title.trim() || 'Untitled document').replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]+/g, '-');
+    return dirty ? `${base}-edited.pdf` : `${base}.pdf`;
+  };
   const download = async () => {
     if (!src) return;
     // Desktop: Save writes the current bytes back to the bound file path (atomic,
@@ -522,14 +502,14 @@ export function App() {
     cancelSnapshot();
     void clearSnapshot();
     if (api.current) {
-      api.current.download();
+      api.current.download(downloadName());
       setDirty(false);
       return;
     }
     try {
       const res = await fetch(src);
       const blob = await res.blob();
-      downloadBlob(blob, /\.pdf$/i.test(title) ? title : `${title}.pdf`);
+      downloadBlob(blob, downloadName());
     } catch {
       window.open(src, '_blank');
     }
@@ -731,15 +711,49 @@ export function App() {
   // static web build there is none, so the entry point is hidden, not offered
   // and then refused.
   const aiAvailable = desktop || !!COLLAB_WS_URL || !!(window as { __casualPdfAiTransport__?: unknown }).__casualPdfAiTransport__;
-  // Menu-only features also live in their task's toolbar (one home each).
+  // App-owned commands. Each is ONE definition used by the menu bar AND the
+  // editor's ⌘K palette (passed in as host actions), so the two never drift.
+  const openSample = () => { if (confirmDiscard()) { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); } };
+  const toggleTheme = () => setDark((v) => !v);
+  const hostCmd = {
+    open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
+    download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
+    print: { id: 'print', label: desktop ? 'Print' : 'Print / open in new tab', group: 'File', keys: '⌘P', icon: 'print', disabled: !src || desktop, onSelect: () => void printPdf() },
+    theme: { id: 'theme', label: 'Dark theme', group: 'View', icon: dark ? 'sun' : 'moon', onSelect: toggleTheme },
+    shortcuts: { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Help', keys: '?', icon: 'keyboard', onSelect: () => setShortcuts(true) },
+    about: { id: 'about', label: 'About Casual PDF', group: 'Help', icon: 'info', onSelect: () => setAbout(true) },
+    insertPdf: { id: 'insert-pdf', label: 'Insert PDF…', group: 'Pages', icon: 'file-plus', title: 'Append pages from another PDF', disabled: !src, onSelect: () => insertFileRef.current?.click() },
+    furniture: { id: 'furniture', label: 'Watermark & numbering…', group: 'Pages', icon: 'stamp', title: 'Watermark, header & footer, Bates numbers', disabled: !src, onSelect: () => setPageFurniture(true) },
+    allTools: { id: 'all-tools', label: 'All tools…', group: 'Tools', icon: 'organize', title: 'Split, compress, convert and more — runs on this device', onSelect: () => setToolsHub('') },
+    certify: { id: 'certify', label: 'Certify with digital ID…', group: 'Sign & protect', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', disabled: !src, onSelect: () => setCertSigning(true) },
+    restrict: { id: 'restrict', label: 'Restrict permissions…', group: 'Protect', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', disabled: !src, onSelect: () => setRestricting(true) },
+  } satisfies Record<string, Omit<TaskAction, 'task'>>;
   const taskActions: TaskAction[] = [
-    { task: 'pages', id: 'insert-pdf', label: 'Insert PDF…', icon: 'file-plus', title: 'Append pages from another PDF', onSelect: () => insertFileRef.current?.click() },
-    { task: 'pages', id: 'furniture', label: 'Watermark & numbering…', icon: 'stamp', title: 'Watermark, header & footer, Bates numbers', onSelect: () => setPageFurniture(true) },
-    { task: 'sign', id: 'certify', label: 'Certify…', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', onSelect: () => setCertSigning(true) },
-    { task: 'pages', group: 'Tools', id: 'all-tools', label: 'All tools…', icon: 'organize', title: 'Split, compress, convert and more — runs on this device', onSelect: () => setToolsHub('') },
+    { task: 'read', ...hostCmd.open },
+    { task: 'read', ...hostCmd.download },
+    { task: 'read', ...hostCmd.print },
+    { task: 'read', ...hostCmd.theme },
+    { task: 'read', ...hostCmd.shortcuts },
+    { task: 'read', ...hostCmd.about },
+    { task: 'pages', ...hostCmd.insertPdf },
+    { task: 'pages', ...hostCmd.furniture },
+    // Certify is a signature → it also sits in the Sign ▾ menu. Restrict is
+    // protection, not signing: Protect menu + ⌘K + the tools hub own it.
+    { task: 'sign', ...hostCmd.certify, label: 'Certify…' },
+    { task: 'read', ...hostCmd.restrict },
+    { task: 'pages', ...hostCmd.allTools },
     ...TOOLS.map((t): TaskAction => ({ task: 'pages', group: 'Tools', id: `tool-${t.id}`, label: `${t.title}…`, icon: t.icon as TaskAction['icon'], title: t.description, onSelect: () => setToolsHub(t.id) })),
-    { task: 'sign', id: 'restrict', label: 'Restrict…', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', onSelect: () => setRestricting(true) },
   ];
+  const item = (c: { label: string; keys?: string; disabled?: boolean; onSelect: () => void }, extra?: Partial<MenuItemDef>): MenuItemDef =>
+    ({ label: c.label, shortcut: c.keys, disabled: c.disabled, onSelect: c.onSelect, ...extra });
+  // Editor commands (zoom, panels, pages, redaction…) come from the editor's own
+  // command list — the one the ⌘K palette shows — read when the menu opens so
+  // checked/disabled state is current. Before a document loads they're disabled.
+  const editorItem = (id: string, fallback: string): MenuItemDef => {
+    const c = api.current?.getCommands().find((x) => x.id === id);
+    if (!c) return { label: fallback, disabled: true };
+    return { label: c.label, shortcut: c.keys, disabled: c.disabled, checked: c.checked, onSelect: () => api.current?.runCommand(id) };
+  };
 
   // A real menu bar: every command has a menu home (Apple HIG: every toolbar
   // item is also in the menu bar; LibreOffice/Office "everything reachable").
@@ -749,11 +763,11 @@ export function App() {
     {
       label: 'File',
       items: [
-        { label: 'Open…', shortcut: '⌘O', onSelect: openDocument },
-        { label: 'Open sample', onSelect: () => { if (confirmDiscard()) { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); } } },
+        item(hostCmd.open),
+        { label: 'Open sample', onSelect: openSample },
         { divider: true },
-        { label: desktop ? 'Save' : (dirty ? 'Download changes' : 'Download'), shortcut: '⌘S', disabled: !src, onSelect: download },
-        { label: desktop ? 'Print' : 'Print / open in new tab', shortcut: '⌘P', disabled: !src || desktop, onSelect: () => { void printPdf(); } },
+        item(hostCmd.download),
+        item(hostCmd.print),
         ...(collabAvailable ? [{ divider: true } as const, { label: 'Share for co-editing…', disabled: !src, onSelect: () => setSharing(true) }] : []),
       ],
     },
@@ -768,32 +782,52 @@ export function App() {
     },
     {
       label: 'View',
-      items: [
-        { label: dark ? 'Light theme' : 'Dark theme', onSelect: () => setDark((v) => !v) },
+      items: () => [
+        editorItem('zoom-in', 'Zoom in'),
+        editorItem('zoom-out', 'Zoom out'),
+        editorItem('zoom-actual', 'Actual size'),
+        editorItem('fit-width', 'Fit width'),
+        editorItem('fit-page', 'Fit page'),
+        { divider: true },
+        editorItem('rotate-view', 'Rotate view clockwise'),
+        editorItem('spread', 'Two-page spread'),
+        editorItem('scroll-horizontal', 'Horizontal scrolling'),
+        { divider: true },
+        editorItem('thumbs', 'Page thumbnails'),
+        editorItem('outline', 'Outline'),
+        editorItem('comments', 'Comments panel'),
+        { divider: true },
+        editorItem('fullscreen', 'Full screen'),
+        item(hostCmd.theme, { checked: dark }),
       ],
     },
     {
       label: 'Pages',
-      items: [
-        { label: 'Insert PDF…', disabled: !src, onSelect: () => insertFileRef.current?.click() },
-        { label: 'Watermark & numbering…', disabled: !src, onSelect: () => setPageFurniture(true) },
+      items: () => [
+        editorItem('organize', 'Organize pages'),
+        editorItem('rotate-pages', 'Rotate pages'),
+        editorItem('extract-pages', 'Extract pages'),
+        editorItem('ocr', 'Recognize text (OCR)'),
         { divider: true },
-        { label: 'All tools…', onSelect: () => setToolsHub('') },
+        item(hostCmd.insertPdf),
+        item(hostCmd.furniture),
+        { divider: true },
+        item(hostCmd.allTools),
       ],
     },
     {
       label: 'Protect',
-      items: [
-        { label: 'Certify with digital ID…', disabled: !src, onSelect: () => setCertSigning(true) },
-        { label: 'Restrict permissions…', disabled: !src, onSelect: () => setRestricting(true) },
+      items: () => [
+        editorItem('redact', 'Redact areas'),
+        editorItem('apply-redactions', 'Apply redactions'),
+        { divider: true },
+        item(hostCmd.certify),
+        item(hostCmd.restrict),
       ],
     },
     {
       label: 'Help',
-      items: [
-        { label: 'Keyboard shortcuts', shortcut: '?', onSelect: () => setShortcuts(true) },
-        { label: 'About Casual PDF', onSelect: () => setAbout(true) },
-      ],
+      items: [item(hostCmd.shortcuts), item(hostCmd.about)],
     },
   ];
 
@@ -811,7 +845,7 @@ export function App() {
       if (k === 'o') { e.preventDefault(); openDocument(); }
       else if (k === 's') { e.preventDefault(); void download(); }
       else if (k === 'p' && !desktop) { e.preventDefault(); void printPdf(); }
-      else if (k === 'f' && !isTyping) { e.preventDefault(); api.current?.openSearch(); }
+      else if (k === 'f' && (!isTyping || el.closest('.cpdf__search'))) { e.preventDefault(); api.current?.openSearch(); }
       else if (k === 'z' && !isTyping) {
         // Two-level undo: annotation history first, then document-version undo.
         e.preventDefault();
@@ -843,7 +877,8 @@ export function App() {
     {
       label: 'Menu',
       icon: <Icon name="menu" size={20} />,
-      items: menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), ...m.items]),
+      // Grouped under the menu-bar names so the long list stays scannable.
+      items: () => menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), { heading: m.label }, ...menuItemsOf(m)]),
     },
   ];
   const headerStart = (
@@ -1153,50 +1188,55 @@ export function App() {
         />
       )}
 
-      {shortcuts && (
-        <div className="dialog__scrim" role="presentation" onClick={() => setShortcuts(false)}>
-          <div
-            className="dialog dialog--wide"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="kbd-title"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === 'Escape') setShortcuts(false); }}
-          >
-            <h2 id="kbd-title" className="dialog__title">Keyboard shortcuts</h2>
-            <div className="kbd-groups">
-              {SHORTCUTS.map((g) => (
-                <section key={g.title} className="kbd-group">
-                  <h3 className="kbd-group__title">{g.title}</h3>
-                  <dl className="dialog__shortcuts">
-                    {g.items.map(([what, keys]) => (
-                      <div key={what}><dt>{what}</dt><dd>{keys}</dd></div>
-                    ))}
-                  </dl>
-                </section>
-              ))}
-            </div>
-            <button type="button" className="dialog__close" autoFocus onClick={() => setShortcuts(false)}>
-              Close
-            </button>
-          </div>
+      {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+      {about && <AboutDialog onClose={() => setAbout(false)} />}
+    </div>
+  );
+}
+
+function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useModalDialog(ref, { onClose });
+  return (
+    <div className="dialog__scrim" role="presentation" onClick={onClose}>
+      <div ref={ref} className="dialog dialog--wide" role="dialog" aria-modal="true" aria-labelledby="kbd-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="kbd-title" className="dialog__title">Keyboard shortcuts</h2>
+        <div className="kbd-groups">
+          {SHORTCUTS.map((g) => (
+            <section key={g.title} className="kbd-group">
+              <h3 className="kbd-group__title">{g.title}</h3>
+              <dl className="dialog__shortcuts">
+                {g.items.map(([what, keys]) => (
+                  <div key={what}><dt>{what}</dt><dd>{keys}</dd></div>
+                ))}
+              </dl>
+            </section>
+          ))}
         </div>
-      )}
-      {about && (
-        <div className="dialog__scrim" role="presentation" onClick={() => setAbout(false)}>
-          <div className="dialog" role="dialog" aria-modal="true" aria-label="About Casual PDF" onClick={(e) => e.stopPropagation()}>
-            <img src="/logo.svg" alt="" width={48} height={48} />
-            <h2 className="dialog__title">Casual PDF</h2>
-            <p className="dialog__body">
-              A high-fidelity PDF viewer &amp; editor — one PDFium engine across web and desktop, with annotation,
-              e-signing, and granular rights.
-            </p>
-            <button ref={closeBtnRef} type="button" className="dialog__close" onClick={() => setAbout(false)}>
-              Close
-            </button>
-          </div>
-        </div>
-      )}
+        <button type="button" className="dialog__close" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AboutDialog({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useModalDialog(ref, { onClose });
+  return (
+    <div className="dialog__scrim" role="presentation" onClick={onClose}>
+      <div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-label="About Casual PDF" onClick={(e) => e.stopPropagation()}>
+        <img src="/logo.svg" alt="" width={48} height={48} />
+        <h2 className="dialog__title">Casual PDF</h2>
+        <p className="dialog__body">
+          A high-fidelity PDF viewer &amp; editor — one PDFium engine across web and desktop, with annotation,
+          e-signing, and granular rights.
+        </p>
+        <button type="button" className="dialog__close" onClick={onClose}>
+          Close
+        </button>
+      </div>
     </div>
   );
 }

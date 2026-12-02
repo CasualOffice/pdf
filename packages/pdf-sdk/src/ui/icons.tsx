@@ -22,7 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
   MoveHorizontal,
-  Scaling,
+  Fullscreen as FitPage,
   RotateCw,
   RotateCcw,
   Search,
@@ -165,7 +165,9 @@ const MAP: Record<IconName, Glyph> = {
   'zoom-in': ZoomIn,
   'zoom-out': ZoomOut,
   'fit-width': MoveHorizontal,
-  'fit-page': Scaling,
+  // A page framed by corner brackets ("fit the page in view") — not Scaling, whose
+  // box-with-arrow reads as "open in new window".
+  'fit-page': FitPage,
   rotate: RotateCw,
   'rotate-left': RotateCcw,
   search: Search,
