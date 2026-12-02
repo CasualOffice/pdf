@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@casualoffice/pdf';
+import { useRef, useState } from 'react';
+import { Icon, useModalDialog } from '@casualoffice/pdf';
 
 export interface RestrictPermissions {
   print: boolean;
@@ -27,46 +27,11 @@ export function RestrictDialog({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLInputElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   const [owner, setOwner] = useState('');
   const [allow, setAllow] = useState<RestrictPermissions>({ print: true, copy: false, modify: false, annotate: false });
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    firstRef.current?.focus();
-    const focusables = () =>
-      Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ) ?? [],
-      );
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCloseRef.current();
-      } else if (e.key === 'Tab') {
-        const f = focusables();
-        if (!f.length) return;
-        const first = f[0];
-        const last = f[f.length - 1];
-        const active = document.activeElement as HTMLElement;
-        if (e.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && active === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (opener && opener !== document.body && opener.isConnected) opener.focus();
-    };
-  }, []);
+  useModalDialog(dialogRef, { onClose, busy });
 
   const toggle = (k: keyof RestrictPermissions) => setAllow((a) => ({ ...a, [k]: !a[k] }));
   const submit = () => {

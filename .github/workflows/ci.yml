@@ -207,6 +207,7 @@ jobs:
             verify-merge \
             verify-organize \
             verify-tool-split \
+            verify-keyboard \
             verify-ocr \
             verify-tool-images \
             verify-open-errors \

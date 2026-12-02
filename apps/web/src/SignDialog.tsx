@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@casualoffice/pdf';
+import { useRef, useState } from 'react';
+import { Icon, useModalDialog } from '@casualoffice/pdf';
 
 export function SignDialog({
   onClose,
@@ -22,48 +22,9 @@ export function SignDialog({
   const [passphrase, setPassphrase] = useState('');
   const certInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const primaryRef = useRef<HTMLButtonElement>(null);
-  // Stable ref so the mount effect runs exactly once — depending on `onClose`
-  // (an inline arrow from the parent, new identity every render) would re-run
-  // the effect on each parent render and yank focus back mid-interaction.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    primaryRef.current?.focus();
-    const focusables = () =>
-      Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
-        ) ?? [],
-      );
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCloseRef.current();
-      } else if (e.key === 'Tab') {
-        // Trap focus within the dialog (WCAG 2.2 no-keyboard-trap-escape via Esc).
-        const f = focusables();
-        if (!f.length) return;
-        const first = f[0];
-        const last = f[f.length - 1];
-        const active = document.activeElement as HTMLElement;
-        if (e.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && active === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (opener && opener !== document.body && opener.isConnected) opener.focus();
-    };
-  }, []);
+  // Shared dialog behaviour: focus lands on the first control (the own-cert
+  // checkbox) — never "Sign and download", so a stray Enter can't sign.
+  useModalDialog(dialogRef, { onClose, busy });
 
   const continueToSignature = () => {
     onClose();
@@ -141,7 +102,7 @@ export function SignDialog({
         <div className="signdlg__actions">
           {useOwnCert ? (
             <button
-              ref={primaryRef}
+              data-dialog-primary
               type="button"
               className="signdlg__btn signdlg__btn--primary"
               onClick={signWithCert}
@@ -151,7 +112,7 @@ export function SignDialog({
               {busy ? 'Signing…' : 'Sign with certificate'}
             </button>
           ) : (
-            <button ref={primaryRef} type="button" className="signdlg__btn signdlg__btn--primary" onClick={signNow} disabled={busy} aria-live="polite">
+            <button data-dialog-primary type="button" className="signdlg__btn signdlg__btn--primary" onClick={signNow} disabled={busy} aria-live="polite">
               {busy ? 'Signing…' : 'Sign and download'}
             </button>
           )}

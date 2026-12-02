@@ -71,8 +71,25 @@ export interface TaskAction {
   icon?: string;
   /** Tooltip / accessible description. Defaults to `label`. */
   title?: string;
+  /** Keyboard shortcut shown next to the command (⌘K palette). */
+  keys?: string;
   disabled?: boolean;
   onSelect: () => void;
+}
+
+/** One editor command — the single list behind the ⌘K palette AND the host's
+ *  menu bar (`CasualPdfApi.getCommands`), so both always offer the same thing
+ *  under the same name, shortcut and enabled/checked state. */
+export interface EditorCommand {
+  id: string;
+  label: string;
+  group: string;
+  keys?: string;
+  icon?: string;
+  disabled?: boolean;
+  /** For toggles (panels, spread, full screen…): whether it's on now. */
+  checked?: boolean;
+  run: () => void;
 }
 
 /** Collab connection. Omit on `CasualPdfProps` for solo / local-persistence mode. */
@@ -94,8 +111,6 @@ export interface Identity {
 /** Imperative handle the host can call (e.g. from app menus) once the viewer is
  *  ready. Populated on the `apiRef` prop. Null until a document is loaded. */
 export interface CasualPdfApi {
-  /** Download the current document (annotations baked in). */
-  download(): void;
   undo(): void;
   redo(): void;
   /** True when there is at least one annotation-history entry to undo. */
@@ -106,8 +121,16 @@ export interface CasualPdfApi {
   deleteSelection(): void;
   /** Activate an annotation tool by id, or null to return to select. */
   setTool(toolId: string | null): void;
-  /** Open the in-viewer find/search bar. */
+  /** Open the in-viewer find/search bar — or, when it's already open, focus
+   *  and select its query (⌘F twice). */
   openSearch(): void;
+  /** The editor's command list (view, pages, tools, redaction…) with live
+   *  enabled/checked state — host menus are built from it. */
+  getCommands(): EditorCommand[];
+  /** Run an editor command by id. False when unknown or disabled. */
+  runCommand(id: string): boolean;
+  /** Download with an explicit file name (defaults to the export plugin's). */
+  download(fileName?: string): void;
   /** Open the visible signature flow: draw/type a signature, then click a page
    *  to place it. The host should switch to edit mode before calling this. */
   openSignature(): void;

@@ -2333,3 +2333,17 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   .cpdf__rightpanel { top: auto; left: 0; width: auto; max-height: 60%; border-left: 0; border-top: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-lg, 0.75rem) var(--radius-lg, 0.75rem) 0 0; }
   .cpdf__bottom .cpdf__opt { display: none; }
 }
+
+/* ── Keyboard & focus (audit family C) ──────────────────────────────────────
+   Inputs that drop their own outline get a ring on their container instead, so
+   every focusable shows where focus is. */
+.cpdf__search:focus-within,
+.cpdf__palette-input:focus-within {
+  box-shadow: 0 0 0 2px var(--color-focus-ring, #2563eb);
+}
+.cpdf__palette-input:focus-within { border-radius: var(--radius-lg, 0.75rem) var(--radius-lg, 0.75rem) 0 0; }
+/* A toggle that's on, in the ⌘K list. */
+.cpdf__palette-on { display: inline-flex; color: var(--color-accent, #2563eb); }
+/* "Switch to Edit" in a panel that needs a write mode. */
+.cpdf__switch-edit { align-self: flex-start; margin: var(--space-2, 0.5rem) var(--space-4, 1rem) 0; }
+.cpdf__palette-item[aria-disabled='true'] { opacity: 0.5; cursor: default; }

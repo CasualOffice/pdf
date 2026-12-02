@@ -4,9 +4,11 @@
 /**
  * A Google-Docs-style menu bar (File / View / Help …). One menu open at a time;
  * hovering switches between open menus. Accessible: each top button is a
- * `aria-haspopup` menu trigger, items are `role="menuitem"`, Escape closes.
+ * `aria-haspopup` menu trigger, items are `role="menuitem"` (or
+ * `menuitemcheckbox` for toggles), Escape closes — however the menu was opened.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { setFocusReturn } from '@casualoffice/pdf';
 
 export interface MenuItemDef {
   label?: string;
@@ -15,14 +17,20 @@ export interface MenuItemDef {
   disabled?: boolean;
   checked?: boolean;
   divider?: boolean;
+  /** A non-interactive group heading (the compact ☰ menu groups by menu). */
+  heading?: string;
 }
 export interface MenuDef {
   label: string;
   /** Optional icon shown instead of the label text (button keeps `label` as its
    *  accessible name). */
   icon?: ReactNode;
-  items: MenuItemDef[];
+  /** Items, or a function evaluated when the menu renders open — so entries
+   *  that mirror editor state (checked, disabled) are always current. */
+  items: MenuItemDef[] | (() => MenuItemDef[]);
 }
+
+export const menuItemsOf = (m: MenuDef): MenuItemDef[] => (typeof m.items === 'function' ? m.items() : m.items);
 
 export function MenuBar({ menus }: { menus: MenuDef[] }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -38,8 +46,22 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(null);
     };
+    // Escape closes the menu however it was opened: a mouse-opened menu doesn't
+    // hold focus, so the dropdown's own key handler would never see the key.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const trigger = triggerRefs.current[open];
+      setOpen(null);
+      trigger?.focus();
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
   }, [open]);
 
   // Move focus onto the first enabled item when a menu opens via keyboard.
@@ -49,15 +71,11 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
   }, [open]);
 
   const menuItems = () =>
-    Array.from(dropdownRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
+    Array.from(dropdownRef.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not([disabled])') ?? []);
 
   const openMenu = (i: number, viaKeyboard: boolean) => {
     keyboardOpenRef.current = viaKeyboard;
     setOpen(i);
-  };
-  const closeToTrigger = (i: number) => {
-    setOpen(null);
-    triggerRefs.current[i]?.focus();
   };
 
   const onTriggerKeyDown = (e: React.KeyboardEvent, i: number) => {
@@ -69,7 +87,6 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
 
   const onDropdownKeyDown = (e: React.KeyboardEvent, i: number) => {
     const items = menuItems();
-    if (e.key === 'Escape') { e.preventDefault(); closeToTrigger(i); return; }
     if (e.key === 'Tab') { setOpen(null); return; } // let focus leave naturally
     if (!items.length) return;
     const idx = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -79,6 +96,17 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
     else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
     else if (e.key === 'ArrowRight' && menus.length > 1) { e.preventDefault(); openMenu((i + 1) % menus.length, true); }
     else if (e.key === 'ArrowLeft' && menus.length > 1) { e.preventDefault(); openMenu((i - 1 + menus.length) % menus.length, true); }
+  };
+
+  const run = (i: number, it: MenuItemDef) => {
+    // Focus goes back to the trigger BEFORE the command runs: the item is about
+    // to unmount, and a dialog the command opens must hand focus back to
+    // something real when it closes.
+    const trigger = triggerRefs.current[i];
+    setOpen(null);
+    trigger?.focus();
+    setFocusReturn(trigger ?? null);
+    it.onSelect?.();
   };
 
   return (
@@ -101,21 +129,21 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
           </button>
           {open === i && (
             <div className="menubar__dropdown" role="menu" aria-label={m.label} ref={dropdownRef} onKeyDown={(e) => onDropdownKeyDown(e, i)}>
-              {m.items.map((it, j) =>
+              {menuItemsOf(m).map((it, j) =>
                 it.divider ? (
                   <div className="menubar__divider" key={j} role="separator" />
+                ) : it.heading ? (
+                  <div className="menubar__heading" key={j} role="presentation">{it.heading}</div>
                 ) : (
                   <button
                     key={j}
                     type="button"
-                    role="menuitem"
+                    role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                    aria-checked={it.checked === undefined ? undefined : it.checked}
                     className="menubar__item"
                     data-checked={it.checked ? 'true' : undefined}
                     disabled={it.disabled}
-                    onClick={() => {
-                      it.onSelect?.();
-                      setOpen(null);
-                    }}
+                    onClick={() => run(i, it)}
                   >
                     <span className="menubar__check" aria-hidden="true">
                       {it.checked && (

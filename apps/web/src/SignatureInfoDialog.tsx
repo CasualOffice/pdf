@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { SignatureInfo } from '@casualoffice/pdf/verify';
+import { useModalDialog } from '@casualoffice/pdf';
 
 /**
  * Signature details + verification dialog. Opened from the app-bar signature
@@ -38,7 +39,8 @@ export function SignatureInfoDialog({
     return () => { alive = false; };
   }, [getBytes]);
 
-  useEffect(() => { closeRef.current?.focus(); }, [state]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalDialog(dialogRef, { onClose, initialFocus: closeRef });
 
   const fmt = (iso: string | null) => {
     if (!iso) return '—';
@@ -49,6 +51,7 @@ export function SignatureInfoDialog({
   return (
     <div className="dialog__scrim" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="dialog dialog--form"
         role="dialog"
         aria-modal="true"
