@@ -82,6 +82,7 @@ import {
   ChevronFirst,
   ChevronLast,
   ScanText,
+  Crop,
   type LucideProps,
 } from 'lucide-react';
 
@@ -152,7 +153,8 @@ export type IconName =
   | 'properties'
   | 'first-page'
   | 'last-page'
-  | 'scan';
+  | 'scan'
+  | 'crop';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -225,6 +227,7 @@ const MAP: Record<IconName, Glyph> = {
   'first-page': ChevronFirst,
   'last-page': ChevronLast,
   scan: ScanText,
+  crop: Crop,
 };
 
 interface IconProps {

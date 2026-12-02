@@ -47,6 +47,30 @@
     "./ocr": {
       "types": "./src/ocr/index.ts",
       "import": "./src/ocr/index.ts"
+    },
+    "./tools/crop": {
+      "types": "./src/tools/crop.ts",
+      "import": "./src/tools/crop.ts"
+    },
+    "./tools/rotate": {
+      "types": "./src/tools/rotate.ts",
+      "import": "./src/tools/rotate.ts"
+    },
+    "./tools/flatten": {
+      "types": "./src/tools/flatten.ts",
+      "import": "./src/tools/flatten.ts"
+    },
+    "./tools/sanitize": {
+      "types": "./src/tools/sanitize.ts",
+      "import": "./src/tools/sanitize.ts"
+    },
+    "./tools/render": {
+      "types": "./src/tools/render.ts",
+      "import": "./src/tools/render.ts"
+    },
+    "./tools/pageedit-util": {
+      "types": "./src/tools/pageedit-util.ts",
+      "import": "./src/tools/pageedit-util.ts"
     }
   },
   "scripts": {
