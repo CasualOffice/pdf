@@ -579,6 +579,7 @@ button.appbar__sigstatus:focus-visible {
   color: var(--color-text-secondary, #555);
 }
 .signdlg__field input,
+.signdlg__field select,
 .signdlg__cert input {
   height: 2.125rem;
   padding: 0 0.625rem;
@@ -591,6 +592,7 @@ button.appbar__sigstatus:focus-visible {
   letter-spacing: normal;
 }
 .signdlg__field input:focus-visible,
+.signdlg__field select:focus-visible,
 .signdlg__cert input:focus-visible {
   outline: 2px solid var(--color-focus-ring, #4658ff);
   outline-offset: 1px;
@@ -767,13 +769,13 @@ button.appbar__sigstatus:focus-visible {
   background: transparent;
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--color-text-2, #555);
+  color: var(--color-text-secondary, #454d5a);
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
 }
 .pf-tab[data-active] {
-  background: var(--color-surface-1, #fff);
-  color: var(--color-text-1, #111);
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #111827);
   box-shadow: 0 1px 3px rgba(0,0,0,0.08);
 }
 .pf-panel {
@@ -797,7 +799,7 @@ button.appbar__sigstatus:focus-visible {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--color-text-2, #666);
+  color: var(--color-text-secondary, #454d5a);
   padding: 0 0.25rem;
 }
 .pf-trio {
@@ -810,12 +812,14 @@ button.appbar__sigstatus:focus-visible {
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.75rem;
-  color: var(--color-text-2, #555);
+  color: var(--color-text-secondary, #454d5a);
 }
 .pf-trio label input {
   padding: 0.3125rem 0.5rem;
   border: 1px solid var(--color-border, #d8d8d8);
   border-radius: 6px;
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #111827);
   font-size: 0.75rem;
   width: 100%;
   box-sizing: border-box;
@@ -828,7 +832,7 @@ button.appbar__sigstatus:focus-visible {
 }
 .pf-hint {
   font-size: 0.75rem;
-  color: var(--color-text-2, #666);
+  color: var(--color-text-secondary, #454d5a);
   margin: 0;
 }
 .pf-hint code {
@@ -837,10 +841,8 @@ button.appbar__sigstatus:focus-visible {
   padding: 1px 0.25rem;
   font-size: 0.6875rem;
 }
-[data-theme='dark'] .pf-tabs { background: #2a2d35; }
-[data-theme='dark'] .pf-tab[data-active] { background: #383d48; }
-[data-theme='dark'] .pf-fieldset { border-color: #3a3d47; }
-[data-theme='dark'] .pf-trio label input { background: #23272e; color: #e0e0e0; border-color: #3a3d47; }
+/* Dark: the tokens above already flip; the active tab just needs a lift. */
+[data-theme='dark'] .pf-tab[data-active] { background: var(--color-bg, #15171b); }
 
 /* ── Sign dialog: own-certificate option ─────────────────────────────────── */
 .signdlg__owncert-toggle {
@@ -1102,4 +1104,36 @@ button.appbar__sigstatus:focus-visible {
 @media (max-width: 68.75rem) {
   .appbar .appbar__menus--full { display: none; }
   .appbar .appbar__menus--compact { display: flex; }
+}
+
+/* ── Tooltip (apps/web/src/tooltip.ts — replaces native `title` tooltips) ──
+   Inverted surface so it reads in both themes (text on bg ≥ 15:1). The
+   scrollbar / focus / selection / form-control theming lives in the SDK's
+   viewer.css "Native chrome" block, extended to the whole page by the
+   `cpdf-themed` class on <body>. */
+.cpdf-tooltip {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(20rem, calc(100vw - 0.5rem));
+  padding: 0.3125rem 0.5rem;
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--color-text, #111827);
+  color: var(--color-surface, #fff);
+  box-shadow: var(--shadow-2);
+  font: 500 var(--text-xs, 0.75rem)/1.4 var(--font-sans, system-ui, sans-serif);
+  white-space: pre-line; /* titles may carry \n line breaks */
+  overflow-wrap: anywhere;
+  pointer-events: auto; /* hoverable — WCAG 1.4.13 */
+  animation: cpdf-tip-in 120ms var(--ease, ease-out);
+}
+.cpdf-tooltip[hidden] { display: none; }
+@keyframes cpdf-tip-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cpdf-tooltip { animation: none; }
+}
+@media (forced-colors: active) {
+  .cpdf-tooltip { border: 1px solid CanvasText; }
 }

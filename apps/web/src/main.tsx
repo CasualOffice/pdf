@@ -19,6 +19,10 @@ import '@schnsrw/design-system/tokens.css';
 import './theme.css'; // Signal theme tokens (after design-system, before app styles)
 import './styles.css';
 import { App } from './App';
+import { installTooltips } from './tooltip';
+
+// Themed tooltips for every `title=` (replaces the OS-native tooltip).
+installTooltips();
 
 // Stale-chunk recovery: after a deploy, the CDN can briefly serve an old page that
 // references hashed chunks the new deploy replaced, so a lazy import 404s ("Failed

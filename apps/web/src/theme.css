@@ -18,6 +18,12 @@
      focus ring (accent) on surface and canvas           ≥ 3:1           */
 
 :root {
+  /* UA-drawn chrome (select popups, spinners, colour pickers, fallback
+     scrollbars) follows the theme instead of always rendering light. */
+  color-scheme: light;
+  /* Native checkbox / radio / range / progress pick up the brand accent. */
+  accent-color: var(--color-accent);
+
   /* ── Type ─────────────────────────────────────────────────────────── */
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --text-xs: 0.75rem;   /* 12 — captions, meta */
@@ -81,6 +87,12 @@
   --color-focus-ring: #2563eb;
   --color-selected: #e8f0fe;
   --color-selected-strong: #2563eb;
+  --color-text-selection: #c7dafc; /* ::selection — text stays --color-text (12.6:1) */
+
+  /* ── Scrollbars (thumb ≥ 3:1 on surface AND canvas — WCAG 1.4.11) ──── */
+  --scrollbar-thumb: #7b8290;
+  --scrollbar-thumb-hover: #5d6573;
+  --scrollbar-size: 0.625rem;   /* 10 — hit area; thumb is inset to ~6px */
 
   /* ── Interaction tints ────────────────────────────────────────────── */
   --color-hover: rgba(17, 24, 39, 0.05);
@@ -128,6 +140,7 @@
 }
 
 [data-theme='dark'] {
+  color-scheme: dark;
   --color-bg: #15171b;
   --color-surface: #1b1e23;
   --color-surface-raised: #1b1e23;
@@ -159,6 +172,10 @@
   --color-focus-ring: #5b9cff;
   --color-selected: #1c2b45;
   --color-selected-strong: #5b9cff;
+  --color-text-selection: #1d3a6b; /* text stays --color-text (10.2:1) */
+
+  --scrollbar-thumb: #6c7380;
+  --scrollbar-thumb-hover: #959ca8;
 
   --color-hover: rgba(255, 255, 255, 0.06);
   --color-pressed: rgba(255, 255, 255, 0.1);
