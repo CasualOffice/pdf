@@ -2,51 +2,95 @@
 
 [![CI](https://github.com/CasualOffice/pdf/actions/workflows/ci.yml/badge.svg)](https://github.com/CasualOffice/pdf/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Status: planning](https://img.shields.io/badge/status-planning-orange.svg)](docs/ROADMAP.md)
 
-Production-grade, high-fidelity **PDF viewer + editor** for the Casual Office suite — web, desktop, and embeddable. Co-editing, e-signing, public share links, granular reading/editing rights, and a clean, polished UX.
+**An open-source PDF editor that works on your device.** Read, mark up, fill, sign,
+redact, organise, convert and compress PDFs in the browser or the desktop app —
+your files are processed locally, not uploaded to a conversion server.
 
-**One core, three surfaces, three modes, collab optional:** desktop · web · SDK, each running **View** / **Edit** / **Suggest** (proposals an owner accepts/rejects, Google-Docs-style), **with** a collab server (co-editing) or **without** (solo single-user). Same codebase — see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §2b.
+**[Open the editor →](https://pdf.casualoffice.org/app/)** · [Website](https://pdf.casualoffice.org) · [Architecture](docs/ARCHITECTURE.md)
 
-This repo currently holds **design & planning docs only**. No code yet — by design. The plan deliberately maximizes reuse of existing internal infrastructure (`collab`, `desktop`, `design-system`) and permissively-licensed (MIT / Apache-2.0 / BSD) open source, rather than building from the ground up.
+## What it does
 
-## The one decision that shapes everything
+| | |
+|---|---|
+| **Read** | Fast rendering of large documents, search, thumbnails, outline, zoom / fit / rotate / two-page spread, dark theme |
+| **Mark up** | Highlight, underline, strike-through, notes, text boxes, freehand, shapes, images; threaded comments with replies and resolve |
+| **Forms** | Fill interactive (AcroForm) fields; flatten them when you're done |
+| **Sign** | Draw or type a visible signature; **certify** with a real PKCS#7 digital signature (self-signed or your own .p12/.pfx certificate); verify signatures in any PDF; request signatures from others |
+| **Redact** | Mark areas, text selections or every search match — the text is **removed from the file**, not covered by a black box |
+| **Edit text** | Quick fixes to existing text (typos, short values), keeping the typeface where a matching font is available. Not paragraph reflow |
+| **OCR** | Scanned PDFs are detected automatically and made searchable with an invisible text layer (PaddleOCR, runs in your browser) |
+| **Pages** | Organise (reorder, rotate, delete, extract), insert another PDF, watermark, header & footer, Bates numbering |
+| **Tools** | Split · Compress · PDF → images · Images → PDF · Rotate · Crop · Flatten · Properties & clean-up · Protect with password · Unlock · Compare two PDFs |
+| **Collaborate** | Optional real-time co-editing with presence, suggestions an owner accepts or rejects, and role-based access (View / Suggest / Edit) |
+| **Ask AI** | Summaries, questions with page citations, PII detection — available in the desktop app or with a collaboration server |
 
-**PDFium is the single rendering/editing engine across all three runtimes.**
+Every tool shows progress, can be cancelled, and explains errors in plain language. The editor is keyboard-accessible and targets WCAG 2.2 AA.
 
-| Runtime | How PDFium is used | License |
-|---|---|---|
-| Browser (web app) | `@embedpdf/pdfium` — PDFium compiled to **WASM**, driven by **EmbedPDF** (headless, MIT) | MIT (EmbedPDF) + Apache-2.0 (PDFium) |
-| Desktop (Tauri/Rust) | `pdfium-render` — the **same** PDFium, called **natively** from Rust | Apache-2.0/MIT (binding) + Apache-2.0 (PDFium) |
-| Heavy worker | A shared **Rust crate** that compiles to **WASM** (browser worker) *and* native (desktop), both binding PDFium | MIT (our crate) |
+### Honest limits
 
-One engine → identical rendering fidelity everywhere, one set of bugs, one mental model. We never reconcile "the web renderer vs the desktop renderer."
+- **Text editing** changes one line at a time; it does not reflow paragraphs (PDF is not a word-processor format).
+- **Restrict permissions** limits what compliant readers allow (print, copy, edit); it doesn't stop someone opening the file. Use **Protect with password** for that.
+- **Self-signed** digital signatures are cryptographically valid but show as "self-signed" — use your own certificate for a trusted identity.
+- **Word / Excel / PowerPoint ↔ PDF** conversion is not included (it needs a server).
 
-## What we reuse (do not rebuild)
+## Where it runs
 
-- **Co-editing & presence** → `services/collab` (Yjs + Hocuspocus + WebSocket). Document-agnostic; takes PDF as opaque bytes today. Reused essentially as-is.
-- **Public links, share tokens, rooms, personal-mode auth** → already in `services/collab` (`resolveJoinRole`, share-link APIs, SQLite sessions).
-- **Desktop shell** → `services/desktop` (Tauri 2, per-document webview, chunked atomic save, crash recovery, native print-to-PDF). Adding `casual_pdf` is a known, documented convention (extend `DocKind`, mount `/pdf/index.html`).
-- **UI** → `@schnsrw/design-system` (React components + tokens) for toolbar/dialogs/menus.
-- **App skeleton & SDK pattern** → mirror `services/document` and `services/sheet` (React 18 + Vite + TS, publishable SDK package `@casualoffice/pdf`).
+- **Web** — editor at [pdf.casualoffice.org/app](https://pdf.casualoffice.org/app/), website at [pdf.casualoffice.org](https://pdf.casualoffice.org); deployed on every push to `main`.
+- **Desktop** — built into the Casual Office desktop app (Tauri 2) with native file open/save and crash recovery.
+- **Your app** — the editor is a React component (`@casualoffice/pdf`) with subpath modules for signing, verification, redaction, OCR and the tools.
 
-## Docs
+```tsx
+import { CasualPdf } from '@casualoffice/pdf';
 
-- [`docs/OVERVIEW.md`](docs/OVERVIEW.md) — repo map: structure, decisions, CI & deployment.
-- [`docs/RESEARCH.md`](docs/RESEARCH.md) — competitive landscape + OSS building-block survey with a license table.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design: PDFium-everywhere, the document model, collab layer, desktop integration, Rust/WASM worker, repo layout.
-- [`docs/FEATURES.md`](docs/FEATURES.md) — every must-have feature mapped to its building block (co-editing, signing, public links, rights, redaction, …).
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased build plan from viewer → editor → signing → desktop.
+<CasualPdf src="/contracts/agreement.pdf" mode="edit" onEdited={() => setDirty(true)} />
+```
 
-## CI & deployment
+> The SDK is consumed from source inside this monorepo today; a published npm build is planned.
 
-- **CI** (`.github/workflows/ci.yml`): markdown lint + link check, plus the web (lint/typecheck/build/test) and Rust (`fmt`/`clippy`/`test`/wasm) pipelines — all active as of the Phase 0 scaffold. The web checkout fetches submodules so `vendor/design-system` is present for install.
-- **Deploy** (`.github/workflows/deploy-pages.yml`): **live on push to `main`** → [pdf.casualoffice.org](https://pdf.casualoffice.org). Pages Source = GitHub Actions, repo variable `PAGES_CUSTOM_DOMAIN=pdf.casualoffice.org` (writes `CNAME`), DNS pointed, Enforce HTTPS. See [`docs/OVERVIEW.md`](docs/OVERVIEW.md#ci--deployment).
+## Develop
+
+Requirements: Node 22, pnpm 10, and (for the Rust core) a stable Rust toolchain with `wasm32-unknown-unknown`.
+
+```bash
+git clone --recurse-submodules https://github.com/CasualOffice/pdf.git
+cd pdf
+pnpm install
+pnpm dev            # editor at http://localhost:5173
+pnpm dev:site       # marketing site
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm build:web` / `pnpm build:site` | Production builds of the editor / website |
+| `pnpm typecheck` | TypeScript across the workspace |
+| `pnpm test:unit` | Unit tests (`tools/render-parity/*.test.ts`) |
+| `node tools/render-parity/verify-<name>.mjs` | One end-to-end test (Playwright) against `apps/web/dist` |
+| `tools/build-core-wasm.sh` | Rebuild the Rust core to WASM |
+
+CI runs lint, typecheck, unit tests, the Rust checks, a web-vs-native render-parity check and ~40 end-to-end editor tests on every pull request.
+
+## Repository layout
+
+```text
+apps/web/                 the editor app (React 18 + Vite + TS)
+apps/web/src/tools/       the Tools hub (one file per tool)
+apps/site/                the marketing website (prerendered)
+packages/pdf-sdk/         @casualoffice/pdf — viewer/editor component + engines
+crates/casual-pdf-core/   Rust core (lopdf): redaction, encryption → WASM + native
+tools/render-parity/      end-to-end + unit tests, fixtures
+docs/                     architecture, roadmap, research, benchmarks
+```
+
+## How it's built
+
+- **One engine everywhere:** PDFium — as WASM in the browser (via [EmbedPDF](https://www.embedpdf.com/)) and natively on desktop — so a page looks the same on every surface.
+- **Edits on top of an immutable original:** annotations, comments, form values and signatures live in a [Yjs](https://yjs.dev/) document, so co-editing never merges raw PDF bytes; saving writes them into the PDF.
+- **Write side:** [pdf-lib](https://pdf-lib.js.org/) and a small Rust crate ([lopdf](https://github.com/J-F-Liu/lopdf)) for redaction, encryption and structural edits; [@signpdf](https://github.com/vbuch/node-signpdf) + node-forge for PKCS#7.
+- **OCR:** PaddleOCR PP-OCRv5 models on onnxruntime-web, in a Web Worker.
+
+Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/FEATURES.md`](docs/FEATURES.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/BENCHMARK.md`](docs/BENCHMARK.md) · [`docs/TEXT-EDITING.md`](docs/TEXT-EDITING.md) · [`docs/AI.md`](docs/AI.md)
 
 ## License
 
-[Apache-2.0](LICENSE). Bundled dependencies are MIT/Apache/BSD only — no (A)GPL (see [`docs/RESEARCH.md`](docs/RESEARCH.md) §6).
-
-## Status
-
-Planning. See `docs/ROADMAP.md` Phase 0 for the first concrete steps.
+[Apache-2.0](LICENSE). Bundled dependencies are MIT, Apache-2.0 or BSD only (fonts under the SIL Open Font License); see [`NOTICE`](NOTICE).

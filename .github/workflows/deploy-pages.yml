@@ -31,21 +31,23 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm -C apps/web run build
-      # Marketing site, served alongside the editor at /site/ (domain TBD).
-      - name: Build marketing site into /site/
+      # Layout: marketing site at /, the editor at /app/.
+      - name: Build editor (/app/) and site (/)
         run: |
-          SITE_BASE=/site/ SITE_URL=https://${{ vars.PAGES_CUSTOM_DOMAIN || 'pdf.casualoffice.org' }}/site/ pnpm build:site
-          cp -r apps/site/dist apps/web/dist/site
+          PAGES_BASE=/app/ pnpm -C apps/web run build
+          SITE_BASE=/ SITE_URL=https://${{ vars.PAGES_CUSTOM_DOMAIN || 'pdf.casualoffice.org' }}/ pnpm build:site
+          rm -rf out && cp -r apps/site/dist out && cp -r apps/web/dist out/app
+          # Old /site/ links → /
+          mkdir -p out/site && printf '<!doctype html><meta charset=utf-8><meta http-equiv=refresh content="0;url=/"><link rel=canonical href="/"><title>Casual PDF</title><a href="/">Casual PDF</a>\n' > out/site/index.html
       - name: Apply custom domain (if configured)
         run: |
           if [ -n "${{ vars.PAGES_CUSTOM_DOMAIN }}" ]; then
-            echo "${{ vars.PAGES_CUSTOM_DOMAIN }}" > apps/web/dist/CNAME
+            echo "${{ vars.PAGES_CUSTOM_DOMAIN }}" > out/CNAME
             echo "CNAME set to ${{ vars.PAGES_CUSTOM_DOMAIN }}"
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/web/dist
+          path: out
 
   deploy:
     needs: build
