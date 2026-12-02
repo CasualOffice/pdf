@@ -90,7 +90,8 @@ try {
   await page.locator('.tools-hub').getByRole('button', { name: 'Replace in editor' }).click();
   await page.locator('.tools-hub').waitFor({ state: 'detached', timeout: 5000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 20000 });
-  const dirty = await page.locator('.appbar__dirty, button:has-text("Download changes")').first().isVisible().catch(() => false);
+  // The unsaved dot appears once the replaced document has mounted — wait for it.
+  const dirty = await page.locator('.appbar__dirty, button:has-text("Download changes")').first().waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false);
   check(dirty, 'rotate: Replace in editor marks the document changed');
 
   // ── Crop (auto-trim) ──────────────────────────────────────────────────────
