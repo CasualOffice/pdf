@@ -60,7 +60,11 @@ export type TaskId = 'read' | 'comment' | 'draw' | 'edit' | 'sign' | 'redact' | 
 /** A host-provided action shown in a task's toolbar (e.g. the web app's
  *  "Watermark…" or "Certify…", which live outside the SDK). */
 export interface TaskAction {
+  /** Where the action is surfaced: 'sign' → the Sign ▾ menu; every action is
+   *  also listed in the ⌘K palette under `group`. */
   task: TaskId;
+  /** Palette group label (defaults from `task`). */
+  group?: string;
   id: string;
   label: string;
   /** Lucide-backed icon name from the SDK icon set (see ui/icons.tsx). */
@@ -189,6 +193,13 @@ export interface CasualPdfProps {
    * seamless editing experience; `onDocumentReplaced` fires once on tool deactivation.
    */
   onDocumentReplaced?: (bytes: Uint8Array) => void;
+  /**
+   * Fired when the editor has ALREADY loaded new bytes in place (e.g. leaving
+   * text editing) — record them (history, autosave, dirty) but do NOT reload the
+   * viewer: it keeps its scroll position and nothing re-renders. When omitted,
+   * the editor falls back to `onDocumentReplaced`.
+   */
+  onDocumentUpdated?: (bytes: Uint8Array) => void;
   /** Called when the undo button or Ctrl+Z is triggered from within the viewer
    *  chrome. Lets the host inject two-level undo (annotation-history first, then
    *  document-version undo). When omitted, the rail button calls annotation undo. */
@@ -205,6 +216,8 @@ export interface CasualPdfProps {
   headerEnd?: ReactNode;
   /** Task tab to open on (e.g. a welcome-screen "Sign a PDF" shortcut). */
   initialTask?: TaskId;
+  /** Host-rendered "Ask AI" panel — shown as a tab of the editor's right panel. */
+  aiPanel?: ReactNode;
   className?: string;
   style?: CSSProperties;
 }

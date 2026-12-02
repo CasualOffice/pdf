@@ -44,8 +44,8 @@ try {
   assert(before > 0, 'baseline: "parity" is found before any text edit');
 
   // Text-edit a DIFFERENT run (the quick brown fox line) → in-session openDocumentBuffer.
-  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click()); await page.waitForTimeout(300);
-  await page.getByRole('tab', { name: 'Edit text', exact: true }).click() /* task tab activates the tool */;
+  await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /^Quick text edits/ }).click();
   const run = page.getByRole('button', { name: /Edit text: The quick brown fox/ });
   await run.waitFor({ state: 'visible', timeout: 30000 });
   await run.click();

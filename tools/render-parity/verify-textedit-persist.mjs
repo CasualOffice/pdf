@@ -12,17 +12,23 @@ let failed=false;const assert=(c,m)=>{console.log(`${c?'PASS':'FAIL'}: ${m}`);if
 try{
   await page.goto('http://127.0.0.1:8183/?src=%2Fsample.pdf',{waitUntil:'networkidle',timeout:60000});
   await page.locator('.cpdf__viewport img').first().waitFor({state:'visible',timeout:60000});
-  await page.getByRole('button',{name:/^Mode:/}).click();await page.getByRole('menuitemradio',{name:'Edit mode'}).click();await page.waitForTimeout(300);
-  await page.getByRole('tab', { name: 'Edit text', exact: true }).click() /* task tab activates the tool */;
+  await page.getByRole('radio', { name: 'Edit mode' }).click();await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /^Quick text edits/ }).click();
   const run=page.getByRole('button',{name:/Edit text: The quick brown fox/});
   await run.waitFor({state:'visible',timeout:30000});
   await run.click();
   let input=page.locator('.cpdf__textedit-input');await input.waitFor({state:'visible',timeout:5000});
+  const rootBefore = await page.locator('.cpdf').elementHandle();
   await input.fill('first edit done');await input.press('Enter');
+  // Optimistic: the new words are on the page immediately (before the repaint).
+  const pendingNow = await page.locator('[data-testid=textedit-pending]').count();
+  assert(pendingNow >= 1 && /first edit done/.test(await page.locator('[data-testid=textedit-pending]').first().textContent()), 'edit shows instantly (optimistic overlay) while it is written to the file');
   await page.waitForTimeout(4000);
   // Mode must still be active: the "Edit text:" run buttons re-appear WITHOUT re-clicking the tool.
   const runsAfter = await page.getByRole('button',{name:/Edit text:/}).count();
   assert(runsAfter > 0, 'text-edit mode persisted after commit (run boxes still present — no remount)');
+  // The commit repaints ONLY the edited page (no whole-document reload per edit).
+  assert(await page.locator('[data-testid=page-patch]').count() === 1, 'commit repainted just the edited page (one page patch, no full reload)');
   // And a SECOND edit works.
   const run2 = page.getByRole('button',{name:/Edit text: first edit done/});
   await run2.first().click();
@@ -31,6 +37,11 @@ try{
   await page.waitForTimeout(4000);
   const has2 = await page.getByRole('button',{name:/Edit text: second edit done/}).count();
   assert(has2 > 0, 'a second consecutive edit applied without re-activating the tool');
+  // Leaving text editing swaps the document IN PLACE — no viewer remount.
+  await page.getByRole('button', { name: /^Quick text edits/ }).click();
+  await page.waitForTimeout(2500);
+  assert(await rootBefore.evaluate((el) => el.isConnected), 'leaving text editing does not remount the viewer (same editor element)');
+  assert(await page.locator('[data-testid=page-patch]').count() === 0, 'page patches are cleared once the edited document is loaded');
   assert(errors.length===0,`no page errors (${errors.length})`);
 }catch(e){console.log('DRIVER ERROR:',e.message);failed=true;}
 finally{await browser.close();server.close();}

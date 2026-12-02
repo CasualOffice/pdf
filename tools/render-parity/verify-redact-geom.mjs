@@ -36,10 +36,10 @@ try {
   await page.waitForTimeout(2000);
   await page.locator('.cpdf__page').first().screenshot({ path: '/tmp/geom-original-page0.png' });
   console.log('screenshot /tmp/geom-original-page0.png (before redaction)');
-  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
+  await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.waitForTimeout(300);
   // Activate Redact tool, drag a small box on the first page.
-  await page.getByRole('tab', { name: 'Redact', exact: true }).click() /* task tab activates marking */;
+  await page.getByRole('button', { name: /^Redact \(permanently remove regions\)/ }).click();
   await page.waitForTimeout(300);
   const pageEl = page.locator('.cpdf__page').first();
   const box = await pageEl.boundingBox();

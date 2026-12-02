@@ -101,6 +101,15 @@ const SHORTCUTS: { title: string; items: [string, string][] }[] = [
 export function App() {
   const [mode, setMode] = useState<Mode>('view');
   const [src, setSrc] = useState<string | null>(initialSrc);
+  // What the VIEWER is mounted from. Normally follows `src`; an in-place update
+  // (the editor already shows the new bytes — e.g. leaving text editing) moves
+  // `src` for history/recovery/signature checks but must not remount the viewer.
+  const [viewerSrc, setViewerSrc] = useState<string | null>(initialSrc);
+  const inPlaceRef = useRef(false);
+  useEffect(() => {
+    if (inPlaceRef.current) { inPlaceRef.current = false; return; }
+    setViewerSrc(src);
+  }, [src]);
   const [title, setTitle] = useState(() => titleFromSrc(initialSrc()));
   const [dark, setDark] = useState(false);
   const [about, setAbout] = useState(false);
@@ -123,7 +132,6 @@ export function App() {
   const insertFileRef = useRef<HTMLInputElement>(null);
   const objectUrl = useRef<string | null>(null);
   const api = useRef<CasualPdfApi | null>(null);
-  const [aiOpen, setAiOpen] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   // Task a welcome-screen shortcut asked for; the next opened file starts in it.
   const [startTask, setStartTask] = useState<TaskId | undefined>(undefined);
@@ -306,6 +314,17 @@ export function App() {
     const blob = new Blob([buffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     objectUrl.current = url;
+    setSrc(url);
+    markEdited();
+  };
+
+  const onDocumentUpdated = (bytes: Uint8Array) => {
+    if (srcRef.current) pushVersion(undoStack, srcRef.current);
+    clearStack(redoStack);
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
+    objectUrl.current = url;
+    inPlaceRef.current = true;
     setSrc(url);
     markEdited();
   };
@@ -702,24 +721,54 @@ export function App() {
     { task: 'sign', id: 'restrict', label: 'Restrict…', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', onSelect: () => setRestricting(true) },
   ];
 
+  // A real menu bar: every command has a menu home (Apple HIG: every toolbar
+  // item is also in the menu bar; LibreOffice/Office "everything reachable").
+  const undoAny = () => { if (api.current?.canUndo()) api.current.undo(); else versionUndo(); };
+  const redoAny = () => { if (api.current?.canRedo()) api.current.redo(); else versionRedo(); };
   const menus: MenuDef[] = [
     {
-      label: 'Menu',
-      icon: <Icon name="menu" size={18} />,
+      label: 'File',
       items: [
         { label: 'Open…', shortcut: '⌘O', onSelect: openDocument },
         { label: 'Open sample', onSelect: () => { if (confirmDiscard()) { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); } } },
         { divider: true },
         { label: desktop ? 'Save' : (dirty ? 'Download changes' : 'Download'), shortcut: '⌘S', disabled: !src, onSelect: download },
         { label: desktop ? 'Print' : 'Print / open in new tab', shortcut: '⌘P', disabled: !src || desktop, onSelect: () => { void printPdf(); } },
+        ...(collabAvailable ? [{ divider: true } as const, { label: 'Share for co-editing…', disabled: !src, onSelect: () => setSharing(true) }] : []),
+      ],
+    },
+    {
+      label: 'Edit',
+      items: [
+        { label: 'Undo', shortcut: '⌘Z', disabled: !src, onSelect: undoAny },
+        { label: 'Redo', shortcut: '⌘⇧Z', disabled: !src, onSelect: redoAny },
         { divider: true },
-        { label: 'Insert PDF…', disabled: !src, onSelect: () => insertFileRef.current?.click() },
-        { divider: true },
-        { label: 'Certify with digital ID…', disabled: !src, onSelect: () => setCertSigning(true) },
-        { label: 'Watermark & numbering…', disabled: !src, onSelect: () => setPageFurniture(true) },
-        { label: 'Restrict permissions…', disabled: !src, onSelect: () => setRestricting(true) },
-        { divider: true },
+        { label: 'Find…', shortcut: '⌘F', disabled: !src, onSelect: () => api.current?.openSearch() },
+      ],
+    },
+    {
+      label: 'View',
+      items: [
         { label: dark ? 'Light theme' : 'Dark theme', onSelect: () => setDark((v) => !v) },
+      ],
+    },
+    {
+      label: 'Pages',
+      items: [
+        { label: 'Insert PDF…', disabled: !src, onSelect: () => insertFileRef.current?.click() },
+        { label: 'Watermark & numbering…', disabled: !src, onSelect: () => setPageFurniture(true) },
+      ],
+    },
+    {
+      label: 'Protect',
+      items: [
+        { label: 'Certify with digital ID…', disabled: !src, onSelect: () => setCertSigning(true) },
+        { label: 'Restrict permissions…', disabled: !src, onSelect: () => setRestricting(true) },
+      ],
+    },
+    {
+      label: 'Help',
+      items: [
         { label: 'Keyboard shortcuts', shortcut: '?', onSelect: () => setShortcuts(true) },
         { label: 'About Casual PDF', onSelect: () => setAbout(true) },
       ],
@@ -767,9 +816,16 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, title, dirty]);
 
+  // Narrow editors: the same commands under one "Menu" (Docs / Office pattern).
+  const compactMenu: MenuDef[] = [
+    {
+      label: 'Menu',
+      icon: <Icon name="menu" size={20} />,
+      items: menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), ...m.items]),
+    },
+  ];
   const headerStart = (
     <>
-      <MenuBar menus={menus} />
       <img className="appbar__logo" src="/logo.svg" alt="" width={24} height={24} />
       <input
         className="appbar__title"
@@ -782,6 +838,8 @@ export function App() {
         onFocus={(e) => src && e.target.select()}
       />
       {dirty && <span className="appbar__dirty" aria-label="Unsaved changes" title="Unsaved changes" />}
+      <div className="appbar__menus appbar__menus--full"><MenuBar menus={menus} /></div>
+      <div className="appbar__menus appbar__menus--compact"><MenuBar menus={compactMenu} /></div>
       {src && (signatureStatus === 'certified' || signatureStatus === 'signed') && (
         <button
           type="button"
@@ -798,12 +856,6 @@ export function App() {
   // Secondary actions first, the primary (Download) rightmost — then account.
   const headerEnd = (
     <>
-      {src && aiAvailable && (
-        <button type="button" className="appbar__quick appbar__quick--ghost" data-testid="ai-toggle" aria-pressed={aiOpen} onClick={() => setAiOpen((v) => !v)}>
-          <Icon name="sparkles" size={16} />
-          <span>Ask AI</span>
-        </button>
-      )}
       {src && collabAvailable && (
         <button
           type="button"
@@ -817,10 +869,12 @@ export function App() {
           <span>{collab ? 'Sharing' : 'Share'}</span>
         </button>
       )}
-      <button type="button" className="appbar__quick" aria-label="Open PDF (⌘O)" title="Open PDF (⌘O)" onClick={openDocument}>
-        <Icon name="open" size={16} />
-        <span>Open</span>
-      </button>
+      {!src && (
+        <button type="button" className="appbar__quick" aria-label="Open PDF (⌘O)" title="Open PDF (⌘O)" onClick={openDocument}>
+          <Icon name="open" size={16} />
+          <span>Open</span>
+        </button>
+      )}
       {src && (
         <button
           type="button"
@@ -930,13 +984,14 @@ export function App() {
               </div>
             )}
             <CasualPdf
-              key={src}
-              src={src}
+              key={viewerSrc ?? src}
+              src={viewerSrc ?? src}
               mode={mode}
               onModeChange={setMode}
               apiRef={api}
               onEdited={markEdited}
               onDocumentReplaced={onDocumentReplaced}
+              onDocumentUpdated={onDocumentUpdated}
               onUndo={() => { if (api.current?.canUndo()) api.current.undo(); else versionUndo(); }}
               onRedo={() => { if (api.current?.canRedo()) api.current.redo(); else versionRedo(); }}
               collab={collab}
@@ -946,21 +1001,18 @@ export function App() {
               initialTask={startTask}
               headerStart={headerStart}
               headerEnd={headerEnd}
-              className="viewer"
-            />
-            {aiOpen && (
-              <div className="ai-dock">
+              aiPanel={aiAvailable ? (
                 <ChunkErrorBoundary label="The AI panel">
                   <Suspense fallback={<div style={{ padding: 'var(--space-4, 1rem)', color: 'var(--color-text-muted, #5d6573)' }}>Loading AI…</div>}>
                     <AiPanel
                       getApi={() => api.current}
-                      onClose={() => setAiOpen(false)}
                       provider={COLLAB_WS_URL ? { provider: 'auto', collabWsUrl: COLLAB_WS_URL } : undefined}
                     />
                   </Suspense>
                 </ChunkErrorBoundary>
-              </div>
-            )}
+              ) : undefined}
+              className="viewer"
+            />
           </>
         ) : (
           <div className={`welcome${dragOver ? ' welcome--drag' : ''}`} aria-label="Welcome to Casual PDF">

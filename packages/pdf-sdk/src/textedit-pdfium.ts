@@ -78,6 +78,16 @@ interface Pdfium {
   PDFiumExt_GetFileWriterSize(writer: number): number;
   PDFiumExt_GetFileWriterData(writer: number, buffer: number, size: number): number;
   PDFiumExt_CloseFileWriter(writer: number): void;
+  // Page rendering (used to repaint ONE edited page instead of reloading the doc)
+  FPDF_GetPageWidthF(page: number): number;
+  FPDF_GetPageHeightF(page: number): number;
+  FPDFPage_GetRotation(page: number): number;
+  FPDFBitmap_Create(width: number, height: number, alpha: number): number;
+  FPDFBitmap_FillRect(bitmap: number, left: number, top: number, width: number, height: number, color: number): void;
+  FPDFBitmap_GetBuffer(bitmap: number): number;
+  FPDFBitmap_GetStride(bitmap: number): number;
+  FPDFBitmap_Destroy(bitmap: number): void;
+  FPDF_RenderPageBitmap(bitmap: number, page: number, x: number, y: number, w: number, h: number, rotate: number, flags: number): void;
 }
 
 let modulePromise: Promise<Pdfium> | null = null;
@@ -732,4 +742,54 @@ export async function redactTextInRegion(
     p.FPDF_CloseDocument(doc);
     m._free(srcPtr);
   }
+}
+
+
+/**
+ * Render ONE page of in-memory bytes to a PNG blob — used to repaint just the
+ * page a text edit changed, instead of reloading (and re-rendering) the whole
+ * document after every commit. Renders in the page's NATIVE orientation (the
+ * viewer ignores /Rotate for display), without annotations (the viewer's
+ * annotation layer draws those on top), on white.
+ */
+export async function renderPageImage(src: Uint8Array, pageIndex: number, targetWidthPx: number, opts: { withAnnotations?: boolean } = {}): Promise<Blob> {
+  const { width, height, rgba } = await withPage(src, pageIndex, (p, _doc, page) => {
+    const rot = ((p.FPDFPage_GetRotation(page) % 4) + 4) % 4;
+    const dispW = p.FPDF_GetPageWidthF(page);
+    const dispH = p.FPDF_GetPageHeightF(page);
+    const [nativeW, nativeH] = rot % 2 ? [dispH, dispW] : [dispW, dispH];
+    const w = Math.max(1, Math.round(targetWidthPx));
+    const h = Math.max(1, Math.round((targetWidthPx * nativeH) / nativeW));
+    const bmp = p.FPDFBitmap_Create(w, h, 0);
+    if (!bmp) throw new Error('Could not allocate a page bitmap.');
+    try {
+      p.FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xffffffff);
+      // rotate = undo the page's own /Rotate → native orientation; FPDF_ANNOT (0x01)
+      // only when the caller bakes the page (the viewer draws annotations itself).
+      p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, (4 - rot) % 4, opts.withAnnotations ? 0x01 : 0);
+      const stride = p.FPDFBitmap_GetStride(bmp);
+      const ptr = p.FPDFBitmap_GetBuffer(bmp);
+      const heap = p.pdfium.HEAPU8;
+      const out = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const row = ptr + y * stride;
+        for (let x = 0; x < w; x++) {
+          const si = row + x * 4; // PDFium bitmaps are BGRx
+          const di = (y * w + x) * 4;
+          out[di] = heap[si + 2];
+          out[di + 1] = heap[si + 1];
+          out[di + 2] = heap[si];
+          out[di + 3] = 255;
+        }
+      }
+      return { width: w, height: h, rgba: out };
+    } finally {
+      p.FPDFBitmap_Destroy(bmp);
+    }
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.putImageData(new ImageData(rgba, width, height), 0, 0);
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page image.'))), 'image/png'));
 }

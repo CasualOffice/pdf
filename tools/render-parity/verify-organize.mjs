@@ -42,10 +42,8 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 60000 });
   await page.waitForTimeout(800);
 
-  await page.getByRole('button', { name: /^Mode:/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Edit mode' }).click();
-  await page.getByRole('tab', { name: 'Pages' }).click();
-  await page.getByRole('button', { name: /^Organize pages/ }).click();
+  await page.getByRole('radio', { name: 'Edit mode' }).click();
+    await page.getByRole('button', { name: /^Organize pages/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Organize pages' });
   await dialog.waitFor({ timeout: 10000 });
   const opts = dialog.getByRole('option');
