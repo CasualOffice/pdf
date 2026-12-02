@@ -331,7 +331,7 @@
   position: fixed;
   z-index: 70;
   min-width: 14rem;
-  margin-top: 2.25rem;
+  top: 0; left: 0; /* placed by useFloating (floating.ts) — below the trigger */
   padding: var(--space-1, 0.25rem);
   display: flex;
   flex-direction: column;
@@ -475,9 +475,11 @@
 
 /* Contextual bar at the selected annotation. */
 .cpdf__objbar {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed; /* placed by useFloating (floating.ts); portaled to the editor root */
+  top: 0;
+  left: 0;
+  z-index: 45; /* above pages + page overlays, below menus (70) and dialogs */
+  pointer-events: auto; /* EmbedPDF's menu wrapper is pointer-events:none */
   display: flex;
   align-items: center;
   gap: var(--space-1, 0.25rem);
@@ -571,6 +573,16 @@
   background: #fff;
   border-radius: 2px;
   box-shadow: var(--shadow-page, 0 1px 3px rgba(0, 0, 0, 0.16), 0 8px 24px rgba(0, 0, 0, 0.1));
+}
+/* A text box being typed into shows ALL its text (EmbedPDF clips it to the
+   box); the box is resized to fit when the text commits (chrome.tsx). */
+.cpdf__page span[contenteditable='true'] {
+  overflow: visible !important;
+  min-width: 100%;
+  width: max-content !important;
+  min-height: 100%;
+  height: auto !important;
+  white-space: pre;
 }
 
 /* ── Right properties panel ─────────────────────────────────────────────── */
@@ -1115,7 +1127,8 @@
   min-height: 0;
   overflow: auto;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  /* Thumbnails scale with the screen: ~150px on laptops, up to ~220px on wide desktops. */
+  grid-template-columns: repeat(auto-fill, minmax(clamp(11rem, 16vw, 16rem), 1fr));
   gap: var(--space-6, 1.5rem) var(--space-5, 1.25rem);
   align-content: start;
   padding: var(--space-6, 1.5rem);
@@ -1162,8 +1175,8 @@
 }
 .cpdf__organize-rot img {
   display: block;
-  max-width: 9.5rem;
-  max-height: 9.5rem;
+  max-width: clamp(9.5rem, 14vw, 14rem);
+  max-height: clamp(9.5rem, 14vw, 14rem);
   width: auto;
   height: auto;
   background: #fff;
@@ -2282,8 +2295,33 @@
   flex: 1;
   min-width: 0;
   min-height: 0; /* stay viewport-tall in column layouts (phone) so overlays anchor on screen */
+  flex-direction: column; /* task dock on top, pages below */
   container: stage / inline-size;
 }
+.cpdf__stage > .cpdf__zoomwrap { min-height: 0; }
+
+/* Task dock: slim bars ABOVE the page area (scanned-doc offer, signature /
+   image placement, quick text edits, redaction marking). They're in flow, so
+   the pages scroll beneath them and never get covered. */
+.cpdf__dock { flex: none; display: flex; flex-direction: column; }
+.cpdf__dock:empty { display: none; }
+.cpdf__dock > .cpdf__ocrbar,
+.cpdf__dock > .cpdf__placebanner {
+  position: static;
+  transform: none;
+  width: auto;
+  max-width: none;
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border, #e2e5ea);
+  box-shadow: none;
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem) var(--space-1, 0.25rem) var(--space-4, 1rem);
+  font-size: var(--text-md, 0.875rem);
+}
+.cpdf__dock > .cpdf__placebanner span { flex: 1; }
 span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 /* Narrow page area: keep page nav + zoom; rotate / spread / scroll direction /
    pan / full screen move out (they're also reachable by keyboard + menus). */

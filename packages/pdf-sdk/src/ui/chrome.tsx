@@ -12,14 +12,15 @@
  * only in Edit/Suggest. Every control is wired to a verified EmbedPDF plugin
  * hook and renders inside the <EmbedPDF> provider (see CasualPdf.tsx).
  */
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { useFloating, windowBox, type Box } from './floating';
 import { Viewport } from '@embedpdf/plugin-viewport/react';
 import { Scroller } from '@embedpdf/plugin-scroll/react';
 import { RenderLayer } from '@embedpdf/plugin-render/react';
 import { useZoom, ZoomMode, ZoomGestureWrapper } from '@embedpdf/plugin-zoom/react';
 import { useScroll, useScrollCapability, ScrollStrategy } from '@embedpdf/plugin-scroll/react';
-import { useRotate } from '@embedpdf/plugin-rotate/react';
+import { Rotate, useRotate } from '@embedpdf/plugin-rotate/react';
 import { useSpread, SpreadMode } from '@embedpdf/plugin-spread/react';
 import { useFullscreen } from '@embedpdf/plugin-fullscreen/react';
 import { usePan } from '@embedpdf/plugin-pan/react';
@@ -809,6 +810,59 @@ function ToolBtn({
   );
 }
 
+/* ── Annotation object bar ───────────────────────────────────────────────────
+   EmbedPDF hands us an invisible, pointer-events:none wrapper over the selected
+   object (counter-rotated). The bar itself is PORTALED to the editor root and
+   placed with the shared floating mechanism (floating.ts): below the object, or
+   above when there's no room, always inside the visible page area — never under
+   the status bar, never clipped by the page, and clickable. */
+function AnnotationObjectBar({
+  wrapperProps,
+  children,
+}: {
+  wrapperProps: { style: React.CSSProperties; ref: (el: HTMLDivElement | null) => void };
+  children: ReactNode;
+}) {
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setHost((anchorRef.current?.closest('.cpdf') as HTMLElement | null) ?? document.body);
+  }, []);
+  const boundary = (): Box => {
+    const vp = anchorRef.current?.closest('.cpdf__viewport') ?? anchorRef.current?.closest('.cpdf');
+    const r = vp?.getBoundingClientRect();
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : windowBox();
+  };
+  useFloating(!!host, barRef, () => anchorRef.current, boundary, { prefer: 'below', align: 'center', gap: 12 });
+  return (
+    <div
+      ref={(el) => {
+        anchorRef.current = el;
+        wrapperProps.ref(el);
+      }}
+      style={{ ...wrapperProps.style, zIndex: 50 }}
+    >
+      {host &&
+        createPortal(
+          <div
+            ref={barRef}
+            className="cpdf__objbar"
+            role="toolbar"
+            aria-label="Selected annotation"
+            data-testid="objbar"
+            // Clicks on the bar must not reach the page (which would deselect).
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {children}
+          </div>,
+          host,
+        )}
+    </div>
+  );
+}
+
 /* ── Split tool: main button + ▾ menu (Office / Acrobat split-button pattern) ─ */
 type MenuEntry =
   | { kind: 'item'; id: string; label: string; icon?: IconName; keys?: string; checked?: boolean; disabled?: boolean; onSelect: () => void }
@@ -839,6 +893,9 @@ function SplitTool({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const chevRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Opens DOWNWARD below the button (flips only when there's no room).
+  useFloating(open, menuRef, () => wrapRef.current, windowBox, { prefer: 'below', align: 'start', gap: 4 });
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false); };
@@ -872,7 +929,7 @@ function SplitTool({
         <Icon name="chevron-down" size={16} />
       </button>
       {open && (
-        <div className="cpdf__menu" role="menu" aria-label={menuLabel} onKeyDown={onMenuKey}>
+        <div ref={menuRef} className="cpdf__menu" role="menu" aria-label={menuLabel} onKeyDown={onMenuKey}>
           {entries.map((en) =>
             en.kind === 'sep' ? (
               <div key={en.id} className="cpdf__menu-sep" role="separator" />
@@ -1237,12 +1294,12 @@ function ToolStrip({
           />
         </div>
         <span className="cpdf__strip-spacer" />
-        {showHistory && (
-          <div className="cpdf__strip-group" role="group" aria-label="History">
-            <IconButton icon="undo" label="Undo (⌘Z)" disabled={!annoCanUndo && !onUndo} onClick={() => (onUndo ? onUndo() : history?.undo())} />
-            <IconButton icon="redo" label="Redo (⌘⇧Z)" disabled={!annoCanRedo && !onRedo} onClick={() => (onRedo ? onRedo() : history?.redo())} />
-          </div>
-        )}
+        {/* Always laid out (just disabled in View) so switching modes never
+            shifts the rest of the strip sideways. */}
+        <div className="cpdf__strip-group" role="group" aria-label="History">
+          <IconButton icon="undo" label="Undo (⌘Z)" disabled={!showHistory || (!annoCanUndo && !onUndo)} onClick={() => (onUndo ? onUndo() : history?.undo())} />
+          <IconButton icon="redo" label="Redo (⌘⇧Z)" disabled={!showHistory || (!annoCanRedo && !onRedo)} onClick={() => (onRedo ? onRedo() : history?.redo())} />
+        </div>
         <span className="cpdf__tools-sep" aria-hidden="true" />
         <div className="cpdf__strip-group" role="group" aria-label="Panels">
           <IconButton icon="search" label="Find in document (⌘F)" active={searchOpen} onClick={onToggleSearch} />
@@ -1734,9 +1791,13 @@ function SearchPanel({
       const r = resultsRef.current?.[idx];
       const rect = r?.rects?.[0];
       if (r && rect && scrollApi) {
+        // Land the match a third of the way down, horizontally centred — with
+        // reading context above it, not half-clipped at the top edge.
         scrollApi.scrollToPage({
           pageNumber: r.pageIndex + 1,
-          pageCoordinates: { x: rect.origin.x, y: rect.origin.y },
+          pageCoordinates: { x: rect.origin.x + rect.size.width / 2, y: rect.origin.y },
+          alignX: 50,
+          alignY: 30,
         });
       }
     });
@@ -3571,6 +3632,36 @@ export function Viewer({
     }
   }, [annoCap]);
 
+  // Text boxes GROW to fit what was typed (the box used to stay 100×20pt and
+  // clip "Hello text box" to "ext box"). While typing, CSS lets the editor
+  // overflow its box (viewer.css); when the text commits, the box is resized to
+  // the measured text — wider first, then wrapped onto more lines at the page edge.
+  useEffect(() => {
+    if (!annoApi) return;
+    const ctx = document.createElement('canvas').getContext('2d');
+    return annoApi.onAnnotationEvent((ev) => {
+      if (ev.type !== 'update' || !ctx || !('contents' in ev.patch)) return;
+      const obj = { ...ev.annotation, ...ev.patch } as typeof ev.annotation & { fontSize?: number };
+      if (obj.type !== 3 /* FREETEXT */ || !obj.rect) return;
+      const fontSize = obj.fontSize ?? 14;
+      const pageW = docCapRef.current?.getDocument(documentId)?.pages?.[ev.pageIndex]?.size.width;
+      const r = obj.rect;
+      const maxW = Math.max(r.size.width, (pageW ?? r.origin.x + r.size.width) - r.origin.x - 4);
+      ctx.font = `${fontSize}px Helvetica, Arial, sans-serif`;
+      const pad = 6;
+      let width = r.size.width;
+      let lines = 0;
+      for (const line of (obj.contents ?? '').split('\n')) {
+        const w = ctx.measureText(line).width + pad;
+        width = Math.max(width, Math.min(w, maxW));
+        lines += Math.max(1, Math.ceil(w / maxW));
+      }
+      const height = Math.max(r.size.height, Math.ceil(lines * fontSize * 1.18 + pad));
+      if (width - r.size.width < 0.5 && height - r.size.height < 0.5) return;
+      annoApi.updateAnnotation(ev.pageIndex, obj.id, { rect: { origin: r.origin, size: { width: Math.ceil(width), height } } });
+    });
+  }, [annoApi, documentId]);
+
   // Insert image: pick a PNG/JPEG, read its bytes + natural aspect, then arm
   // placement (the next page click drops it as an image STAMP annotation).
   const onImageFile = async (file: File) => {
@@ -4279,9 +4370,11 @@ export function Viewer({
         const n = Math.min(3, docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0);
         if (!n) return;
         const { extractPageText } = await import('../extract');
-        const { looksScanned } = await import('../ocr');
+        const { looksScanned, pagesHaveImages } = await import('../ocr');
+        const images = await pagesHaveImages(bytes, n);
+        if (!images.every(Boolean) || cancelled) return; // forms / vector / blank pages aren't scans
         const texts = [];
-        for (let i = 0; i < n; i++) texts.push(await extractPageText(bytes, i));
+        for (let i = 0; i < n; i++) texts.push({ ...(await extractPageText(bytes, i)), hasImage: images[i] });
         if (!cancelled && looksScanned(texts)) setOcr((cur) => (cur.phase === 'idle' ? { phase: 'offer' } : cur));
       } catch { /* detection is best-effort */ }
     })();
@@ -4357,6 +4450,24 @@ export function Viewer({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // ⌘/Ctrl + = / − / 0 zoom the DOCUMENT (not the browser page) while focus is
+  // in the editor — every PDF reader does this; browser zoom just blows up the chrome.
+  const { provides: zoomKeysApi } = useZoom(documentId);
+  useEffect(() => {
+    if (!zoomKeysApi) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const t = e.target as Element | null;
+      const inEditor = !t || t === document.body || t === document.documentElement || !!t.closest?.(`#${ROOT_ID}`);
+      if (!inEditor) return;
+      const k = e.key;
+      if (k === '=' || k === '+' || e.code === 'NumpadAdd') { e.preventDefault(); zoomKeysApi.zoomIn(); }
+      else if (k === '-' || k === '_' || e.code === 'NumpadSubtract') { e.preventDefault(); zoomKeysApi.zoomOut(); }
+      else if (k === '0' || e.code === 'Numpad0') { e.preventDefault(); zoomKeysApi.requestZoom(1); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomKeysApi]);
   const canWrite = writeMode !== null;
   const tool = (id: string, group: string): Command => {
     const t = TOOLS.find((x) => x.id === id)!;
@@ -4434,38 +4545,132 @@ export function Viewer({
           {!presenting && leftPanel === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={() => setLeftPanel(null)} />}
           {/* Ctrl/⌘ + wheel and pinch-to-zoom over the document. */}
           <div className="cpdf__stage">
-            {ocr.phase !== 'idle' && (
-              <div className="cpdf__ocrbar" role={ocr.phase === 'error' ? 'alert' : 'status'} aria-live="polite" data-phase={ocr.phase}>
-                <Icon name="scan" size={20} />
-                {ocr.phase === 'offer' && (
-                  <>
-                    <span className="cpdf__ocrbar-text"><b>This PDF looks scanned.</b> Its text can’t be searched, selected or read by AI yet.</span>
-                    <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={() => { ensureWrite(); void runOcr(); }}>Make searchable</button>
-                    <button type="button" className="cpdf__btn" onClick={() => { ocrDismissedRef.current = true; setOcr({ phase: 'idle' }); }}>Not now</button>
-                  </>
-                )}
-                {ocr.phase === 'running' && (
-                  <>
-                    <span className="cpdf__ocrbar-text">{ocr.label}</span>
-                    <span className="cpdf__ocrbar-track" aria-hidden="true"><span style={{ width: `${Math.round(ocr.pct * 100)}%` }} /></span>
-                    <button type="button" className="cpdf__btn" onClick={() => ocrAbortRef.current?.abort()}>Cancel</button>
-                  </>
-                )}
-                {ocr.phase === 'done' && (
-                  <>
-                    <span className="cpdf__ocrbar-text" data-testid="ocr-done"><b>Text recognized</b> — {ocr.lines} lines on {ocr.pages} page{ocr.pages === 1 ? '' : 's'}. Search, select and Ask AI now work.</span>
-                    <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Done</button>
-                  </>
-                )}
-                {ocr.phase === 'error' && (
-                  <>
-                    <span className="cpdf__ocrbar-text">{ocr.message}</span>
-                    <button type="button" className="cpdf__btn" onClick={() => void runOcr()}>Try again</button>
-                    <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Dismiss</button>
-                  </>
-                )}
-              </div>
-            )}
+            {/* Task bars DOCK above the pages (the page area shrinks; they never
+                cover content): scanned-doc offer, signature / image placement,
+                quick text edits, redaction marking. */}
+            <div className="cpdf__dock">
+              {ocr.phase !== 'idle' && (
+                <div className="cpdf__ocrbar" role={ocr.phase === 'error' ? 'alert' : 'status'} aria-live="polite" data-phase={ocr.phase}>
+                  <Icon name="scan" size={20} />
+                  {ocr.phase === 'offer' && (
+                    <>
+                      <span className="cpdf__ocrbar-text"><b>This PDF looks scanned.</b> Its text can’t be searched, selected or read by AI yet.</span>
+                      <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={() => { ensureWrite(); void runOcr(); }}>Make searchable</button>
+                      <button type="button" className="cpdf__btn" onClick={() => { ocrDismissedRef.current = true; setOcr({ phase: 'idle' }); }}>Not now</button>
+                    </>
+                  )}
+                  {ocr.phase === 'running' && (
+                    <>
+                      <span className="cpdf__ocrbar-text">{ocr.label}</span>
+                      <span className="cpdf__ocrbar-track" aria-hidden="true"><span style={{ width: `${Math.round(ocr.pct * 100)}%` }} /></span>
+                      <button type="button" className="cpdf__btn" onClick={() => ocrAbortRef.current?.abort()}>Cancel</button>
+                    </>
+                  )}
+                  {ocr.phase === 'done' && (
+                    <>
+                      <span className="cpdf__ocrbar-text" data-testid="ocr-done"><b>Text recognized</b> — {ocr.lines} lines on {ocr.pages} page{ocr.pages === 1 ? '' : 's'}. Search, select and Ask AI now work.</span>
+                      <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Done</button>
+                    </>
+                  )}
+                  {ocr.phase === 'error' && (
+                    <>
+                      <span className="cpdf__ocrbar-text">{ocr.message}</span>
+                      <button type="button" className="cpdf__btn" onClick={() => void runOcr()}>Try again</button>
+                      <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Dismiss</button>
+                    </>
+                  )}
+                </div>
+              )}
+              {!presenting && <PlacementBanner documentId={documentId} />}
+              {pendingImage && !presenting && (
+                <div className="cpdf__placebanner" role="status">
+                  <Icon name="image" size={18} />
+                  <span>Click on a page to place the image</span>
+                  <button type="button" className="cpdf__btn" onClick={() => setPendingImage(null)}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+              {textEditing && !presenting && (
+                <div className="cpdf__placebanner" role="status">
+                  <Icon name="text-tool" size={18} />
+                  <span>
+                    {editBusy
+                      ? 'Applying edit…'
+                      : editError
+                        ? editError
+                        : editNote
+                          ? editNote
+                          : textRunsReady
+                            ? 'Click text to fix typos & short values · Tab / Esc · ⌘Z undo'
+                            : 'Analyzing text runs…'}
+                  </span>
+                  {(editError || editNote) && (
+                    <button type="button" className="cpdf__iconbtn" aria-label="Dismiss" onClick={() => { setEditError(null); setEditNote(null); }}>
+                      <Icon name="close" size={16} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="cpdf__btn"
+                    aria-pressed={overlayMode}
+                    disabled={editBusy}
+                    title={
+                      overlayMode
+                        ? 'Overlay mode ON: covers the old text and retypes on top — no reflow/spacing damage, but the original stays beneath (use Redaction to remove).'
+                        : 'Direct mode: rewrites the text object (stays searchable) but substitutes the font and can disturb line spacing. Click for Overlay mode.'
+                    }
+                    onClick={() => setOverlayMode((v) => !v)}
+                  >
+                    {overlayMode ? 'Overlay ✓' : 'Overlay'}
+                  </button>
+                  {overlayMode && (
+                    <button
+                      type="button"
+                      className="cpdf__btn"
+                      aria-pressed={overlayBake}
+                      disabled={editBusy}
+                      title={
+                        overlayBake
+                          ? 'Secure ON: flattens the edited page to an image so the original text is truly removed (no longer selectable on that page).'
+                          : 'Secure OFF: the original text stays beneath the cover box (still extractable). Click to flatten & remove it.'
+                      }
+                      onClick={() => setOverlayBake((v) => !v)}
+                    >
+                      {overlayBake ? 'Secure ✓' : 'Secure'}
+                    </button>
+                  )}
+                  <button type="button" className="cpdf__btn" disabled={editBusy} onClick={() => toggleTextEdit()}>
+                    Done
+                  </button>
+                </div>
+              )}
+              {redacting && !presenting && (
+                <div className="cpdf__placebanner cpdf__placebanner--redact" role="status">
+                  <Icon name="redact" size={18} />
+                  <span>
+                    {redactError
+                      ? redactError
+                      : redactions.length
+                        ? `${redactions.length} region${redactions.length === 1 ? '' : 's'} marked — drag to mark more`
+                        : 'Drag on a page to mark regions to permanently remove'}
+                  </span>
+                  {redactions.length > 0 && (
+                    <button type="button" className="cpdf__btn" disabled={redactBusy} onClick={() => { setRedactions([]); setRedactError(null); }}>
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="cpdf__btn cpdf__btn--danger"
+                    disabled={redactBusy || editBusy || !redactions.length}
+                    onClick={() => setConfirmRedact(true)}
+                  >
+                    {redactBusy ? 'Applying…' : 'Apply redactions'}
+                  </button>
+                </div>
+              )}
+            </div>
             {suggestions.length > 0 && (
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}
@@ -4474,6 +4679,10 @@ export function Viewer({
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
+                  // View rotation: the slot is sized rotated by the Scroller; <Rotate>
+                  // turns the native-size page (bitmap + every overlay) to match, and
+                  // PagePointerProvider maps pointer input back through it.
+                  <Rotate documentId={documentId} pageIndex={pageIndex}>
                   <PagePointerProvider documentId={documentId} pageIndex={pageIndex} data-page-index={pageIndex} className="cpdf__page" style={{ width, height, position: 'relative' }}>
                     {/* EmbedPDF types RenderLayer props as HTMLAttributes (no `alt`),
                         so name the rendered page image via aria-label for WCAG image-alt. */}
@@ -4497,7 +4706,11 @@ export function Viewer({
                       resizeUI={RESIZE_UI}
                       vertexUI={RESIZE_UI}
                       rotationUI={ROTATION_UI}
-                      selectionMenu={({ context, menuWrapperProps, rect, placement }) => {
+                      selectionMenu={({ context, menuWrapperProps, selected }) => {
+                        // EmbedPDF calls selectionMenu for EVERY annotation on the
+                        // page; only the selected one gets UI (no orphaned / stacked
+                        // bars after deselect, Esc, undo/redo or creating another).
+                        if (!selected) return null;
                         // Read-only sticky for viewing a comment on the page (View
                         // mode). In Edit/Suggest the editable field lives in the
                         // panel — EmbedPDF's selection-menu container can't reliably
@@ -4511,36 +4724,26 @@ export function Viewer({
                             </div>
                           );
                         }
-                        // Edit / Suggest: a small bar AT the selected object (Acrobat /
+                        // Edit / Suggest: ONE small bar for the selected object (Acrobat /
                         // Edge pattern) — quick colour, delete, and the full properties.
                         const toolId = annoApi?.findToolForAnnotation(obj)?.id;
                         return (
-                          <div ref={menuWrapperProps.ref} style={{ ...menuWrapperProps.style, zIndex: 50 }}>
-                            <div
-                              className="cpdf__objbar"
-                              role="toolbar"
-                              aria-label="Selected annotation"
-                              // Just outside the object: below it, or above when there's no room
-                              // (measured geometry → px).
-                              style={placement.suggestTop ? { bottom: rect.size.height + 40 } : { top: rect.size.height + 10 }}
-                              onMouseDown={(e) => e.stopPropagation()}
-                            >
-                              {PALETTE.map((c) => (
-                                <button
-                                  key={c}
-                                  type="button"
-                                  className="cpdf__objbar-swatch"
-                                  style={{ background: c }}
-                                  aria-label={`Colour ${c}`}
-                                  title="Colour"
-                                  onClick={() => annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(toolId, c) }])}
-                                />
-                              ))}
-                              <span className="cpdf__tools-sep" aria-hidden="true" />
-                              <IconButton icon="properties" label="More properties" onClick={() => setRightPanel('props')} />
-                              <IconButton icon="trash" label="Delete annotation" onClick={() => annoApi?.deleteAnnotations([{ pageIndex: obj.pageIndex, id: obj.id }])} />
-                            </div>
-                          </div>
+                          <AnnotationObjectBar wrapperProps={menuWrapperProps}>
+                            {PALETTE.map((c) => (
+                              <button
+                                key={c}
+                                type="button"
+                                className="cpdf__objbar-swatch"
+                                style={{ background: c }}
+                                aria-label={`Colour ${c}`}
+                                title="Colour"
+                                onClick={() => annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(toolId, c) }])}
+                              />
+                            ))}
+                            <span className="cpdf__tools-sep" aria-hidden="true" />
+                            <IconButton icon="properties" label="More properties" onClick={() => setRightPanel('props')} />
+                            <IconButton icon="trash" label="Delete annotation" onClick={() => annoApi?.deleteAnnotations([{ pageIndex: obj.pageIndex, id: obj.id }])} />
+                          </AnnotationObjectBar>
                         );
                       }}
                     />
@@ -4576,6 +4779,7 @@ export function Viewer({
                       />
                     )}
                   </PagePointerProvider>
+                  </Rotate>
                 )}
               />
             </Viewport>
@@ -4636,7 +4840,6 @@ export function Viewer({
           <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
         )}
         {signing && <SignatureModal documentId={documentId} onClose={() => setSigning(false)} />}
-        <PlacementBanner documentId={documentId} />
         <input
           ref={imageInputRef}
           type="file"
@@ -4648,94 +4851,6 @@ export function Viewer({
             e.target.value = '';
           }}
         />
-        {pendingImage && !presenting && (
-          <div className="cpdf__placebanner" role="status">
-            <Icon name="image" size={18} />
-            <span>Click on a page to place the image</span>
-            <button type="button" className="cpdf__btn" onClick={() => setPendingImage(null)}>
-              Cancel
-            </button>
-          </div>
-        )}
-        {textEditing && !presenting && (
-          <div className="cpdf__placebanner" role="status">
-            <Icon name="text-tool" size={18} />
-            <span>
-              {editBusy
-                ? 'Applying edit…'
-                : editError
-                  ? editError
-                  : editNote
-                    ? editNote
-                    : textRunsReady
-                      ? 'Click text to fix typos & short values · Tab / Esc · ⌘Z undo'
-                      : 'Analyzing text runs…'}
-            </span>
-            {(editError || editNote) && (
-              <button type="button" className="cpdf__iconbtn" aria-label="Dismiss" onClick={() => { setEditError(null); setEditNote(null); }}>
-                <Icon name="close" size={16} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="cpdf__btn"
-              aria-pressed={overlayMode}
-              disabled={editBusy}
-              title={
-                overlayMode
-                  ? 'Overlay mode ON: covers the old text and retypes on top — no reflow/spacing damage, but the original stays beneath (use Redaction to remove).'
-                  : 'Direct mode: rewrites the text object (stays searchable) but substitutes the font and can disturb line spacing. Click for Overlay mode.'
-              }
-              onClick={() => setOverlayMode((v) => !v)}
-            >
-              {overlayMode ? 'Overlay ✓' : 'Overlay'}
-            </button>
-            {overlayMode && (
-              <button
-                type="button"
-                className="cpdf__btn"
-                aria-pressed={overlayBake}
-                disabled={editBusy}
-                title={
-                  overlayBake
-                    ? 'Secure ON: flattens the edited page to an image so the original text is truly removed (no longer selectable on that page).'
-                    : 'Secure OFF: the original text stays beneath the cover box (still extractable). Click to flatten & remove it.'
-                }
-                onClick={() => setOverlayBake((v) => !v)}
-              >
-                {overlayBake ? 'Secure ✓' : 'Secure'}
-              </button>
-            )}
-            <button type="button" className="cpdf__btn" disabled={editBusy} onClick={() => toggleTextEdit()}>
-              Done
-            </button>
-          </div>
-        )}
-        {redacting && !presenting && (
-          <div className="cpdf__placebanner cpdf__placebanner--redact" role="status">
-            <Icon name="redact" size={18} />
-            <span>
-              {redactError
-                ? redactError
-                : redactions.length
-                  ? `${redactions.length} region${redactions.length === 1 ? '' : 's'} marked — drag to mark more`
-                  : 'Drag on a page to mark regions to permanently remove'}
-            </span>
-            {redactions.length > 0 && (
-              <button type="button" className="cpdf__btn" disabled={redactBusy} onClick={() => { setRedactions([]); setRedactError(null); }}>
-                Clear
-              </button>
-            )}
-            <button
-              type="button"
-              className="cpdf__btn cpdf__btn--danger"
-              disabled={redactBusy || editBusy || !redactions.length}
-              onClick={() => setConfirmRedact(true)}
-            >
-              {redactBusy ? 'Applying…' : 'Apply redactions'}
-            </button>
-          </div>
-        )}
         {confirmRedact && (
           <div className="cpdf__scrim" role="presentation" onClick={() => !redactBusy && setConfirmRedact(false)}>
             <div

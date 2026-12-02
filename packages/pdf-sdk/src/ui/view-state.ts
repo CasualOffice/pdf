@@ -162,10 +162,28 @@ export function useViewStateContinuity({
         // A deliberate zoom pick becomes the remembered default for new documents.
         if (e.state.zoomLevel !== prev) writePreferredZoom(e.state.zoomLevel as ViewState['zoom']);
       }),
-      rotateCap?.onRotateChange((e) => { if (e.documentId === documentId) update(); }),
-      spreadCap?.onSpreadChange((e) => { if (e.documentId === documentId) update(); }),
+      rotateCap?.onRotateChange((e) => { if (e.documentId === documentId) keepReadingPage(); }),
+      spreadCap?.onSpreadChange((e) => { if (e.documentId === documentId) keepReadingPage(); }),
     ];
-    return () => offs.forEach((off) => off?.());
+    // Rotate / spread re-lay the whole document (pages change size and rows), so
+    // the old scroll offset points somewhere else — often a blank gap. Bring the
+    // page the user was reading back into view, then re-capture.
+    let keepToken = 0;
+    function keepReadingPage() {
+      if (restoringRef.current === documentId) return;
+      const page = snapRef.current?.page;
+      const token = ++keepToken;
+      void (async () => {
+        await frames(2);
+        if (token !== keepToken || !scrollCap) return;
+        try {
+          if (page) scrollCap.forDocument(documentId).scrollToPage({ pageNumber: page, behavior: 'instant' });
+        } catch { /* document closed */ }
+        await frames(2);
+        if (token === keepToken) update();
+      })();
+    }
+    return () => { keepToken++; offs.forEach((off) => off?.()); };
   }, [scrollCap, zoomCap, rotateCap, spreadCap, documentId, capture]);
   // Scroll direction is Viewer state — fold it into the snapshot when it changes.
   useEffect(() => {

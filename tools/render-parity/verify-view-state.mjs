@@ -226,22 +226,28 @@ try {
 
   // Redaction apply: by design redaction works in native orientation (rotation
   // snaps to 0 while marking), so rotation is excluded — everything else stays.
+  // Find legitimately scrolls to the first match (and marking snaps rotation
+  // to 0), so those run in `prepare`; the step measures the Apply reload itself.
   await step('redaction apply (in-place reload)', async () => {
-    await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Find in document' }).first().click();
-    const input = page.locator('.cpdf__search input');
-    await input.waitFor({ state: 'visible', timeout: 8000 });
-    await input.fill('body line 30');
-    await page.waitForTimeout(1300);
-    await page.getByRole('button', { name: /Redact all/ }).click();
-    await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Apply redactions' }).click();
     await page.waitForTimeout(300);
     await page.getByRole('button', { name: 'Remove text & redact' }).click();
     await page.waitForTimeout(4000);
     await page.keyboard.press('Escape');
     await page.getByRole('radio', { name: 'View mode' }).click();
-  }, { keys: ['zoom', 'fitWidth', 'topPage', 'spread', 'horizontal', 'thumbs', 'props'] });
+  }, {
+    keys: ['zoom', 'fitWidth', 'topPage', 'spread', 'horizontal', 'thumbs', 'props'],
+    prepare: async () => {
+      await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
+      await page.getByRole('button', { name: 'Find in document' }).first().click();
+      const input = page.locator('.cpdf__search input');
+      await input.waitFor({ state: 'visible', timeout: 8000 });
+      await input.fill('body line 30');
+      await page.waitForTimeout(1300);
+      await page.getByRole('button', { name: /Redact all/ }).click();
+      await page.waitForTimeout(500);
+    },
+  });
 
   await step('full screen enter + exit', async () => {
     await page.getByRole('button', { name: 'Full screen' }).click(); await page.waitForTimeout(800);
