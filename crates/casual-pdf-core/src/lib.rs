@@ -146,6 +146,46 @@ mod wasm {
         restrict_pdf(pdf, &spec).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// Password-protect a PDF with AES-256: `user_password` (open password,
+    /// required) + optional `owner_password` (empty → same as the open password)
+    /// + `perms` bitmask as for `restrict_pdf_wasm`.
+    #[wasm_bindgen]
+    pub fn protect_pdf_wasm(
+        pdf: &[u8],
+        user_password: &str,
+        owner_password: &str,
+        perms: u32,
+    ) -> Result<Vec<u8>, JsValue> {
+        use crate::restrict::{protect_pdf, ProtectSpec};
+        if user_password.is_empty() {
+            return Err(JsValue::from_str("an open password is required"));
+        }
+        let spec = ProtectSpec {
+            user_password: user_password.to_string(),
+            owner_password: owner_password.to_string(),
+            allow_print: perms & 1 != 0,
+            allow_copy: perms & 2 != 0,
+            allow_modify: perms & 4 != 0,
+            allow_annotate: perms & 8 != 0,
+        };
+        protect_pdf(pdf, &spec).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Remove encryption. Errors are the codes `PASSWORD_REQUIRED`,
+    /// `WRONG_PASSWORD`, `NOT_ENCRYPTED`, or a parse message.
+    #[wasm_bindgen]
+    pub fn unlock_pdf_wasm(pdf: &[u8], password: &str) -> Result<Vec<u8>, JsValue> {
+        crate::restrict::unlock_pdf(pdf, password).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// 0 = not encrypted, 1 = restrictions only (opens freely), 2 = needs a password.
+    #[wasm_bindgen]
+    pub fn pdf_security_status_wasm(pdf: &[u8]) -> Result<u32, JsValue> {
+        crate::restrict::security_status(pdf)
+            .map(|s| s as u32)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Surgically redact `pdf` (true byte removal, surrounding text preserved),
     /// returning the new PDF bytes + any pages that need flattening. `spec` is the
     /// flat array from `parse_spec`.

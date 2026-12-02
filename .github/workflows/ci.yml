@@ -203,10 +203,15 @@ jobs:
             verify-textedit-persist \
             verify-textedit-grouping \
             verify-view-state \
+            verify-overlays \
+            verify-feedback \
             verify-search-after-textedit \
             verify-merge \
             verify-organize \
+            verify-tool-split \
+            verify-keyboard \
             verify-ocr \
+            verify-tool-images \
             verify-open-errors \
             verify-textedit-unicode \
             verify-textedit-googlefont \
@@ -219,7 +224,10 @@ jobs:
             verify-ai-summarize \
             verify-comments-ui \
             verify-restrict \
+            verify-tool-compress \
+            verify-tool-security \
             verify-redact-text \
+            verify-tool-pageedit \
             verify-perf; do
             echo "::group::$t"
             node "$t.mjs" || { echo "::error::$t failed"; fail=1; }

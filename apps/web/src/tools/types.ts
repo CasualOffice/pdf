@@ -32,6 +32,9 @@ export interface ToolContext {
   download(data: Uint8Array | Blob, fileName: string): void;
   /** Close the hub. */
   close(): void;
+  /** Report a result with the app's one notification system (toast): e.g.
+   *  `notify('Compressed 4.1 MB → 1.2 MB')`. Optional `action` (Undo, Show…). */
+  notify?(message: string, opts?: { kind?: 'success' | 'info' | 'error'; action?: { label: string; onClick: () => void } }): void;
 }
 
 export interface ToolPanelProps {

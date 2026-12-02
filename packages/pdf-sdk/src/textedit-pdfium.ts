@@ -89,6 +89,11 @@ interface Pdfium {
   FPDFBitmap_GetStride(bitmap: number): number;
   FPDFBitmap_Destroy(bitmap: number): void;
   FPDF_RenderPageBitmap(bitmap: number, page: number, x: number, y: number, w: number, h: number, rotate: number, flags: number): void;
+  // Whole-document reading (Compare tool)
+  FPDF_GetPageCount(doc: number): number;
+  FPDF_GetLastError(): number;
+  FPDFText_CountChars(textPage: number): number;
+  FPDFText_GetText(textPage: number, start: number, count: number, buffer: number): number;
 }
 
 let modulePromise: Promise<Pdfium> | null = null;
@@ -722,11 +727,39 @@ export async function redactTextInRegion(
  * annotation layer draws those on top), on white.
  */
 export async function renderPageImage(src: Uint8Array, pageIndex: number, targetWidthPx: number, opts: { withAnnotations?: boolean } = {}): Promise<Blob> {
-  const { width, height, rgba } = await withPage(src, pageIndex, (p, _doc, page) => {
+  const { width, height, rgba } = await renderPageRgba(src, pageIndex, targetWidthPx, opts);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.putImageData(new ImageData(rgba, width, height), 0, 0);
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page image.'))), 'image/png'));
+}
+
+/**
+ * Render ONE page of in-memory bytes to raw RGBA pixels on white. Default is
+ * NATIVE orientation (the in-app viewer's convention); `visual: true` renders
+ * the page as spec-compliant readers DISPLAY it (/Rotate applied) — used by the
+ * page tools (crop preview + auto-trim), whose geometry is in visual space.
+ * Either way the area rendered is the page's CropBox.
+ */
+export async function renderPageRgba(
+  src: Uint8Array,
+  pageIndex: number,
+  targetWidthPx: number,
+  opts: { withAnnotations?: boolean; visual?: boolean } = {},
+): Promise<{ width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> }> {
+  return withPage(src, pageIndex, (p, _doc, page) => rasterize(p, page, targetWidthPx, !!opts.withAnnotations, !!opts.visual));
+}
+
+/** Render a loaded page to RGBA at `targetWidthPx` on white — native orientation
+ *  unless `visual` (then as readers display it, /Rotate applied). */
+function rasterize(p: Pdfium, page: number, targetWidthPx: number, withAnnotations: boolean, visual = false): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+  const opts = { withAnnotations, visual };
+  {
     const rot = ((p.FPDFPage_GetRotation(page) % 4) + 4) % 4;
     const dispW = p.FPDF_GetPageWidthF(page);
     const dispH = p.FPDF_GetPageHeightF(page);
-    const [nativeW, nativeH] = rot % 2 ? [dispH, dispW] : [dispW, dispH];
+    const [nativeW, nativeH] = rot % 2 && !opts.visual ? [dispH, dispW] : [dispW, dispH];
     const w = Math.max(1, Math.round(targetWidthPx));
     const h = Math.max(1, Math.round((targetWidthPx * nativeH) / nativeW));
     const bmp = p.FPDFBitmap_Create(w, h, 0);
@@ -735,11 +768,11 @@ export async function renderPageImage(src: Uint8Array, pageIndex: number, target
       p.FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xffffffff);
       // rotate = undo the page's own /Rotate → native orientation; FPDF_ANNOT (0x01)
       // only when the caller bakes the page (the viewer draws annotations itself).
-      p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, (4 - rot) % 4, opts.withAnnotations ? 0x01 : 0);
+      p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, opts.visual ? 0 : (4 - rot) % 4, opts.withAnnotations ? 0x01 : 0);
       const stride = p.FPDFBitmap_GetStride(bmp);
       const ptr = p.FPDFBitmap_GetBuffer(bmp);
       const heap = p.pdfium.HEAPU8;
-      const out = new Uint8ClampedArray(w * h * 4);
+      const out = new Uint8ClampedArray(new ArrayBuffer(w * h * 4));
       for (let y = 0; y < h; y++) {
         const row = ptr + y * stride;
         for (let x = 0; x < w; x++) {
@@ -755,10 +788,155 @@ export async function renderPageImage(src: Uint8Array, pageIndex: number, target
     } finally {
       p.FPDFBitmap_Destroy(bmp);
     }
-  });
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d')!.putImageData(new ImageData(rgba, width, height), 0, 0);
-  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page image.'))), 'image/png'));
+  }
+}
+
+/** A PDFium document held open for rendering many pages in sequence (PDF →
+ *  Images). The bytes are copied into the WASM heap ONCE; each page is loaded,
+ *  rendered and closed in turn so memory stays bounded to one page bitmap. */
+export interface PdfiumRenderDoc {
+  pageCount: number;
+  /** Displayed page size in PDF points (honours the page's /Rotate). */
+  pageSize(pageIndex: number): { width: number; height: number };
+  /** Render one page (displayed orientation, annotations baked, on white) to RGBA. */
+  renderPage(pageIndex: number, widthPx: number, heightPx: number): { width: number; height: number; rgba: Uint8ClampedArray };
+  close(): void;
+}
+
+export async function openRenderDoc(src: Uint8Array): Promise<PdfiumRenderDoc> {
+  const p = await ensurePdfium();
+  const m = p.pdfium;
+  const srcPtr = m._malloc(src.length);
+  if (!srcPtr) throw new Error('Not enough memory to open this document.');
+  m.HEAPU8.set(src, srcPtr);
+  const doc = p.FPDF_LoadMemDocument(srcPtr, src.length, '');
+  if (!doc) {
+    m._free(srcPtr);
+    throw new Error('Could not open the document (it may be damaged or password-protected).');
+  }
+  const count = (p as unknown as { FPDF_GetPageCount(doc: number): number }).FPDF_GetPageCount(doc);
+  let closed = false;
+  const withLoaded = <T,>(i: number, fn: (page: number) => T): T => {
+    if (closed) throw new Error('Document is closed.');
+    const page = p.FPDF_LoadPage(doc, i);
+    if (!page) throw new Error(`Could not load page ${i + 1}.`);
+    try { return fn(page); } finally { p.FPDF_ClosePage(page); }
+  };
+  return {
+    pageCount: count,
+    pageSize: (i) => withLoaded(i, (page) => ({ width: p.FPDF_GetPageWidthF(page), height: p.FPDF_GetPageHeightF(page) })),
+    renderPage: (i, widthPx, heightPx) => withLoaded(i, (page) => {
+      const w = Math.max(1, Math.round(widthPx));
+      const h = Math.max(1, Math.round(heightPx));
+      const bmp = p.FPDFBitmap_Create(w, h, 0);
+      if (!bmp) throw new Error('Not enough memory to render this page at that size.');
+      try {
+        p.FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xffffffff);
+        // rotate 0 = the page as displayed (its own /Rotate applied); 0x01 = FPDF_ANNOT.
+        p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, 0, 0x01);
+        const stride = p.FPDFBitmap_GetStride(bmp);
+        const ptr = p.FPDFBitmap_GetBuffer(bmp);
+        const heap = m.HEAPU8;
+        const out = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) {
+          const row = ptr + y * stride;
+          for (let x = 0; x < w; x++) {
+            const si = row + x * 4; // BGRx
+            const di = (y * w + x) * 4;
+            out[di] = heap[si + 2];
+            out[di + 1] = heap[si + 1];
+            out[di + 2] = heap[si];
+            out[di + 3] = 255;
+          }
+        }
+        return { width: w, height: h, rgba: out };
+      } finally {
+        p.FPDFBitmap_Destroy(bmp);
+      }
+    }),
+    close: () => {
+      if (closed) return;
+      closed = true;
+      p.FPDF_CloseDocument(doc);
+      m._free(srcPtr);
+    },
+  };
+}
+
+/** PDFium's "password required or incorrect" load error. */
+const FPDF_ERR_PASSWORD = 4;
+
+export class PdfPasswordError extends Error {
+  constructor() {
+    super('This PDF is password-protected.');
+    this.name = 'PdfPasswordError';
+  }
+}
+
+/** A document kept open for many page reads (text + renders). ALWAYS `close()`. */
+export interface PdfiumDocument {
+  pageCount: number;
+  /** Plain text of a page in reading order (PDFium text page). */
+  pageText(pageIndex: number): string;
+  /** RGBA render of a page at `targetWidthPx`, native orientation, annotations included. */
+  renderPage(pageIndex: number, targetWidthPx: number): { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> };
+  close(): void;
+}
+
+/** Open `src` once for repeated reads. Throws `PdfPasswordError` when the file
+ *  needs a password (or the given one is wrong). */
+export async function openPdfiumDocument(src: Uint8Array, password = ''): Promise<PdfiumDocument> {
+  const p = await ensurePdfium();
+  const m = p.pdfium;
+  const srcPtr = m._malloc(src.length);
+  m.HEAPU8.set(src, srcPtr);
+  const doc = p.FPDF_LoadMemDocument(srcPtr, src.length, password);
+  if (!doc) {
+    const err = p.FPDF_GetLastError();
+    m._free(srcPtr);
+    if (err === FPDF_ERR_PASSWORD) throw new PdfPasswordError();
+    throw new Error('This file couldn’t be read as a PDF.');
+  }
+  let closed = false;
+  const withLoaded = <T>(pageIndex: number, fn: (page: number) => T): T => {
+    if (closed) throw new Error('Document is closed.');
+    const page = p.FPDF_LoadPage(doc, pageIndex);
+    if (!page) throw new Error(`Could not load page ${pageIndex + 1}.`);
+    try { return fn(page); } finally { p.FPDF_ClosePage(page); }
+  };
+  return {
+    pageCount: p.FPDF_GetPageCount(doc),
+    pageText: (pageIndex) =>
+      withLoaded(pageIndex, (page) => {
+        const tp = p.FPDFText_LoadPage(page);
+        if (!tp) return '';
+        try {
+          const n = p.FPDFText_CountChars(tp);
+          if (n <= 0) return '';
+          const buf = m._malloc((n + 1) * 2);
+          try {
+            const written = p.FPDFText_GetText(tp, 0, n, buf); // UTF-16LE incl. NUL
+            const u16 = new Uint16Array(m.HEAPU8.buffer, buf, Math.max(0, written - 1));
+            let s = '';
+            for (let i = 0; i < u16.length; i += 4096) s += String.fromCharCode(...u16.subarray(i, i + 4096));
+            return s;
+          } finally {
+            m._free(buf);
+          }
+        } finally {
+          p.FPDFText_ClosePage(tp);
+        }
+      }),
+    renderPage: (pageIndex, targetWidthPx) =>
+      withLoaded(pageIndex, (page) => {
+        const r = rasterize(p, page, targetWidthPx, true);
+        return { width: r.width, height: r.height, data: r.rgba };
+      }),
+    close: () => {
+      if (closed) return;
+      closed = true;
+      p.FPDF_CloseDocument(doc);
+      m._free(srcPtr);
+    },
+  };
 }

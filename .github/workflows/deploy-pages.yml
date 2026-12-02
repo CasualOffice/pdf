@@ -32,6 +32,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -C apps/web run build
+      # Marketing site, served alongside the editor at /site/ (domain TBD).
+      - name: Build marketing site into /site/
+        run: |
+          SITE_BASE=/site/ SITE_URL=https://${{ vars.PAGES_CUSTOM_DOMAIN || 'pdf.casualoffice.org' }}/site/ pnpm build:site
+          cp -r apps/site/dist apps/web/dist/site
       - name: Apply custom domain (if configured)
         run: |
           if [ -n "${{ vars.PAGES_CUSTOM_DOMAIN }}" ]; then

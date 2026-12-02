@@ -28,6 +28,8 @@ export interface RecoverySnapshot {
   bytes: ArrayBuffer;
   /** Epoch ms the snapshot was taken. */
   savedAt: number;
+  /** Editor mode at snapshot time — restoring brings the user back to it. */
+  mode?: 'view' | 'edit' | 'suggest';
 }
 
 function openDB(): Promise<IDBDatabase> {

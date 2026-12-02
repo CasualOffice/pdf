@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@casualoffice/pdf';
+import { useRef, useState } from 'react';
+import { Icon, useModalDialog } from '@casualoffice/pdf';
 
 /**
  * Start / share a live co-editing session. Shown only when a collab server is
@@ -25,39 +25,10 @@ export function ShareDialog({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement | HTMLInputElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const [copied, setCopied] = useState(false);
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    primaryRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCloseRef.current();
-      } else if (e.key === 'Tab') {
-        const f = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input, [tabindex]:not([tabindex="-1"])') ?? []);
-        if (!f.length) return;
-        const first = f[0];
-        const last = f[f.length - 1];
-        const active = document.activeElement as HTMLElement;
-        if (e.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && active === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (opener && opener !== document.body && opener.isConnected) opener.focus();
-    };
-  }, []);
+  useModalDialog(dialogRef, { onClose, initialFocus: primaryRef as React.RefObject<HTMLElement> });
 
   const copy = async () => {
     try {

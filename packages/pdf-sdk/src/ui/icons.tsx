@@ -22,7 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
   MoveHorizontal,
-  Scaling,
+  Fullscreen as FitPage,
   RotateCw,
   RotateCcw,
   Search,
@@ -82,6 +82,10 @@ import {
   ChevronFirst,
   ChevronLast,
   ScanText,
+  Scissors,
+  Crop,
+  LockOpen,
+  FileDiff,
   type LucideProps,
 } from 'lucide-react';
 
@@ -152,7 +156,11 @@ export type IconName =
   | 'properties'
   | 'first-page'
   | 'last-page'
-  | 'scan';
+  | 'scan'
+  | 'scissors'
+  | 'crop'
+  | 'unlock'
+  | 'compare';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -165,7 +173,9 @@ const MAP: Record<IconName, Glyph> = {
   'zoom-in': ZoomIn,
   'zoom-out': ZoomOut,
   'fit-width': MoveHorizontal,
-  'fit-page': Scaling,
+  // A page framed by corner brackets ("fit the page in view") — not Scaling, whose
+  // box-with-arrow reads as "open in new window".
+  'fit-page': FitPage,
   rotate: RotateCw,
   'rotate-left': RotateCcw,
   search: Search,
@@ -225,6 +235,10 @@ const MAP: Record<IconName, Glyph> = {
   'first-page': ChevronFirst,
   'last-page': ChevronLast,
   scan: ScanText,
+  scissors: Scissors,
+  crop: Crop,
+  unlock: LockOpen,
+  compare: FileDiff,
 };
 
 interface IconProps {

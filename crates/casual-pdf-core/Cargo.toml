@@ -21,6 +21,9 @@ lopdf = { version = "0.36", default-features = false }
 # Base dep so it's available on native too (OS backend); the wasm target below adds
 # the wasm_js browser backend. Native (desktop/Tauri) is unaffected by the rustflag.
 getrandom = "0.3"
+# AES-256 block cipher (already in the tree via lopdf; MIT/Apache) — used to write
+# a correct /Perms entry, which lopdf 0.36 leaves unencrypted (src/restrict.rs).
+aes = "0.8"
 cms = "0.3.0-pre.2"
 sha2 = "0.10"
 time = { version = "0.3", features = ["formatting"] }

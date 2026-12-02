@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState } from 'react';
-import { Icon, type CasualPdfApi } from '@casualoffice/pdf';
+import { useRef, useState } from 'react';
+import { Icon, useModalDialog, type CasualPdfApi } from '@casualoffice/pdf';
 
 type Tab = 'watermark' | 'headerfooter' | 'bates';
 
@@ -18,7 +18,9 @@ export function PageFurnitureDialog({
   onClose,
 }: {
   api: CasualPdfApi | null;
-  onDocumentReplaced: (bytes: Uint8Array) => void;
+  /** `previous` = the document before (edits baked) for version undo; `kind`
+   *  says what was added (for the confirmation toast). */
+  onDocumentReplaced: (bytes: Uint8Array, previous?: Uint8Array, kind?: 'watermark' | 'headerfooter' | 'bates') => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('watermark');
@@ -28,10 +30,6 @@ export function PageFurnitureDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   // Stable refs so the mount effect runs once — `onClose`/`busy` change identity
   // on parent re-render and would otherwise re-run the effect and steal focus.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
 
   // Watermark state
   const [wmText, setWmText] = useState('DRAFT');
@@ -57,40 +55,7 @@ export function PageFurnitureDialog({
   const [bPosition, setBPosition] = useState<'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'>('bottom-right');
   const [bFontSize, setBFontSize] = useState(10);
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    firstRef.current?.focus();
-    const focusables = () =>
-      Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea, [tabindex]:not([tabindex="-1"])',
-        ) ?? [],
-      );
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busyRef.current) {
-        e.preventDefault();
-        onCloseRef.current();
-      } else if (e.key === 'Tab') {
-        const f = focusables();
-        if (!f.length) return;
-        const first = f[0];
-        const last = f[f.length - 1];
-        const active = document.activeElement as HTMLElement;
-        if (e.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && active === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (opener && opener !== document.body && opener.isConnected) opener.focus();
-    };
-  }, []);
+  useModalDialog(dialogRef, { onClose, busy, initialFocus: firstRef });
 
   const apply = async () => {
     setError(null);
@@ -131,7 +96,7 @@ export function PageFurnitureDialog({
         });
       }
 
-      onDocumentReplaced(out);
+      onDocumentReplaced(out, pdf, tab);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to apply.');
@@ -146,13 +111,13 @@ export function PageFurnitureDialog({
         className="dialog dialog--form pf-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Page furniture"
+        aria-label="Watermark & numbering"
         aria-busy={busy || undefined}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="signdlg__head">
           <Icon name="text-tool" size={20} />
-          <h2 className="dialog__title" style={{ margin: 0 }}>Page Furniture</h2>
+          <h2 className="dialog__title" style={{ margin: 0 }}>Watermark &amp; numbering</h2>
         </div>
 
         {/* Tab strip */}
