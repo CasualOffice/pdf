@@ -46,3 +46,9 @@ application), each covering just the glyphs its test uses:
     (OFL-1.1/Apache-2.0, Copyright The Roboto Project Authors), Latin only.
 
 Font subsetting/embedding uses @pdf-lib/fontkit (MIT).
+
+The marketing website (apps/site) bundles the Geist and Geist Mono typefaces
+(Copyright 2023 Vercel, in collaboration with basement.studio; SIL Open Font
+License 1.1, apps/site/src/fonts/OFL-1.1-Geist.txt) and Lucide icons (ISC), and
+adapts the CasualOffice site system from OpenSeal / OpenCanvas / OpenCalc
+(Apache-2.0, same owner).

@@ -1,7 +1,13 @@
 # Casual PDF — marketing site (`apps/site`)
 
-Static one-page site (Vite + React 18 + TS). It reuses the editor's theme tokens
-(`apps/web/src/theme.css`) and logo, so the site and product share one look.
+Static one-page site in the **CasualOffice family design system** (the same as
+seal/canvas/calc.casualoffice.org): `src/styles/tokens.css` + `family.css` are copied
+from OpenCanvas `site/assets/` (Apache-2.0, same org) with the accent set to Casual PDF
+blue; `story.css` is OpenCalc's stepped hero story re-cast as a PDF demo; `illus.css`
+holds the theme-aware feature drawings. Type: Geist / Geist Mono (OFL-1.1,
+`src/fonts/OFL-1.1-Geist.txt`); icons: Lucide (ISC). React is used only at build time
+to prerender `src/App.tsx`; the browser gets static HTML + `src/behaviour.ts`
+(theme, menu, search, reveals, story).
 
 ```sh
 pnpm install
@@ -10,8 +16,8 @@ pnpm build:site    # → apps/site/dist (typecheck + build)
 ```
 
 Theme: follows the OS (`prefers-color-scheme`) until the visitor uses the toggle
-(remembered in `localStorage`); an inline script in `index.html` applies it before
-first paint.
+(remembered in `localStorage` as `casual-pdf-site-theme`); an inline script in
+`index.html` applies it before first paint.
 
 ## SEO / GEO
 
@@ -44,23 +50,14 @@ pnpm build:web
 node apps/site/scripts/make-showcase-pdf.mjs apps/web/dist/rental-agreement.pdf
 cp tools/render-parity/fixtures/scanned.pdf apps/web/dist/
 (cd tools/render-parity && npm install)          # playwright-core + sharp
-node apps/site/scripts/capture-shots.mjs         # or: … capture-shots.mjs sign redact
+node apps/site/scripts/capture-shots.mjs         # or: … capture-shots.mjs tools sign
+# CHROMIUM_PATH=… to use an already-installed Chromium; then make the *-1440.webp
+# srcset variants (sharp resize to 1440 px wide).
 ```
 
 `public/og.png` (1200×630) is a crop of `shots/editor.webp`.
 
 ## Deploying
 
-No workflow is wired yet (the domain is still undecided). `apps/site/dist` is a
-plain static folder; any static host works:
-
-- **GitHub Pages / Cloudflare Pages / Netlify:** build command `pnpm build:site`,
-  output directory `apps/site/dist`. Requires `git submodule update --init` only
-  if the host builds the whole workspace (the site itself doesn't import the
-  design system).
-- **Sub-path hosting** (e.g. `casualoffice.org/pdf/`): build with
-  `SITE_BASE=/pdf/ pnpm build:site`; asset and screenshot URLs follow the base.
-
-Once the domain is chosen, set `DEFAULT_SITE_URL` in `src/seo.ts` (or pass
-`SITE_URL` in the deploy build) so canonical, OG, sitemap and robots point at it,
-then submit `sitemap.xml` in Google Search Console / Bing Webmaster Tools.
+`.github/workflows/deploy-pages.yml` builds the site with `SITE_BASE=/ SITE_URL=https://pdf.casualoffice.org/`
+and the editor under `/app/`, then publishes both to GitHub Pages on every push to `main`.

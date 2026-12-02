@@ -1,18 +1,23 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
-import { StrictMode } from 'react';
-import { createRoot, hydrateRoot } from 'react-dom/client';
-import '@fontsource-variable/source-serif-4';
-import '@fontsource-variable/source-sans-3';
-import './site.css';
-import { App } from './App';
+//
+// Client entry. The built page is static HTML (scripts/prerender.mjs renders App at
+// build time) and ships NO React: this file only brings the styles and the small DOM
+// behaviours. In `vite dev` there is no prerender, so the page is rendered here first;
+// `import.meta.env.DEV` is a build-time constant, so that branch and React drop out of
+// the production bundle.
+import './styles/tokens.css';
+import './styles/family.css';
+import './styles/casual.css';
+import './styles/story.css';
+import './styles/illus.css';
+import { init } from './behaviour';
 
-const root = document.getElementById('root')!;
-const app = (
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
-// Built pages are prerendered (scripts/prerender.mjs) → hydrate; dev renders fresh.
-if (root.firstElementChild) hydrateRoot(root, app);
-else createRoot(root).render(app);
+async function boot() {
+  if (import.meta.env.DEV && !document.querySelector('.site-header')) {
+    const [{ renderToStaticMarkup }, { App }] = await Promise.all([import('react-dom/server'), import('./App')]);
+    document.body.insertAdjacentHTML('afterbegin', renderToStaticMarkup(<App />));
+  }
+  init();
+}
+void boot();

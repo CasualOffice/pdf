@@ -1,129 +1,1178 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 //
-// Casual PDF website. The page is a sheet of paper on a viewer's grey desk; the
-// one loud thing is a working redaction demo. Every claim maps to a shipped
-// feature (CLAUDE.md status), and the limits are stated, not hidden.
-import { useEffect, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+// Casual PDF website, built in the CasualOffice site system so it reads as one family
+// with OpenSeal, OpenCanvas and OpenCalc: their tokens, header, hero, section patterns,
+// footer and motion (styles/family.css, copied from OpenCanvas `site/`), the stepped hero
+// story from OpenCalc (`webapp/index.html` + `site.js`), and Casual PDF's blue.
+//
+// The page is rendered to static HTML at build time (entry-server.tsx + prerender.mjs);
+// no React ships to the browser. Behaviour (theme, menu, search, reveals, the story) is
+// plain DOM code in behaviour.ts. Every claim maps to a shipped feature (CLAUDE.md status),
+// and the limits are stated, not hidden.
+import type { ComponentType, ReactNode, SVGProps } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BadgeCheck,
+  Braces,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Combine,
+  Cpu,
+  Crop,
+  Download,
+  FileLock2,
+  FileText,
+  Files,
+  Globe,
+  Hash,
+  Highlighter,
+  Image,
+  KeyRound,
+  Layers,
+  Lock,
+  LockOpen,
+  Menu,
+  MessageSquare,
+  Monitor,
+  Moon,
+  MousePointer2,
+  PenLine,
+  RotateCw,
+  ScanText,
+  Scissors,
+  Search,
+  ShieldCheck,
+  Signature,
+  SlidersHorizontal,
+  Sparkles,
+  Stamp,
+  Sun,
+  TextCursorInput,
+  TriangleAlert,
+  Type,
+  Users,
+  X,
+} from 'lucide-react';
 
-import { EDITOR_URL, FAQ, REPO_URL } from './seo';
+import { EDITOR_URL, FAQ, REPO_URL, SISTERS } from './seo';
+
 const BASE = import.meta.env.BASE_URL;
 
-function ThemeToggle() {
-  // Starts light so the prerendered HTML and the first client render match; the
-  // real theme (set before paint by index.html) is read after hydration.
-  const [dark, setDark] = useState(false);
-  useEffect(() => setDark(document.documentElement.dataset.theme === 'dark'), []);
-  const toggle = () => {
-    const next = dark ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem('casual-pdf-site-theme', next);
-    } catch {
-      /* private mode: the choice just isn't remembered */
-    }
-    setDark(!dark);
-  };
+type IconT = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number | string }>;
+/** A Lucide icon (ISC) the way the family marks them up: class "i", decorative. */
+function I({ icon: C, size = 16, className = '' }: { icon: IconT; size?: number; className?: string }) {
+  return <C size={size} className={`i ${className}`.trim()} aria-hidden="true" focusable="false" />;
+}
+
+function Shot({ name, alt, eager = false }: { name: string; alt: string; eager?: boolean }) {
   return (
-    <button type="button" className="theme" onClick={toggle} aria-label={dark ? 'Use light theme' : 'Use dark theme'}>
-      {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-    </button>
+    <img
+      src={`${BASE}shots/${name}-1440.webp`}
+      srcSet={`${BASE}shots/${name}-1440.webp 1440w, ${BASE}shots/${name}.webp 2880w`}
+      sizes="(max-width: 60em) 100vw, 46rem"
+      alt={alt}
+      width={1440}
+      height={900}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+    />
   );
 }
 
-function Shot({ name, alt, eager = false, className = '' }: { name: string; alt: string; eager?: boolean; className?: string }) {
+/** A screenshot in the family's browser-window frame; with `dark`, a second capture swaps in for the dark theme. */
+function Window({ url = 'pdf.casualoffice.org/app', children }: { url?: string; children: ReactNode }) {
   return (
-    <figure className={`shot ${className}`}>
-      <img src={`${BASE}shots/${name}.webp`} alt={alt} width={2880} height={1800} loading={eager ? 'eager' : 'lazy'} decoding="async" />
+    <div className="window">
+      <div className="window__bar" aria-hidden="true">
+        <span className="window__dots">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="window__url">
+          <I icon={Lock} size={12} />
+          {url}
+        </span>
+        <span />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const NAV: [string, string][] = [
+  ['Features', '#features'],
+  ['Tools', '#tools'],
+  ['Sign', '#sign'],
+  ['Redact', '#redact'],
+  ['Desktop & SDK', '#run'],
+  ['FAQ', '#faq'],
+];
+
+function Header() {
+  return (
+    <header className="site-header">
+      <div className="wrap header-row">
+        <a className="brand" href={BASE} aria-label="Casual PDF home">
+          <img src={`${BASE}logo.svg`} alt="" width={24} height={24} />
+          <span className="brand__name">Casual PDF</span>
+        </a>
+        <nav className="nav-links" aria-label="Main">
+          {NAV.map(([l, h]) => (
+            <a key={h} href={h}>
+              {l}
+            </a>
+          ))}
+        </nav>
+        <div className="header-actions">
+          <button type="button" className="search-open" aria-label="Search the site" aria-keyshortcuts="/">
+            <I icon={Search} />
+            <span className="search-open__label">Search</span>
+            <span className="kbd" aria-hidden="true">
+              /
+            </span>
+          </button>
+          <button type="button" className="icon-btn theme-toggle" aria-label="Use the dark theme">
+            <I icon={Moon} size={18} className="when-light" />
+            <I icon={Sun} size={18} className="when-dark" />
+          </button>
+          <a className="header-gh" href={REPO_URL}>
+            GitHub
+          </a>
+          <a className="btn btn-primary btn-sm header-cta" href={EDITOR_URL}>
+            Open the editor
+          </a>
+          <details className="menu">
+            <summary aria-label="Menu">
+              <I icon={Menu} size={20} className="when-closed" />
+              <I icon={X} size={20} className="when-open" />
+            </summary>
+            <nav className="menu-panel" aria-label="Main (mobile)">
+              {NAV.map(([l, h]) => (
+                <a key={h} href={h}>
+                  {l}
+                </a>
+              ))}
+              <a href={REPO_URL} className="nav-gh">
+                GitHub
+                <I icon={ArrowUpRight} size={14} />
+              </a>
+              <a className="menu-cta" href={EDITOR_URL}>
+                Open the editor
+                <I icon={ArrowRight} />
+              </a>
+            </nav>
+          </details>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/* ── The hero story ────────────────────────────────────────────────────────────────────
+ * OpenCalc's stepped demo, re-cast for a PDF: open → highlight → comment → sign → redact
+ * → download. The markup ships with every step class (s0–s5), so without JavaScript or
+ * with reduced motion it shows the finished state; behaviour.ts replays it while on
+ * screen, with a Pause button. Drawn in HTML/CSS/SVG (story.css), not a video. */
+const STEPS = ['Open', 'Highlight', 'Comment', 'Sign', 'Redact', 'Download'];
+
+function Story() {
+  return (
+    <figure className="story s0 s1 s2 s3 s4 s5" data-story aria-labelledby="story-cap">
+      <figcaption id="story-cap" className="sr-only">
+        An animated PDF editor: a rental agreement opens, a payment clause is highlighted, a comment asks to move the
+        deposit date, the renter signs, the bank account number is redacted and the text of the saved file no longer
+        contains it, and the signed, redacted file is downloaded without being uploaded anywhere.
+      </figcaption>
+      <div className="story-stage" aria-hidden="true">
+        <div className="sp-win">
+          <div className="sp-title">
+            <img className="sp-mark" src={`${BASE}logo.svg`} alt="" width={16} height={16} />
+            <span className="sp-doc">rental-agreement.pdf</span>
+            <span className="sp-badge">
+              <I icon={BadgeCheck} size={12} />
+              Certified
+            </span>
+            <span className="sp-av">Me</span>
+          </div>
+          <div className="sp-tools">
+            <span className="t t0">
+              <I icon={MousePointer2} size={12} />
+              <b>Select</b>
+            </span>
+            <span className="t t1">
+              <I icon={Highlighter} size={12} />
+              <b>Highlight</b>
+            </span>
+            <span className="t t2">
+              <I icon={MessageSquare} size={12} />
+              <b>Comment</b>
+            </span>
+            <span className="t t3">
+              <I icon={Signature} size={12} />
+              <b>Sign</b>
+            </span>
+            <span className="t t4">
+              <I icon={Stamp} size={12} />
+              <b>Redact</b>
+            </span>
+            <span className="grow" />
+            <span className="t t5 t-primary">
+              <I icon={Download} size={12} />
+              <b>Download</b>
+            </span>
+          </div>
+          <div className="sp-body">
+            <div className="sp-page">
+              <div className="pg-head c0" style={{ ['--d' as string]: 0 }}>
+                <span>HARBOR LANE STUDIO</span>
+                <span>Page 1 of 1</span>
+              </div>
+              <p className="pg-h c0" style={{ ['--d' as string]: 1 }}>
+                Equipment Rental Agreement
+              </p>
+              <p className="pg-sub c0" style={{ ['--d' as string]: 2 }}>
+                Effective 4 January 2027 · Owner: Harbor Lane Studio · Renter: Mara Ellison
+              </p>
+              <p className="pg-sec c0" style={{ ['--d' as string]: 3 }}>
+                2. Rental period and payment
+              </p>
+              <p className="pg-p c0" style={{ ['--d' as string]: 4 }}>
+                <span className="hl">The rental runs from 4 to 15 January 2027.</span> The Renter pays a refundable
+                deposit of £1,500 by bank transfer to account{' '}
+                <span className="rd">
+                  <span className="acct">40-12-77 31926584</span>
+                </span>{' '}
+                before pickup.
+                <i className="pin">
+                  <I icon={MessageSquare} size={10} />
+                </i>
+              </p>
+              <span className="ln w9 c0" style={{ ['--d' as string]: 5 }} />
+              <span className="ln w7 c0" style={{ ['--d' as string]: 6 }} />
+              <p className="pg-sec c0" style={{ ['--d' as string]: 7 }}>
+                8. Signatures
+              </p>
+              <div className="pg-sign c0" style={{ ['--d' as string]: 8 }}>
+                <div className="sig-box">
+                  <svg className="sig" viewBox="0 0 120 34" focusable="false">
+                    <path
+                      className="sig-path"
+                      pathLength={1}
+                      d="M4 24c6-14 10-18 12-14s-6 16-2 15 8-17 11-16-3 14 1 14 6-9 9-9-2 8 2 8 5-6 8-6 0 6 4 5 7-8 12-8 6 5 10 4 10-6 16-7 10 1 14 1"
+                    />
+                  </svg>
+                  <span className="sig-name">Mara Ellison, Renter</span>
+                </div>
+                <div className="sig-box sig-box--other">
+                  <span className="sig-blank" />
+                  <span className="sig-name">Harbor Lane Studio, Owner</span>
+                </div>
+              </div>
+            </div>
+            <div className="sp-side">
+              <p className="side-h">Comments</p>
+              <div className="cmt">
+                <span className="cmt-who">
+                  <span className="sp-av sp-av--b">ME</span>Mara
+                </span>
+                <span className="cmt-txt">Can the deposit be due 48 hours before pickup instead?</span>
+              </div>
+              <div className="cmt cmt--reply">
+                <span className="cmt-who">
+                  <span className="sp-av">Me</span>You
+                </span>
+                <span className="cmt-txt">Fine by me. I’ll update section 2.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="sp-text">
+          <p className="xt-h">
+            <I icon={FileText} size={12} />
+            Text in the saved file
+          </p>
+          <p className="xt-code">
+            …by bank transfer to account<span className="xt-gap" /> before pickup.
+          </p>
+          <p className="xt-ok">
+            <I icon={Check} size={12} />
+            Account number: not in the file
+          </p>
+        </div>
+        <div className="sp-save">
+          <span className="ok">
+            <I icon={Check} size={14} />
+          </span>
+          <span>
+            <b>Saved rental-agreement.pdf</b> <span>· signed, redacted, never uploaded</span>
+          </span>
+        </div>
+      </div>
+      <div className="story-bar">
+        <ol className="story-steps">
+          {STEPS.map((s, i) => (
+            <li key={s} className={`k${i}`}>
+              {s}
+            </li>
+          ))}
+        </ol>
+        <button className="story-toggle" type="button" aria-pressed="false" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path
+              fill="currentColor"
+              d="M6 4.5a1 1 0 0 1 1 1v9a1 1 0 1 1-2 0v-9a1 1 0 0 1 1-1Zm8 0a1 1 0 0 1 1 1v9a1 1 0 1 1-2 0v-9a1 1 0 0 1 1-1Z"
+            />
+          </svg>
+          <span>Pause</span>
+          <span className="sr-only"> the animation</span>
+        </button>
+      </div>
     </figure>
   );
 }
 
-/**
- * The page's one loud moment: redact a value and see what the saved file
- * contains. Mirrors what the editor does — the characters are removed from the
- * page content, not covered.
- */
-function RedactionDemo() {
-  const [state, setState] = useState<'idle' | 'marked' | 'applied'>('idle');
-  const SECRET = '40-12-77 31926584';
-  const before = 'The Renter pays a refundable deposit of £1,500.00 by bank transfer to account ';
-  const after = ' before pickup. The balance is due on return.';
+function Hero() {
   return (
-    <div className="demo">
-      <div className="demo__page" aria-live="polite">
-        <p className="demo__para">
-          {before}
-          <span className={`demo__secret demo__secret--${state}`}>
-            <span className="demo__digits" aria-hidden={state === 'applied'}>{SECRET}</span>
-            {state === 'applied' && <span className="sr-only">(redacted)</span>}
+    <section className="hero hero--split" aria-labelledby="hero-h">
+      <div className="wrap hero-grid">
+        <div className="hero-copy">
+          <a className="release-pill" href="#tools">
+            <b>New</b>
+            <span>Tools hub: split, compress, convert, protect</span>
+            <I icon={ArrowRight} size={14} />
+          </a>
+          <h1 id="hero-h">
+            Edit, sign and redact PDFs. <span className="soft">Nothing gets uploaded.</span>
+          </h1>
+          <p className="lede">
+            Casual PDF is a free, open-source PDF editor for your browser and desktop. Mark up, fill
+            forms, sign verifiably, redact for real, make scans searchable,
+            and split, compress or convert, all on your own machine.
+          </p>
+          <div className="cta-row">
+            <a className="btn btn-primary" href={EDITOR_URL}>
+              Open the editor
+              <span className="btn-icon">
+                <I icon={ArrowRight} />
+              </span>
+            </a>
+            <a className="btn btn-secondary" href={REPO_URL}>
+              View the source
+            </a>
+          </div>
+          <p className="hero-note">
+            The editor runs in your browser with WebAssembly: no account, no upload, nothing sent.{' '}
+            <a href="#limits">Read the limits first.</a>
+          </p>
+          <ul className="hero-meta" aria-label="In short">
+            <li>
+              <I icon={CircleCheck} />
+              Free and open source, Apache-2.0
+            </li>
+            <li>
+              <I icon={CircleCheck} />
+              Files stay on your device
+            </li>
+            <li>
+              <I icon={CircleCheck} />
+              Web, desktop and React SDK
+            </li>
+          </ul>
+        </div>
+        <Story />
+      </div>
+    </section>
+  );
+}
+
+function Standards() {
+  const items: [IconT, string][] = [
+    [Layers, 'PDFium engine, web and desktop'],
+    [KeyRound, 'PKCS#7 / CMS signatures'],
+    [Lock, 'AES-256 encryption'],
+    [TextCursorInput, 'AcroForm fields'],
+    [ScanText, 'PaddleOCR on ONNX'],
+    [Users, 'Yjs CRDT co-editing'],
+    [Cpu, 'Rust + WebAssembly'],
+  ];
+  return (
+    <section className="standards" aria-labelledby="std-h">
+      <div className="wrap">
+        <p id="std-h">Built on open standards and permissive open source</p>
+        <ul>
+          {items.map(([icon, t]) => (
+            <li key={t}>
+              <I icon={icon} />
+              {t}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function What() {
+  return (
+    <section className="section-tight" id="what" aria-labelledby="what-h">
+      <div className="wrap">
+        <div className="sec-head reveal">
+          <span className="eyebrow eyebrow--dot">In short</span>
+          <h2 id="what-h">What is Casual PDF?</h2>
+          <p data-answer="">
+            Casual PDF is a free, open-source PDF editor and an alternative to Adobe Acrobat for everyday work. It reads,
+            annotates, fills, signs, redacts, OCRs, splits, merges, compresses and converts PDFs, and it does that on your
+            device: in the browser through WebAssembly or natively in the desktop app, with the same PDFium engine on
+            both. Your files are not uploaded to a conversion server.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type Point = [IconT, string, ReactNode];
+function Points({ items }: { items: Point[] }) {
+  return (
+    <ul className="points">
+      {items.map(([icon, t, d]) => (
+        <li key={t}>
+          <span className="pt-ic">
+            <I icon={icon} />
           </span>
-          {after}
+          <strong>{t}</strong>
+          <span>{d}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Features() {
+  return (
+    <section className="section section-alt" id="features" aria-labelledby="features-h">
+      <div className="wrap feature">
+        <div className="feature__copy reveal">
+          <span className="eyebrow eyebrow--dot">Edit PDF online without uploading</span>
+          <h2 id="features-h">Everything you do to a PDF, in one window.</h2>
+          <p>
+            One tool strip that never changes, a menu with every command, and <kbd>⌘K</kbd> to search them all. Open a
+            file and start working: there is no account to make.
+          </p>
+          <Points
+            items={[
+              [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand ink, shapes and images.'],
+              [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
+              [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
+              [Type, 'Quick text edits', 'Fix a typo or a value in place, keeping a matching typeface where one is available.'],
+              [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
+            ]}
+          />
+        </div>
+        <figure className="feature__media reveal reveal-d1">
+          <Window>
+            <span className="shot shot__light">
+              <Shot
+                name="editor"
+                alt="The Casual PDF editor with a rental agreement open: a highlighted payment clause and a comment thread in the side panel asking to move the deposit date, with a reply."
+              />
+            </span>
+            <span className="shot shot__dark">
+              <Shot name="dark" alt="The Casual PDF editor in its dark theme with the same rental agreement open." />
+            </span>
+          </Window>
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+function Sign() {
+  return (
+    <section className="section" id="sign" aria-labelledby="sign-h">
+      <div className="wrap feature feature--flip">
+        <div className="feature__copy reveal">
+          <span className="eyebrow eyebrow--dot">Sign PDF</span>
+          <h2 id="sign-h">Sign with a signature anyone can check.</h2>
+          <p>
+            Draw or type a visible signature, or certify the document with a real PKCS#7 digital signature. Signing adds an
+            incremental update, so the original bytes stay intact and any later change shows.
+          </p>
+          <Points
+            items={[
+              [PenLine, 'Visible signatures', 'Draw or type your signature and place it on the page.'],
+              [KeyRound, 'Certify with your own ID', 'Use your .p12 or .pfx certificate, read in the browser and never uploaded, or a generated self-signed one.'],
+              [ShieldCheck, 'Verify any signed PDF', 'The signature badge opens a report: document intact since signing, signature valid, who the certificate names, and a plain warning when it is self-signed.'],
+              [Users, 'Request signatures', 'Send a document to the people who need to sign it.'],
+            ]}
+          />
+        </div>
+        <figure className="feature__media reveal reveal-d1">
+          <div className="stage-shot">
+            <Window>
+              <span className="shot">
+                <Shot
+                  name="sign"
+                  alt="The signature details dialog in Casual PDF: signature valid, the document is intact since it was signed, with signer, issuer, signing time, SHA-256 and a note that the certificate is self-signed."
+                />
+              </span>
+            </Window>
+            <p className="float-chip" aria-hidden="true">
+              <span className="chip-ic">
+                <I icon={Check} size={18} />
+              </span>
+              <b>Signature valid</b>
+              <span>Document intact since signing</span>
+            </p>
+          </div>
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+/** Cover-up versus removal: what a copy-paste of the saved file returns. */
+function RedactIllus() {
+  return (
+    <div className="rx" aria-hidden="true">
+      <div className="rx-card rx-card--bad">
+        <p className="rx-tag">
+          <I icon={X} size={12} />A black box drawn on top
+        </p>
+        <div className="rx-doc">
+          <span className="ln w8" />
+          <p>
+            to account <span className="rx-bar" /> before pickup.
+          </p>
+          <span className="ln w6" />
+        </div>
+        <p className="rx-out">
+          <span>Copy from the saved file</span>
+          <code>
+            to account <mark className="rx-leak">40-12-77 31926584</mark> before pickup.
+          </code>
         </p>
       </div>
-      <div className="demo__controls">
-        {state === 'idle' && (
-          <button type="button" className="btn btn--ink" onClick={() => setState('marked')}>
-            Mark the account number
-          </button>
-        )}
-        {state === 'marked' && (
-          <button type="button" className="btn btn--ink" onClick={() => setState('applied')}>
-            Apply redaction
-          </button>
-        )}
-        {state === 'applied' && (
-          <button type="button" className="btn btn--quiet" onClick={() => setState('idle')}>
-            Start again
-          </button>
-        )}
-      </div>
-      <div className={`demo__file${state === 'applied' ? ' is-shown' : ''}`}>
-        <p className="demo__file-label">Text in the saved file</p>
-        <p className="demo__file-text">
-          {state === 'applied' ? (
-            <>
-              {before}
-              <span className="demo__gap" aria-label="nothing">&nbsp;</span>
-              {after}
-            </>
-          ) : (
-            <span className="demo__file-hint">Apply the redaction to see what the downloaded PDF contains.</span>
-          )}
+      <div className="rx-card rx-card--good">
+        <p className="rx-tag">
+          <I icon={Check} size={12} />
+          Casual PDF redaction
+        </p>
+        <div className="rx-doc">
+          <span className="ln w8" />
+          <p>
+            to account <span className="rx-bar" /> before pickup.
+          </p>
+          <span className="ln w6" />
+        </div>
+        <p className="rx-out">
+          <span>Copy from the saved file</span>
+          <code>
+            to account <span className="rx-gone" /> before pickup.
+          </code>
         </p>
       </div>
     </div>
   );
 }
 
-const CAN = [
-  ['Read', 'Large documents open fast. Search, thumbnails, outline, zoom, rotate, two-page spread, dark theme.'],
-  ['Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand and shapes. Comments with replies you can resolve.'],
-  ['Fill forms', 'Type into interactive fields, then flatten them when you’re finished.'],
-  ['Sign', 'Draw or type a signature, or certify the file with a digital signature using your own certificate. Open any signed PDF to see who signed it and whether it changed since.'],
-  ['Redact', 'Mark an area, a text selection or every match of a search. The text is removed from the file.'],
-  ['Fix text', 'Correct a typo or a figure in place, in a matching typeface where one is available.'],
-  ['Scan', 'Scanned pages are detected when you open them, and one click makes them searchable.'],
-  ['Pages', 'Reorder, rotate, delete and extract pages. Insert another PDF. Add a watermark, page numbers or Bates numbers.'],
-  ['Convert and tidy', 'Split, compress, crop and flatten. Turn pages into images and images into a PDF. Compare two versions. Add or remove a password. Strip hidden data.'],
-  ['Work together', 'Share a link to edit at the same time, see where others are, and suggest changes for the owner to accept.'],
-] as const;
+function Redact() {
+  return (
+    <section className="section band-dark" id="redact" aria-labelledby="redact-h">
+      <div className="wrap">
+        <div className="evidence-grid">
+          <div className="sec-head flush reveal">
+            <span className="eyebrow eyebrow--dot">Redact PDF</span>
+            <h2 id="redact-h">Redaction that takes the text out of the file.</h2>
+            <p>
+              A black rectangle on top of a PDF hides nothing: the words are still in the file and copy straight out. Casual
+              PDF deletes the marked characters from the page content and keeps the rest of the page as real, selectable
+              text.
+            </p>
+            <ul className="chain" aria-label="How it works">
+              <li>Mark</li>
+              <li className="sep">→</li>
+              <li>Apply</li>
+              <li className="sep">→</li>
+              <li>Save</li>
+              <li className="sep">→</li>
+              <li className="sealed">
+                <I icon={Check} />
+                Gone from the bytes
+              </li>
+            </ul>
+          </div>
+          <div className="reveal reveal-d1">
+            <RedactIllus />
+          </div>
+        </div>
+        <ul className="facts">
+          <li>
+            <span className="cell-icon">
+              <I icon={Scissors} />
+            </span>
+            <strong>Character by character</strong>
+            <span>Only the glyphs under each mark are removed; neighbouring words stay where they were.</span>
+          </li>
+          <li>
+            <span className="cell-icon">
+              <I icon={ShieldCheck} />
+            </span>
+            <strong>Fails closed</strong>
+            <span>If a page uses a font or structure it cannot prove clean, that page is flattened to an image instead of leaking.</span>
+          </li>
+          <li>
+            <span className="cell-icon">
+              <I icon={Search} />
+            </span>
+            <strong>Mark it your way</strong>
+            <span>Drag over an area, redact a text selection, or redact every match of a search in one go.</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  );
+}
 
-const WHERE = [
-  ['Where the file is processed', 'On their server, after you upload it', 'In your browser, or in the desktop app'],
-  ['Account', 'Often required for larger files', 'None'],
-  ['Redaction', 'Varies; some only draw a box', 'Characters are removed from the file'],
-  ['Signatures', 'Usually a picture of a signature', 'A real digital signature you can verify'],
-  ['Source code', 'Closed', 'Open, Apache-2.0'],
-] as const;
+/* Small theme-aware drawings for the tools bento (illus.css). */
+function IllusSplit() {
+  return (
+    <div className="il il-split" aria-hidden="true">
+      <div className="il-stack">
+        <span className="il-page">1</span>
+        <span className="il-page">2</span>
+        <span className="il-page">3</span>
+        <span className="il-page">4</span>
+      </div>
+      <span className="il-arrow">
+        <I icon={Scissors} />
+      </span>
+      <div className="il-out">
+        <div className="il-stack il-stack--sm">
+          <span className="il-page">1</span>
+          <span className="il-page">2</span>
+        </div>
+        <div className="il-stack il-stack--sm">
+          <span className="il-page">3</span>
+          <span className="il-page">4</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+function IllusCompress() {
+  return (
+    <div className="il il-compress" aria-hidden="true">
+      <div className="il-size">
+        <span className="il-file">
+          <I icon={FileText} size={20} />
+        </span>
+        <div className="il-bars">
+          <p>
+            <span>Before</span>
+            <b>8.4 MB</b>
+          </p>
+          <i className="il-bar" style={{ ['--w' as string]: '100%' }} />
+          <p>
+            <span>After</span>
+            <b>2.1 MB</b>
+          </p>
+          <i className="il-bar il-bar--after" style={{ ['--w' as string]: '25%' }} />
+        </div>
+      </div>
+      <p className="il-note">Example. Text and drawings stay sharp; images are re-encoded.</p>
+    </div>
+  );
+}
+function IllusConvert() {
+  return (
+    <div className="il il-convert" aria-hidden="true">
+      <span className="il-page il-page--lg">
+        <span className="ln w8" />
+        <span className="ln w6" />
+        <span className="il-img" />
+        <span className="ln w7" />
+      </span>
+      <span className="il-swap">
+        <I icon={ArrowRight} />
+        <I icon={ArrowRight} className="flip" />
+      </span>
+      <span className="il-photo">
+        <svg viewBox="0 0 64 48" focusable="false">
+          <path d="M0 40 18 22l12 12 10-9 24 23H0Z" />
+          <circle cx="46" cy="13" r="6" />
+        </svg>
+        <b>page-1.jpg</b>
+      </span>
+    </div>
+  );
+}
+function IllusCompare() {
+  return (
+    <div className="il il-compare" aria-hidden="true">
+      <div className="il-cmp">
+        <p className="il-cmp__h">Original</p>
+        <p>
+          Deposit due <del>on pickup</del>.
+        </p>
+        <span className="ln w8" />
+        <span className="ln w6" />
+      </div>
+      <div className="il-cmp">
+        <p className="il-cmp__h">New version</p>
+        <p>
+          Deposit due <ins>48 hours before pickup</ins>.
+        </p>
+        <span className="ln w8" />
+        <span className="ln w6" />
+      </div>
+    </div>
+  );
+}
 
-const NOT = [
-  'It doesn’t reflow paragraphs. Text edits change one line at a time; PDF isn’t a word processor.',
-  'It doesn’t convert Word, Excel or PowerPoint files. That needs a server, and this tool doesn’t have one.',
-  'Restricting permissions limits what readers allow. It doesn’t stop someone opening the file; use a password for that.',
-  'A self-signed digital signature is valid but anonymous. Use your own certificate when the signer’s identity matters.',
-];
+function Tools() {
+  const more: [IconT, string, string][] = [
+    [Combine, 'Merge PDFs', 'Insert another PDF’s pages into the one you have open.'],
+    [Image, 'Images to PDF', 'Turn JPG, PNG or WebP images into one PDF, or one per image.'],
+    [RotateCw, 'Rotate pages', 'All, odd, even or selected pages, without re-encoding.'],
+    [Crop, 'Crop pages', 'Trim margins or keep an area; non-destructive.'],
+    [Layers, 'Flatten', 'Lock form fields and annotations into the page.'],
+    [SlidersHorizontal, 'Properties & clean-up', 'Edit title and author; strip metadata, scripts and attachments.'],
+    [FileLock2, 'Protect with password', 'AES-256 encryption with an open password and permissions.'],
+    [LockOpen, 'Unlock PDF', 'Remove a password you know, or printing and copying restrictions.'],
+    [Hash, 'Watermark, header & Bates', 'Stamp text across pages, number them, add headers and footers.'],
+  ];
+  return (
+    <section className="section" id="tools" aria-labelledby="tools-h">
+      <div className="wrap">
+        <div className="sec-head reveal">
+          <span className="eyebrow eyebrow--dot">New · Tools hub</span>
+          <h2 id="tools-h">Split, merge, compress, convert. Every PDF tool in one place.</h2>
+          <p>
+            Pages → All tools opens a hub of single-purpose tools. Each one runs on this device, shows its progress, can be
+            cancelled, and explains errors in plain words.
+          </p>
+        </div>
+        <div className="bento">
+          <article className="cell c-7 cell--pad reveal">
+            <h3>Split and merge PDFs</h3>
+            <p>Custom ranges, every N pages, one file per page, or pull chosen pages into one PDF. Merge another PDF in.</p>
+            <IllusSplit />
+          </article>
+          <article className="cell c-5 cell--pad reveal reveal-d1">
+            <h3>Compress PDF</h3>
+            <p>Three levels, from extreme to light, keeping text and vector drawings sharp.</p>
+            <IllusCompress />
+          </article>
+          <article className="cell c-5 cell--pad reveal">
+            <h3>PDF to JPG, and back</h3>
+            <p>Save pages as JPG or PNG at 150 or 300 DPI, extract the images inside, or turn images into a PDF.</p>
+            <IllusConvert />
+          </article>
+          <article className="cell c-7 cell--pad reveal reveal-d1">
+            <h3>Compare two versions</h3>
+            <p>A word-level list of what changed between two PDFs, and a visual overlay that boxes the areas that differ.</p>
+            <IllusCompare />
+          </article>
+        </div>
+        <ul className="services reveal">
+          {more.map(([icon, t, d]) => (
+            <li key={t}>
+              <I icon={icon} />
+              <span>
+                <b>{t}</b>
+                {d}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <figure className="tools-shot reveal">
+          <Window>
+            <span className="shot">
+              <Shot
+                name="tools"
+                alt="The All tools hub in the Casual PDF editor: Split PDF and Rotate pages under Organize, Compress PDF under Optimize, PDF to images and Images to PDF under Convert, and Crop pages, Flatten and Compare under Edit, with a note that tools run on this device."
+              />
+            </span>
+          </Window>
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+function Ocr() {
+  return (
+    <section className="section section-alt" id="ocr" aria-labelledby="ocr-h">
+      <div className="wrap feature">
+        <div className="feature__copy reveal">
+          <span className="eyebrow eyebrow--dot">OCR PDF</span>
+          <h2 id="ocr-h">Scanned pages become searchable text.</h2>
+          <p>
+            Open a scan and the editor notices that its pages have no text. One click recognises it, on your device, and adds
+            an invisible text layer: the page looks exactly the same, but now you can search, select and copy.
+          </p>
+          <Points
+            items={[
+              [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with a Make searchable offer.'],
+              [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
+              [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
+            ]}
+          />
+        </div>
+        <figure className="feature__media reveal reveal-d1">
+          <Window>
+            <span className="shot">
+              <Shot
+                name="ocr"
+                alt="A scanned invoice open in Casual PDF with a bar that says: This PDF looks scanned. Its text can't be searched, selected or read by AI yet. Make searchable."
+              />
+            </span>
+          </Window>
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+/** Two named cursors, a suggestion and an answer with a page citation. */
+function TogetherIllus() {
+  return (
+    <div className="tg" aria-hidden="true">
+      <div className="tg-doc">
+        <div className="tg-top">
+          <span className="tg-title">rental-agreement.pdf</span>
+          <span className="tg-avs">
+            <span className="sp-av">Me</span>
+            <span className="sp-av sp-av--b">ME</span>
+            <span className="sp-av sp-av--c">JK</span>
+          </span>
+        </div>
+        <span className="ln t" />
+        <span className="ln w9" />
+        <p className="tg-line">
+          Late returns are charged at <span className="tg-sugg">the daily rate</span> for each extra day.
+        </p>
+        <span className="ln w8" />
+        <span className="ln w6" />
+        <span className="tg-cur tg-cur--b">
+          <svg viewBox="0 0 16 16" focusable="false">
+            <path d="M2 1.5 13 7l-4.7 1.3L6 13Z" />
+          </svg>
+          <b>Mara</b>
+        </span>
+        <span className="tg-cur tg-cur--c">
+          <svg viewBox="0 0 16 16" focusable="false">
+            <path d="M2 1.5 13 7l-4.7 1.3L6 13Z" />
+          </svg>
+          <b>Jon</b>
+        </span>
+      </div>
+      <div className="tg-card">
+        <p className="tg-card__h">
+          <I icon={Sparkles} size={14} />
+          Ask AI
+        </p>
+        <p className="tg-q">When is the deposit due?</p>
+        <p className="tg-a">
+          Before pickup, by bank transfer. <span className="tg-cite">p. 1</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Together() {
+  return (
+    <section className="section" id="together" aria-labelledby="together-h">
+      <div className="wrap feature feature--flip">
+        <div className="feature__copy reveal">
+          <span className="eyebrow eyebrow--dot">Co-editing and Ask AI</span>
+          <h2 id="together-h">Work on it together, when you choose to.</h2>
+          <p>
+            Solo is the default and stays on your machine. Start a session and others join from a link: annotations,
+            comments and suggestions sync live.
+          </p>
+          <Points
+            items={[
+              [Users, 'Live co-editing', 'See who is here, which page they are on and where their cursor is.'],
+              [PenLine, 'Suggest mode', 'Changes arrive as proposals the owner accepts or rejects.'],
+              [Lock, 'Roles the server enforces', 'View, Suggest or Edit, checked by the collaboration server, not just hidden in the UI.'],
+              [
+                Sparkles,
+                'Ask AI about the document',
+                'Summaries, answers with page citations and personal-data detection. Available in the desktop app with a local model, or with a collaboration server your team runs; not in the public web editor.',
+              ],
+            ]}
+          />
+        </div>
+        <figure className="feature__media reveal reveal-d1">
+          <TogetherIllus />
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+function Why() {
+  return (
+    <section className="section-tight section-alt" id="why" aria-labelledby="why-h">
+      <div className="wrap">
+        <div className="sec-head reveal">
+          <span className="eyebrow eyebrow--dot">Why it matters</span>
+          <h2 id="why-h">Three ideas, in plain words.</h2>
+        </div>
+        <ul className="why reveal">
+          <li>
+            <span className="term">PDFium everywhere</span>
+            <h3>One engine, the same pages</h3>
+            <p>The browser runs PDFium compiled to WebAssembly; the desktop app runs the same engine natively. A page renders the same on both, and a test checks it.</p>
+            <p className="so">So: what you see is what you send.</p>
+          </li>
+          <li>
+            <span className="term">Overlay, not rewrite</span>
+            <h3>The original stays intact</h3>
+            <p>Annotations, comments and form values sit on top of the file’s pages, and signing appends an incremental update instead of rewriting the bytes.</p>
+            <p className="so">So: signatures stay checkable and nothing is lost on save.</p>
+          </li>
+          <li>
+            <span className="term">On-device</span>
+            <h3>No conversion server</h3>
+            <p>Opening, editing, signing, redaction, OCR and the tools all run on your machine. Data leaves only if you start a co-editing session or use Ask AI.</p>
+            <p className="so">So: private documents stay private.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Run() {
+  return (
+    <section className="section" id="run" aria-labelledby="run-h">
+      <div className="wrap">
+        <div className="sec-head reveal">
+          <span className="eyebrow eyebrow--dot">Desktop & SDK</span>
+          <h2 id="run-h">In your browser, on your desktop, inside your app.</h2>
+          <p>One editor, three places to run it, from the same code.</p>
+        </div>
+        <div className="duo">
+          <div className="duo-cell reveal">
+            <ul className="engine-strip engine-strip--stack">
+              <li>
+                <b>
+                  <I icon={Globe} />
+                  Web
+                </b>
+                <span>
+                  The editor at <a href={EDITOR_URL}>pdf.casualoffice.org/app</a>. Nothing to install; files are processed in
+                  the page.
+                </span>
+              </li>
+              <li>
+                <b>
+                  <I icon={Monitor} />
+                  Desktop
+                </b>
+                <span>
+                  Built into the <a href="https://github.com/CasualOffice/desktop">Casual Office desktop app</a> (Tauri 2):
+                  works offline, opens .pdf files natively, saves atomically and recovers after a crash.
+                </span>
+              </li>
+              <li>
+                <b>
+                  <I icon={Braces} />
+                  Your app
+                </b>
+                <span>
+                  A React component, <code>@casualoffice/pdf</code>, with entry points for signing, verification, redaction,
+                  OCR and the tools.
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div className="duo-cell reveal reveal-d1">
+            <div className="terminal">
+              <div className="terminal__bar">
+                <span className="window__dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                Embed it
+              </div>
+              <pre tabIndex={0} aria-label="Code: embed the editor">
+                <code>
+                  <span className="c-key">import</span> {'{ CasualPdf }'} <span className="c-key">from</span>{' '}
+                  <span className="c-str">'@casualoffice/pdf'</span>;{'\n\n'}
+                  {'<CasualPdf\n  src='}
+                  <span className="c-str">"/contracts/agreement.pdf"</span>
+                  {'\n  mode='}
+                  <span className="c-str">"edit"</span>
+                  {'\n  onEdited={() => setDirty(true)}\n/>'}
+                  {'\n\n'}
+                  <span className="c-cmt">{'// Consumed from source in the monorepo today;'}</span>
+                  {'\n'}
+                  <span className="c-cmt">{'// a published npm build is planned.'}</span>
+                </code>
+              </pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Limits() {
+  return (
+    <section className="section-tight" id="limits" aria-labelledby="limits-h">
+      <div className="wrap">
+        <div className="limits reveal">
+          <h2 id="limits-h">
+            <I icon={TriangleAlert} size={18} />
+            Honest limits
+          </h2>
+          <ul>
+            <li>
+              <strong>Text editing is for quick fixes.</strong> It changes one line at a time and does not reflow paragraphs;
+              PDF is not a word-processor format.
+            </li>
+            <li>
+              <strong>Self-signed signatures say so.</strong> They are cryptographically valid, but no authority vouches for
+              the name. Use your own certificate for a trusted identity.
+            </li>
+            <li>
+              <strong>Restrict permissions is not a lock.</strong> It limits printing, copying and editing in compliant
+              readers; use Protect with password to stop someone opening the file.
+            </li>
+            <li>
+              <strong>No Word, Excel or PowerPoint conversion.</strong> Those need a server, and Casual PDF does not send your
+              files to one.
+            </li>
+            <li>
+              <strong>Ask AI is not in the public web editor.</strong> It needs the desktop app’s local model or a
+              collaboration server your team configures.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Faq() {
+  return (
+    <section className="section section-alt" id="faq" aria-labelledby="faq-h">
+      <div className="wrap faq-grid">
+        <div className="sec-head flush reveal">
+          <span className="eyebrow eyebrow--dot">FAQ</span>
+          <h2 id="faq-h">Questions, answered.</h2>
+          <p>
+            Something missing? <a href={`${REPO_URL}/issues`}>Ask on GitHub</a>.
+          </p>
+        </div>
+        <div className="faq reveal reveal-d1">
+          {FAQ.map(({ q, a }) => (
+            <details key={q}>
+              <summary>
+                {q}
+                <I icon={ChevronDown} size={18} />
+              </summary>
+              <div>
+                <p>{a}</p>
+              </div>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Closing() {
+  return (
+    <section className="section" aria-labelledby="closing-h">
+      <div className="wrap">
+        <div className="closing reveal">
+          <img src={`${BASE}logo.svg`} alt="" width={40} height={40} loading="lazy" />
+          <h2 id="closing-h">Open a PDF. It stays on your machine.</h2>
+          <p className="lede">Free, open source and private by design. No account, no upload, no watermark on your files.</p>
+          <div className="cta-row">
+            <a className="btn btn-primary" href={EDITOR_URL}>
+              Open the editor
+              <span className="btn-icon">
+                <I icon={ArrowRight} />
+              </span>
+            </a>
+            <a className="btn btn-secondary" href={REPO_URL}>
+              Star on GitHub
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  const cols: [string, [string, string][]][] = [
+    ['Product', [['Open the editor', EDITOR_URL], ['Features', '#features'], ['Sign PDF', '#sign'], ['Redact PDF', '#redact'], ['OCR PDF', '#ocr'], ['FAQ', '#faq']]],
+    ['Tools', [['Split & merge', '#tools'], ['Compress PDF', '#tools'], ['PDF to JPG', '#tools'], ['Protect & unlock', '#tools'], ['Compare PDFs', '#tools']]],
+    ['Source', [['GitHub', REPO_URL], ['Licence (Apache-2.0)', `${REPO_URL}/blob/main/LICENSE`], ['Architecture', `${REPO_URL}/blob/main/docs/ARCHITECTURE.md`], ['Report an issue', `${REPO_URL}/issues`]]],
+    ['CasualOffice', SISTERS.map((s) => [s.name, s.url] as [string, string])],
+  ];
+  return (
+    <footer className="site-footer">
+      <div className="wrap foot-grid">
+        <div className="foot-brand">
+          <a className="brand" href={BASE} aria-label="Casual PDF home">
+            <img src={`${BASE}logo.svg`} alt="" width={24} height={24} loading="lazy" />
+            <span className="brand__name">Casual PDF</span>
+          </a>
+          <p>A free, open-source PDF editor that works on your device. Part of the CasualOffice family.</p>
+          <p className="foot-legal">Apache-2.0. Geist type under the SIL Open Font License; Lucide icons under ISC.</p>
+        </div>
+        {cols.map(([h, links]) => (
+          <div className="foot-col" key={h}>
+            <h2>{h}</h2>
+            <ul>
+              {links.map(([l, u]) => (
+                <li key={l}>
+                  <a href={u}>{l}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="wrap foot-base">
+        <span>© 2026 CasualOffice. Casual PDF is open source under the Apache License 2.0.</span>
+        <span>Your files are processed on your device.</span>
+      </div>
+    </footer>
+  );
+}
+
+function SearchDialog() {
+  return (
+    <dialog className="search-dialog" aria-label="Search the site">
+      <form className="search-form" role="search" method="dialog">
+        <I icon={Search} size={18} className="search-icon" />
+        <input className="search-input" type="search" placeholder="Search features, tools and answers" aria-label="Search" autoComplete="off" />
+        <button type="submit" className="icon-btn" aria-label="Close search" value="close">
+          <I icon={X} size={18} />
+        </button>
+      </form>
+      <p className="search-status" role="status" />
+      <ul className="search-results" />
+    </dialog>
+  );
+}
 
 export function App() {
   return (
@@ -131,150 +1180,26 @@ export function App() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="top">
-        <a className="brand" href="#main" aria-label="Casual PDF, home">
-          <img src={`${BASE}logo.svg`} alt="" width={26} height={26} />
-          <span>Casual PDF</span>
-        </a>
-        <nav aria-label="Primary" className="top__nav">
-          <a href="#can">Features</a>
-          <a href="#developers">Developers</a>
-          <a href="#faq">Questions</a>
-          <a href={REPO_URL}>Source</a>
-        </nav>
-        <ThemeToggle />
-        <a className="btn btn--blue btn--small" href={EDITOR_URL}>
-          Open the editor
-        </a>
-      </header>
-
-      <main id="main">
-        <article className="sheet">
-          <header className="lede">
-            <h1>Edit PDFs without sending them anywhere.</h1>
-            <p className="lede__sub">
-              Casual PDF opens, marks up, signs, redacts and scans your documents on your own computer. Nothing is uploaded, and there’s no
-              account.
-            </p>
-            <p className="lede__actions">
-              <a className="btn btn--blue" href={EDITOR_URL}>
-                Open the editor
-              </a>
-              <a className="btn btn--quiet" href={REPO_URL}>
-                Read the source
-              </a>
-            </p>
-          </header>
-
-          <Shot name="editor" eager className="shot--bleed" alt="The Casual PDF editor with a rental agreement open, a highlighted clause and a comment thread in the side panel." />
-
-          <section aria-labelledby="redact-title">
-            <h2 id="redact-title">Redaction that removes the words</h2>
-            <p>
-              A black rectangle over text hides nothing: copy the page and the words are still there. Casual PDF deletes the marked characters
-              from the page and keeps everything else as real, selectable text. Try it:
-            </p>
-            <RedactionDemo />
-          </section>
-
-          <section id="can" aria-labelledby="can-title">
-            <h2 id="can-title">What you can do</h2>
-            <dl className="can">
-              {CAN.map(([k, v]) => (
-                <div key={k} className="can__row">
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
-          <Shot name="sign" className="shot--bleed" alt="The signature details dialog reporting a valid signature: the document is unchanged since signing and the signature checks out." />
-
-          <section aria-labelledby="where-title">
-            <h2 id="where-title">Where your file goes</h2>
-            <p>Most online PDF tools upload your document to process it. Here is the difference.</p>
-            <div className="table-scroll">
-              <table className="where">
-                <thead>
-                  <tr>
-                    <th scope="col">
-                      <span className="sr-only">Question</span>
-                    </th>
-                    <th scope="col">Upload-based tools</th>
-                    <th scope="col">Casual PDF</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {WHERE.map(([q, them, us]) => (
-                    <tr key={q}>
-                      <th scope="row">{q}</th>
-                      <td>{them}</td>
-                      <td>{us}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="aside">
-              Two features use a network, and only when you turn them on: co-editing syncs annotations and comments through a server, and Ask AI
-              runs on a local model in the desktop app or on a server your team sets up.
-            </p>
-          </section>
-
-          <section aria-labelledby="not-title">
-            <h2 id="not-title">What it doesn’t do</h2>
-            <ul className="not">
-              {NOT.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          </section>
-
-          <section id="developers" aria-labelledby="dev-title">
-            <h2 id="dev-title">For developers</h2>
-            <p>
-              The editor is a React component. The same PDFium engine renders pages in the browser, in the desktop app and in yours, so a document
-              looks the same everywhere.
-            </p>
-            <pre className="code" aria-label="Example code" tabIndex={0}>
-              <code>{`import { CasualPdf } from '@casualoffice/pdf';
-
-<CasualPdf
-  src="/contracts/agreement.pdf"
-  mode="edit"
-  onEdited={() => setDirty(true)}
-/>`}</code>
-            </pre>
-            <p className="aside">
-              Signing, verification, redaction, OCR and each tool are separate imports, loaded only when used. The package is used from the
-              repository today; an npm release is planned.
-            </p>
-          </section>
-
-          <section id="faq" aria-labelledby="faq-title">
-            <h2 id="faq-title">Questions</h2>
-            {FAQ.map((f) => (
-              <details key={f.q} className="faq">
-                <summary>{f.q}</summary>
-                <p>{f.a}</p>
-              </details>
-            ))}
-          </section>
-
-          <footer className="sheet__end">
-            <p>
-              Casual PDF is free and open source under the Apache-2.0 license. <a href={REPO_URL}>Read the code on GitHub</a>, or{' '}
-              <a href={EDITOR_URL}>open the editor</a>.
-            </p>
-          </footer>
-        </article>
+      <Header />
+      <main id="main" tabIndex={-1}>
+        <Hero />
+        <Standards />
+        <What />
+        <Features />
+        <Sign />
+        <Redact />
+        <Tools />
+        <Ocr />
+        <Together />
+        <Why />
+        <Run />
+        <Limits />
+        <Faq />
+        <Closing />
       </main>
-
-      <footer className="foot">
-        <span>Screenshots show the real editor with a fictional document.</span>
-        <a href={`${REPO_URL}/blob/main/LICENSE`}>License</a>
-      </footer>
+      <Footer />
+      <SearchDialog />
     </>
   );
 }
+
