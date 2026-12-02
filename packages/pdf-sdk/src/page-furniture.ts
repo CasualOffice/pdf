@@ -16,6 +16,8 @@
  * first used (same pattern as redact.ts and sign.ts).
  */
 
+import { textWriter } from './pdf-text.ts';
+
 /** Resolve a header/footer template string. Supports: {page} {pages} {date}. */
 function resolveTemplate(tpl: string, pageNum: number, totalPages: number): string {
   const today = new Date();
@@ -117,9 +119,9 @@ export function visualPlacer(page: PdfLibPage) {
 
 /** Stamp a diagonal text watermark on every (or selected) page. */
 export async function addWatermark(src: Uint8Array, opts: WatermarkOptions): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, degrees, rgb } = await import('pdf-lib');
+  const { PDFDocument, rgb } = await import('pdf-lib');
   const doc = await PDFDocument.load(src);
-  const font = await doc.embedFont(StandardFonts.HelveticaBold);
+  const font = await textWriter(doc, [opts.text], { bold: true });
   const { r, g, b } = hexToRgb(opts.color ?? '#808080');
   const opacity = opts.opacity ?? 0.3;
   const rotation = opts.rotation ?? 45;
@@ -131,19 +133,21 @@ export async function addWatermark(src: Uint8Array, opts: WatermarkOptions): Pro
     if (pageSet && !pageSet.has(i)) continue;
     const page = pages[i];
     const { vw, vh, rot, toPage } = visualPlacer(page);
-    const textWidth = font.widthOfTextAtSize(opts.text, fontSize);
-    // Centered in visual space; text angle combines the requested diagonal with
-    // the page's own rotation so it reads consistently on rotated pages.
-    const { x, y } = toPage((vw - textWidth) / 2, (vh - fontSize) / 2);
-    page.drawText(opts.text, {
-      x,
-      y,
-      size: fontSize,
-      font,
-      color: rgb(r, g, b),
-      opacity,
-      rotate: degrees(rot + rotation),
-    });
+    // Shrink to fit: the rotated text must stay inside the page (never clipped).
+    const th = (rotation * Math.PI) / 180;
+    const c = Math.abs(Math.cos(th)), sn = Math.abs(Math.sin(th));
+    const w1 = font.width(opts.text, 1) || 1;
+    const fitW = (0.9 * vw - 0.7 * fontSize * sn) / Math.max(1e-6, w1 * c + 0.0001);
+    const fitH = (0.9 * vh - 0.7 * fontSize * c) / Math.max(1e-6, w1 * sn + 0.0001);
+    const size = Math.max(6, Math.min(fontSize, fitW, fitH));
+    const tw = w1 * size;
+    // Centre the rotated text block on the page centre (visual space), then map
+    // to page space; the angle combines the requested diagonal with /Rotate.
+    const cap = size * 0.7;
+    const u = vw / 2 - (tw / 2) * Math.cos(th) + (cap / 2) * Math.sin(th);
+    const v = vh / 2 - (tw / 2) * Math.sin(th) - (cap / 2) * Math.cos(th);
+    const { x, y } = toPage(u, v);
+    font.draw(page, opts.text, { x, y, size, color: rgb(r, g, b), opacity, rotateDeg: rot + rotation });
   }
 
   return doc.save();
@@ -151,13 +155,14 @@ export async function addWatermark(src: Uint8Array, opts: WatermarkOptions): Pro
 
 /** Add header and/or footer text to every page. Supports {page}, {pages}, {date}. */
 export async function addHeaderFooter(src: Uint8Array, opts: HeaderFooterOptions): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
+  const { PDFDocument, rgb } = await import('pdf-lib');
   const doc = await PDFDocument.load(src);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
   const fontSize = opts.fontSize ?? 10;
   const margin = opts.margin ?? 36;
   const pages = doc.getPages();
   const total = pages.length;
+  const templates = [opts.header, opts.footer].flatMap((b) => (b ? [b.left, b.center, b.right] : [])).filter(Boolean) as string[];
+  const font = await textWriter(doc, templates.map((t) => resolveTemplate(t, total, total)));
 
   for (let i = 0; i < pages.length; i++) {
     if (opts.skipFirstPage && i === 0) continue;
@@ -171,16 +176,16 @@ export async function addHeaderFooter(src: Uint8Array, opts: HeaderFooterOptions
     const drawBand = (band: { left?: string; center?: string; right?: string }, v: number) => {
       const put = (text: string, u: number) => {
         const { x, y } = toPage(u, v);
-        page.drawText(text, { x, y, size: fontSize, font, color: rgb(0, 0, 0), rotate: degrees(rot) });
+        font.draw(page, text, { x, y, size: fontSize, color: rgb(0, 0, 0), rotateDeg: rot });
       };
       if (band.left) put(resolveTemplate(band.left, pageNum, total), margin);
       if (band.center) {
         const text = resolveTemplate(band.center, pageNum, total);
-        put(text, vw / 2 - font.widthOfTextAtSize(text, fontSize) / 2);
+        put(text, vw / 2 - font.width(text, fontSize) / 2);
       }
       if (band.right) {
         const text = resolveTemplate(band.right, pageNum, total);
-        put(text, vw - margin - font.widthOfTextAtSize(text, fontSize));
+        put(text, vw - margin - font.width(text, fontSize));
       }
     };
 
@@ -193,13 +198,13 @@ export async function addHeaderFooter(src: Uint8Array, opts: HeaderFooterOptions
 
 /** Stamp sequential Bates numbers on every (or selected) page. */
 export async function addBatesNumbers(src: Uint8Array, opts: BatesOptions): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
+  const { PDFDocument, rgb } = await import('pdf-lib');
   const doc = await PDFDocument.load(src);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
   const fontSize = opts.fontSize ?? 10;
   const margin = opts.margin ?? 36;
   const digits = opts.digits ?? 6;
   const prefix = opts.prefix ?? '';
+  const font = await textWriter(doc, [prefix + '0123456789']);
   const start = opts.startNumber ?? 1;
   const position = opts.position ?? 'bottom-right';
   const pageSet = opts.pages ? new Set(opts.pages.map((n) => n - 1)) : null;
@@ -214,7 +219,7 @@ export async function addBatesNumbers(src: Uint8Array, opts: BatesOptions): Prom
     const page = pages[i];
     const { vw, vh, rot, toPage } = visualPlacer(page);
     const label = `${prefix}${String(counter).padStart(digits, '0')}`;
-    const tw = font.widthOfTextAtSize(label, fontSize);
+    const tw = font.width(label, fontSize);
 
     const isTop = position.startsWith('top');
     const isRight = position.endsWith('right');
@@ -224,7 +229,7 @@ export async function addBatesNumbers(src: Uint8Array, opts: BatesOptions): Prom
     const v = isTop ? vh - margin : margin - fontSize;
     const { x, y } = toPage(u, v);
 
-    page.drawText(label, { x, y, size: fontSize, font, color: rgb(0, 0, 0), rotate: degrees(rot) });
+    font.draw(page, label, { x, y, size: fontSize, color: rgb(0, 0, 0), rotateDeg: rot });
     counter++;
   }
 

@@ -8,6 +8,7 @@
  * legally-readable record of the signing workflow (signing.ts). pdf-lib is lazy-
  * imported (shared ~430 KB chunk, same as page-furniture/redact).
  */
+import { textWriter } from './pdf-text.ts';
 import type { SigningEnvelope } from './signing';
 
 /** SHA-256 hex of the document bytes — the attribution/tamper-evidence anchor
@@ -28,10 +29,12 @@ function fmtTime(ts?: number): string {
 
 /** Append a certificate-of-completion page to `pdf` from `env`. Returns new bytes. */
 export async function buildCompletionCertificate(pdf: Uint8Array, env: SigningEnvelope): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const { PDFDocument, rgb } = await import('pdf-lib');
   const doc = await PDFDocument.load(pdf);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  // Names, emails, titles and audit details are user text — any script/emoji.
+  const all = [env.title, env.id, env.createdBy, ...env.signers.flatMap((s) => [s.name, s.email, s.role, s.authMethod ?? '']), ...env.events.flatMap((e) => [e.actor, e.detail ?? '', e.type])].map(String);
+  const font = await textWriter(doc, all);
+  const bold = await textWriter(doc, all, { bold: true });
 
   const W = 612;
   const H = 792; // US Letter
@@ -50,7 +53,7 @@ export async function buildCompletionCertificate(pdf: Uint8Array, env: SigningEn
     const size = opts.size ?? 10;
     newPageIfNeeded(size + 4);
     const c = opts.color ?? [0.1, 0.1, 0.12];
-    page.drawText(text, { x: opts.x ?? margin, y, size, font: opts.bold ? bold : font, color: rgb(c[0], c[1], c[2]) });
+    (opts.bold ? bold : font).draw(page, text, { x: opts.x ?? margin, y, size, color: rgb(c[0], c[1], c[2]) });
     y -= opts.gap ?? size + 6;
   };
 
@@ -88,10 +91,7 @@ export async function buildCompletionCertificate(pdf: Uint8Array, env: SigningEn
 
   // Honest scope, per the design decision (do not imply AES/QES).
   newPageIfNeeded(20);
-  page.drawText(
-    'Electronic signature under ESIGN/UETA & eIDAS (SES). Integrity sealed via PKCS#7. Not an AES/QES signature.',
-    { x: margin, y: margin - 12, size: 7, font, color: rgb(0.5, 0.5, 0.55) },
-  );
+  font.draw(page, 'Electronic signature under ESIGN/UETA & eIDAS (SES). Integrity sealed via PKCS#7. Not an AES/QES signature.', { x: margin, y: margin - 12, size: 7, color: rgb(0.5, 0.5, 0.55) });
 
   return doc.save();
 }

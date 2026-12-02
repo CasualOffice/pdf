@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 // ── Visual-order geometry patch ──────────────────────────────────────────────
 // PDFium enumerates text chars in content-stream order, which frequently
@@ -142,12 +142,13 @@ function makeVisualOrderEngine(engine: any): any {
 
   return wrapped;
 }
-import { createPluginRegistration } from '@embedpdf/core';
+import { createPluginRegistration, type DocumentState } from '@embedpdf/core';
+import { PdfErrorCode } from '@embedpdf/models';
 import { EmbedPDF } from '@embedpdf/core/react';
 import { usePdfiumEngine } from '@embedpdf/engines/react';
 import { ViewportPluginPackage } from '@embedpdf/plugin-viewport/react';
 import { ScrollPluginPackage } from '@embedpdf/plugin-scroll/react';
-import { DocumentManagerPluginPackage, DocumentContent } from '@embedpdf/plugin-document-manager/react';
+import { DocumentManagerPluginPackage, DocumentContent, useDocumentManagerCapability } from '@embedpdf/plugin-document-manager/react';
 import { RenderPluginPackage } from '@embedpdf/plugin-render/react';
 import { InteractionManagerPluginPackage } from '@embedpdf/plugin-interaction-manager/react';
 import { ZoomPluginPackage } from '@embedpdf/plugin-zoom/react';
@@ -192,13 +193,77 @@ import { allowedModes, clampMode } from './modes';
  * across the changing documentId prop, preserving its state); the spinner shows
  * only on the very first load.
  */
+/**
+ * Why a document didn't open — and what the user can do about it. Password-
+ * protected PDFs get an unlock form (retryDocument with the password) instead of
+ * a dead end; other causes get their own plain-language message.
+ */
+function OpenError({ documentId, state, src, onRequestOpen }: { documentId: string; state: DocumentState; src?: string; onRequestOpen?: () => void }) {
+  const { provides: docCap } = useDocumentManagerCapability();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  // PDFium reports a missing/unreachable URL as a format error — ask the network.
+  const [unreachable, setUnreachable] = useState(false);
+  useEffect(() => {
+    if (!src || src.startsWith('blob:') || src.startsWith('data:')) return;
+    let off = false;
+    fetch(src, { method: 'HEAD' }).then((r) => { if (!off && !r.ok) setUnreachable(true); }, () => { if (!off) setUnreachable(true); });
+    return () => { off = true; };
+  }, [src]);
+  const needsPassword = state.errorCode === PdfErrorCode.Password;
+  const wrong = needsPassword && !!state.passwordProvided;
+  const msg = String(state.error ?? '');
+  const copy = needsPassword
+    ? { title: 'This PDF is password-protected', sub: wrong ? 'That password didn’t work. Check it and try again.' : 'Enter the password to open it. It stays on this device.' }
+    : unreachable || state.errorCode === PdfErrorCode.NotFound || /404|not found|failed to fetch|network/i.test(msg)
+      ? { title: 'We couldn’t load this file', sub: 'The link may be broken, the file moved, or the connection dropped.' }
+      : state.errorCode === PdfErrorCode.WrongFormat
+        ? { title: 'This file isn’t a readable PDF', sub: 'It may be damaged, incomplete, or a different file type.' }
+        : { title: 'Couldn’t open this PDF', sub: 'It may be damaged or use a feature we don’t support yet.' };
+  const unlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password || !docCap) return;
+    setBusy(true);
+    try { await docCap.retryDocument(documentId, { password }).toPromise(); } catch { /* the state's error explains it */ }
+    setBusy(false);
+  };
+  return (
+    <div className="cpdf__status" role="alert">
+      <span className={`cpdf__status-icon ${needsPassword ? '' : 'cpdf__status-icon--error'}`}>
+        <Icon name={needsPassword ? 'lock' : 'warning'} size={40} />
+      </span>
+      <span className="cpdf__status-title">{copy.title}</span>
+      <span className="cpdf__status-sub">{copy.sub}</span>
+      {needsPassword && (
+        <form className="cpdf__unlock" onSubmit={unlock}>
+          <input
+            type="password"
+            className="cpdf__unlock-input"
+            aria-label="Document password"
+            aria-invalid={wrong}
+            autoFocus
+            autoComplete="off"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+          />
+          <button type="submit" className="cpdf__btn cpdf__btn--primary" disabled={!password || busy}>{busy ? 'Opening…' : 'Open'}</button>
+        </form>
+      )}
+      {onRequestOpen && (
+        <button type="button" className="cpdf__btn" onClick={onRequestOpen}>Open another file</button>
+      )}
+    </div>
+  );
+}
+
 function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loading: ReactNode; children: ReactNode }) {
   const everLoaded = useRef(false);
   if (isLoaded) everLoaded.current = true;
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine();
   // Clamp the requested mode to what the role permits (defense-in-depth — the
   // collab server is the real enforcer). A viewer asked to `edit` renders `view`.
@@ -279,15 +344,9 @@ export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, 
         {({ activeDocumentId }) =>
           activeDocumentId ? (
             <DocumentContent documentId={activeDocumentId}>
-              {({ isLoaded, isError }) =>
+              {({ isLoaded, isError, documentState }) =>
                 isError ? (
-                  <div className="cpdf__status" role="alert">
-                    <span className="cpdf__status-icon cpdf__status-icon--error">
-                      <Icon name="warning" size={40} />
-                    </span>
-                    <span className="cpdf__status-title">Couldn’t open this PDF</span>
-                    <span className="cpdf__status-sub">It may be corrupt, password-protected, or not a PDF.</span>
-                  </div>
+                  <OpenError documentId={activeDocumentId} state={documentState} src={src} onRequestOpen={onRequestOpen} />
                 ) : (
                   <ViewerHost
                     isLoaded={isLoaded}

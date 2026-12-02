@@ -203,6 +203,7 @@ jobs:
             verify-merge \
             verify-organize \
             verify-ocr \
+            verify-open-errors \
             verify-textedit-unicode \
             verify-textedit-googlefont \
             verify-signature-details \

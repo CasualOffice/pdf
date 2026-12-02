@@ -1,3 +1,4 @@
+import { textWriter } from '../pdf-text.ts';
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
@@ -94,6 +95,23 @@ export async function fillFormFields(
       skipped.push(name);
     }
   }
-  const out = await doc.save();
+  // Default appearances use Helvetica (WinAnsi only): rebuild with a covering
+  // font when a value has emoji / non-Latin text, instead of failing the fill.
+  const texts = values.map((v) => String(v.value));
+  try {
+    form.updateFieldAppearances();
+  } catch {
+    const joined = texts.join('');
+    const fonts = [...new Set((await textWriter(doc, texts)).runs(joined).map((r) => r.font))];
+    const one = fonts.find((f) => { try { f.encodeText(joined); return true; } catch { return false; } });
+    try {
+      if (!one) throw new Error('no single covering font');
+      form.updateFieldAppearances(one);
+    } catch {
+      // Mixed scripts no single face covers: let the reader draw the values.
+      form.acroForm.dict.set(lib.PDFName.of('NeedAppearances'), lib.PDFBool.True);
+    }
+  }
+  const out = await doc.save({ updateFieldAppearances: false });
   return { bytes: out, filled, skipped };
 }
