@@ -929,7 +929,7 @@ function PopMenu({
   label: string;
   icon?: IconName;
   entries: MenuEntry[];
-  placement?: 'below' | 'right' | 'left';
+  placement?: 'below' | 'right' | 'left' | 'above';
   className?: string;
   disabled?: boolean;
   title?: string;
@@ -950,6 +950,7 @@ function PopMenu({
     let left: number;
     let top: number;
     if (placement === 'right') { left = r.right + 6; top = r.top; }
+    else if (placement === 'above') { left = r.right - m.width; top = r.top - m.height - 6; }
     else if (placement === 'left') { left = r.left - m.width - 6; top = r.bottom - m.height; }
     else { left = r.right - m.width; top = r.bottom + 4; }
     if (left + m.width > W - 8) left = placement === 'right' ? r.left - m.width - 6 : W - 8 - m.width;
@@ -959,7 +960,7 @@ function PopMenu({
   }, [open, placement]);
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onDoc = (e: MouseEvent) => { const t = e.target as Node; if (!wrapRef.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
@@ -993,7 +994,7 @@ function PopMenu({
         {icon && <Icon name={icon} size={20} />}
         {showLabel && <span>{label}</span>}
       </button>
-      {open && (
+      {open && createPortal(
         <div
           ref={menuRef}
           className="cpdf__menu cpdf__popmenu"
@@ -1006,7 +1007,8 @@ function PopMenu({
             entries={entries}
             onPicked={() => { setOpen(false); btnRef.current?.focus(); setFocusReturn(btnRef.current); }}
           />
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -1268,7 +1270,7 @@ type QuickTool = {
   /** Sub-tools flyout (Acrobat's corner triangle). */
   flyout?: { label: string; entries: MenuEntry[] };
 };
-function QuickTools({ tools, after }: { tools: QuickTool[]; after?: QuickTool[] }) {
+function QuickTools({ tools, after, phone, phoneMore }: { tools: QuickTool[]; after?: QuickTool[]; phone?: boolean; phoneMore?: MenuEntry[] }) {
   const barRef = useRef<HTMLDivElement>(null);
   const rovingRef = useRef(0);
   const items = () => Array.from(barRef.current?.querySelectorAll<HTMLButtonElement>('.cpdf__qt-main:not([disabled])') ?? []);
@@ -1278,59 +1280,119 @@ function QuickTools({ tools, after }: { tools: QuickTool[]; after?: QuickTool[] 
     rovingRef.current = Math.min(rovingRef.current, list.length - 1);
     list.forEach((b, i) => { b.tabIndex = i === rovingRef.current ? 0 : -1; });
   });
+  // Vertical bar: ↑/↓ between tools, → to a tool's flyout. Phone bar: ←/→.
+  const next = phone ? 'ArrowRight' : 'ArrowDown';
+  const prev = phone ? 'ArrowLeft' : 'ArrowUp';
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('[role="menu"]')) return;
     const list = items();
     const i = list.indexOf(document.activeElement as HTMLButtonElement);
     if (i < 0) {
       // On a flyout trigger: ← goes back to its tool.
-      if (e.key === 'ArrowLeft') (e.target as HTMLElement).closest('.cpdf__qt')?.querySelector<HTMLElement>('.cpdf__qt-main')?.focus();
+      if (!phone && e.key === 'ArrowLeft') (e.target as HTMLElement).closest('.cpdf__qt')?.querySelector<HTMLElement>('.cpdf__qt-main')?.focus();
       return;
     }
-    if (e.key === 'ArrowRight') {
+    if (!phone && e.key === 'ArrowRight') {
       const chev = list[i].closest('.cpdf__qt')?.querySelector<HTMLElement>('.cpdf__qt-chev');
       if (chev) { e.preventDefault(); chev.focus(); }
       return;
     }
-    const to = e.key === 'ArrowDown' ? (i + 1) % list.length : e.key === 'ArrowUp' ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1;
+    const to = e.key === next ? (i + 1) % list.length : e.key === prev ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1;
     if (to < 0) return;
     e.preventDefault();
     rovingRef.current = to;
     list[to].focus();
   };
-  const render = (t: QuickTool) => (
-    <div className="cpdf__qt" key={t.id} data-active={t.active ? 'true' : undefined}>
-      <button
-        type="button"
-        className="cpdf__qt-main"
-        aria-label={t.title}
-        title={t.title}
-        aria-pressed={t.active === undefined ? undefined : !!t.active}
-        data-active={t.active ? 'true' : undefined}
-        disabled={t.disabled}
-        onClick={t.onMain}
-        onFocus={() => { const i = items().indexOf(document.activeElement as HTMLButtonElement); if (i >= 0) rovingRef.current = i; }}
-      >
-        <Icon name={t.icon} size={20} />
-      </button>
-      {t.flyout && (
-        <PopMenu
-          label={`${t.flyout.label} options`}
-          entries={t.flyout.entries}
-          placement="right"
-          className="cpdf__qt-chev"
+  const render = (t: QuickTool) => {
+    // Phone: ⋯ opens one menu with every sub-tool, all panels and All tools
+    // (no tiny corner triangles on touch).
+    if (phone && t.id === 'more' && phoneMore) {
+      return (
+        <div className="cpdf__qt" key={t.id}>
+          <PopMenu label="More tools and panels" icon="more" entries={phoneMore} placement="above" className="cpdf__qt-main" />
+        </div>
+      );
+    }
+    return (
+      <div className="cpdf__qt" key={t.id} data-active={t.active ? 'true' : undefined}>
+        <button
+          type="button"
+          className="cpdf__qt-main"
+          aria-label={t.title}
+          title={t.title}
+          aria-pressed={t.active === undefined ? undefined : !!t.active}
+          data-active={t.active ? 'true' : undefined}
           disabled={t.disabled}
-        />
-      )}
-    </div>
-  );
+          onClick={t.onMain}
+          onFocus={() => { const i = items().indexOf(document.activeElement as HTMLButtonElement); if (i >= 0) rovingRef.current = i; }}
+        >
+          <Icon name={t.icon} size={phone ? 24 : 20} />
+        </button>
+        {t.flyout && !phone && (
+          <PopMenu
+            label={`${t.flyout.label} options`}
+            entries={t.flyout.entries}
+            placement="right"
+            className="cpdf__qt-chev"
+            disabled={t.disabled}
+          />
+        )}
+      </div>
+    );
+  };
   return (
-    <div className="cpdf__qtools" role="toolbar" aria-orientation="vertical" aria-label="Quick tools" ref={barRef} onKeyDown={onKey}>
+    <div
+      className={phone ? 'cpdf__qtools cpdf__qtools--phone' : 'cpdf__qtools'}
+      role="toolbar"
+      aria-orientation={phone ? 'horizontal' : 'vertical'}
+      aria-label="Quick tools"
+      ref={barRef}
+      onKeyDown={onKey}
+    >
       {tools.map(render)}
       {after && after.length > 0 && <span className="cpdf__qt-sep" aria-hidden="true" />}
       {after?.map(render)}
     </div>
   );
+}
+
+/* ── Phone: bottom sheet chrome (drag handle → close) ───────────────────────── */
+function SheetHandle({ onClose }: { onClose: () => void }) {
+  const start = useRef<number | null>(null);
+  return (
+    <div
+      className="cpdf__sheet-handle"
+      aria-hidden="true"
+      onPointerDown={(e) => { start.current = e.clientY; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
+      onPointerUp={(e) => { if (start.current != null && e.clientY - start.current > 60) onClose(); start.current = null; }}
+      onPointerCancel={() => { start.current = null; }}
+    >
+      <span />
+    </div>
+  );
+}
+
+/** True when the editor itself (not the window) is phone-narrow (≤ 40rem). */
+function usePhone(ref: React.RefObject<HTMLElement>): boolean {
+  const limit = () => 40 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth <= limit());
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setPhone(e.contentRect.width <= limit()));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return phone;
+}
+
+/** Phone page indicator: a small "1 / 3" pill above the bottom toolbar. */
+function PagePill({ documentId }: { documentId: string }) {
+  const scroll = useScrollState(documentId);
+  const page = scroll?.currentPage ?? 1;
+  const total = scroll?.totalPages ?? 0;
+  if (!total) return null;
+  return <div className="cpdf__pagepill" aria-label={`Page ${page} of ${total}`}>{page} / {total}</div>;
 }
 
 /* ── Left panel: All tools ⇄ a tool's contextual panel ──────────────────────── */
@@ -1340,12 +1402,14 @@ function AllToolsPanel({
   onPick,
   onClose,
   footer,
+  phone,
 }: {
   categories: ToolCategory[];
   current: string;
   onPick: (id: string) => void;
   onClose: () => void;
   footer?: ReactNode;
+  phone?: boolean;
 }) {
   const cat = current === 'all' ? null : categories.find((c) => c.id === current) ?? null;
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -1364,6 +1428,7 @@ function AllToolsPanel({
   }, [current]);
   return (
     <aside className="cpdf__toolpanel" id="cpdf-tools-panel" aria-label={cat ? `${cat.label} tools` : 'All tools'} data-cat={cat?.id ?? 'all'}>
+      {phone && <SheetHandle onClose={onClose} />}
       <div className="cpdf__tp-head">
         {cat && (
           <button type="button" className="cpdf-iconbtn cpdf__tp-back" aria-label="Back to all tools" title="Back to all tools" onClick={() => onPick('all')}>
@@ -3537,6 +3602,8 @@ export function Viewer({
     if (saved === 'open') return 'all';
     return typeof window !== 'undefined' && window.innerWidth >= 1200 ? 'all' : null;
   });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(rootRef);
   const setToolsPanel = useCallback((v: string | null) => {
     setToolsPanelState(v);
     try { window.localStorage.setItem(TOOLS_PANEL_KEY, v ? 'open' : 'closed'); } catch { /* not persisted */ }
@@ -4872,7 +4939,7 @@ export function Viewer({
   // only if the tool opened it (a panel the user opened stays).
   const toolOpenedPanelRef = useRef(false);
   useEffect(() => {
-    const styled = !!activeToolId && editing && (STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId) || MARKUP_TOOLS.has(activeToolId));
+    const styled = !phone && !!activeToolId && editing && (STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId) || MARKUP_TOOLS.has(activeToolId));
     if (styled) {
       setRightPanel((cur) => {
         if (cur === 'props') return cur;
@@ -4883,7 +4950,7 @@ export function Viewer({
       toolOpenedPanelRef.current = false;
       setRightPanel((cur) => (cur === 'props' ? null : cur));
     }
-  }, [activeToolId, editing]);
+  }, [activeToolId, editing, phone]);
   // Welcome-screen shortcuts: run the chosen job once, when the document is ready.
   const startedRef = useRef(false);
   useEffect(() => {
@@ -5167,13 +5234,39 @@ export function Viewer({
   const DOCK_TITLE: Record<string, string> = { thumbs: 'Page thumbnails', outline: 'Bookmarks', signatures: 'Request signatures', props: 'Properties', comments: 'Comments', ai: 'Ask AI' };
   const closeDock = () => { setCommentAnchor(null); setRightPanel(null); setLeftPanel(null); };
   const viewEntries = useViewEntries(documentId, scrollDir, setScrollDir);
+  // ── Phone (≤ 40rem editor): Acrobat-mobile layout — fit-width page, a
+  // bottom toolbar instead of the floating bar, panels as bottom sheets.
+  const fitDoneRef = useRef(false);
+  useEffect(() => {
+    if (!phone || fitDoneRef.current || !zoomApi || !totalPages) return;
+    fitDoneRef.current = true;
+    if (initialViewState?.zoom == null) zoomApi.requestZoom(ZoomMode.FitWidth);
+  }, [phone, zoomApi, totalPages, initialViewState]);
+  const phoneMore: MenuEntry[] = [
+    { kind: 'heading', id: 'h-panels', label: 'Panels' },
+    ...railItems.map((r): MenuEntry => ({ kind: 'item', id: `p-${r.id}`, label: r.label.replace(/ \(⌘F\)$/, ''), icon: r.icon, checked: r.active, onSelect: r.onClick })),
+    { kind: 'item', id: 'p-all', label: 'All tools', icon: 'tools', checked: !!toolsPanel, onSelect: () => { closeDock(); setToolsPanel('all'); } },
+    { kind: 'sep', id: 's1' },
+    { kind: 'heading', id: 'h-markup', label: 'Markup' },
+    ...['highlight', 'underline', 'strikeout', 'squiggly'].map((id) => entryOf(id, activeToolId ?? '')),
+    { kind: 'heading', id: 'h-draw', label: 'Draw' },
+    ...DRAW_TOOLS.map((id) => entryOf(id, activeToolId ?? '')),
+    { kind: 'sep', id: 's2' },
+    ...(quickTools.find((q) => q.id === 'more')?.flyout?.entries.filter((e) => e.kind === 'item' && e.id !== 'all') ?? []),
+    ...(quickTools.find((q) => q.id === 'sign')?.flyout?.entries.filter((e) => e.kind === 'item') ?? []).map((e) => ({ ...e, id: `sign-${e.id}` })),
+    { kind: 'sep', id: 's3' },
+    { kind: 'item', id: 'p-pan', label: isPanning ? 'Stop panning' : 'Pan', icon: 'hand', onSelect: () => { annoApi?.setActiveTool(null); panApi?.togglePan(); } },
+    ...viewEntries.filter((e) => e.kind === 'item'),
+  ];
+  // Opening a sheet closes the other one (one sheet at a time on a phone).
+  useEffect(() => { if (phone && toolsPanel && dock) setToolsPanel(null); }, [phone, dock]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <AnnotationRendererProvider>
       {/* Registers interactive form-field renderers once (consumed by the
           AnnotationLayer's annotationRenderers). */}
       <FormRendererRegistration />
-      <div className="cpdf" id={ROOT_ID} data-tool={activeToolId ?? undefined} data-mode={mode}>
+      <div className="cpdf" id={ROOT_ID} ref={rootRef} data-phone={phone ? 'true' : undefined} data-tool={activeToolId ?? undefined} data-mode={mode}>
         {!presenting && (
           <TopBar
             headerStart={headerStart}
@@ -5187,12 +5280,16 @@ export function Viewer({
           />
         )}
         <div className="cpdf__main">
+          {!presenting && phone && (toolsPanel || dock) && (
+            <div className="cpdf__sheet-scrim" aria-hidden="true" onClick={() => { setToolsPanel(null); closeDock(); }} />
+          )}
           {!presenting && toolsPanel && (
             <AllToolsPanel
               categories={categories}
               current={toolsPanel}
               onPick={pickCategory}
               onClose={() => setToolsPanel(null)}
+              phone={phone}
               footer={hubActions.length > 0 ? (
                 <div className="cpdf__tp-foot">
                   {hubActions.map((a) => (
@@ -5340,7 +5437,8 @@ export function Viewer({
             )}
           <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomwrap">
             {/* Floats over the canvas beside the page, below any task bar. */}
-            {!presenting && <QuickTools tools={quickTools} after={historyTools} />}
+            {!presenting && !phone && <QuickTools tools={quickTools} after={historyTools} />}
+            {!presenting && phone && <PagePill documentId={documentId} />}
             <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
               <Scroller
                 documentId={documentId}
@@ -5483,6 +5581,7 @@ export function Viewer({
           </div>
           {!presenting && dock && (
             <aside className="cpdf__rightpanel" aria-label={DOCK_TITLE[dock]} data-panel={dock}>
+              {phone && <SheetHandle onClose={closeDock} />}
               <div className="cpdf__rightpanel-head">
                 <h2 className="cpdf__rp-title">{DOCK_TITLE[dock]}</h2>
                 <IconButton icon="close" label="Close side panel" onClick={closeDock} />
@@ -5500,6 +5599,7 @@ export function Viewer({
           {!presenting && <RightRail items={railItems} documentId={documentId} redacting={redacting} viewEntries={viewEntries} />}
 
         </div>
+        {!presenting && phone && <QuickTools tools={quickTools} after={historyTools} phone phoneMore={phoneMore} />}
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {searchOpen && (
           <SearchPanel
