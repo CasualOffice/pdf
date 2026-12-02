@@ -201,6 +201,7 @@ jobs:
             verify-textedit-overlay \
             verify-textedit-optionc \
             verify-textedit-persist \
+            verify-textedit-grouping \
             verify-search-after-textedit \
             verify-merge \
             verify-organize \

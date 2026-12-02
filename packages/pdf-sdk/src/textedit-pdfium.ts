@@ -22,6 +22,7 @@ import { init } from '@embedpdf/pdfium';
 // (the viewer already fetches this file during render-engine init). The ?url
 // Vite suffix emits the asset and returns its hashed public path.
 import pdfiumWasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
+import { groupTextRuns, type TextObjGeom } from './textedit-grouping';
 
 const FPDF_PAGEOBJ_TEXT = 1;
 // Full rewrite (not FPDF_INCREMENTAL): the edited text replaces the original in
@@ -224,8 +225,10 @@ export interface PdfTextRun {
   bottom: number;
   right: number;
   top: number;
-  /** Always true — every run is offered for editing; errors from the engine
-   *  surface via the edit banner so the document stays unchanged on failure. */
+  /** False for a symbol / icon / emoji glyph run (Symbol, Dingbats, icon fonts,
+   *  private-use codepoints): kept as its own run but not offered for editing,
+   *  since re-encoding it through a text font would corrupt it. Other runs are
+   *  always editable; engine errors surface via the edit banner. */
   editable: boolean;
   /** CSS font-family stack matching the run's typeface (serif/sans/mono). */
   fontFamily: string;
@@ -249,15 +252,15 @@ export interface PdfTextRun {
   fontBaseName: string;
 }
 
-/** List the text runs on a page. Adjacent PDFium text objects (which can be
- *  per-character in many PDFs) are grouped into logical runs by proximity —
- *  objects on the same baseline within a small horizontal gap are merged into
- *  one editable box. */
+/** List the text runs on a page. PDFium text objects (a phrase, a word or a
+ *  single glyph each) are grouped into logical runs by `groupTextRuns`
+ *  (textedit-grouping.ts): same baseline AND an in-flow word gap — a column /
+ *  cell / tab gap, a font-size jump, or a symbol/icon glyph starts a new run, so
+ *  editing one phrase never pulls its visually separate neighbour into it. */
 export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<PdfTextRun[]> {
   return withPage(src, pageIndex, (p, _doc, page, textPage) => {
     const m = p.pdfium;
-    type Obj = { index: number; text: string; left: number; bottom: number; right: number; top: number };
-    const objs: Obj[] = [];
+    const objs: TextObjGeom[] = [];
     const n = p.FPDFPage_CountObjects(page);
     for (let i = 0; i < n; i++) {
       const obj = p.FPDFPage_GetObject(page, i);
@@ -272,58 +275,23 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<
       if (right <= left || top <= bottom) continue;
       // Filter objects moved off-page as a suppress fallback (see suppress() below).
       if (left < -1000 || bottom < -1000) continue;
-      objs.push({ index: i, text, left, bottom, right, top });
+      // Baseline = the object's origin (matrix e,f) for upright text — stable
+      // across ascenders/descenders, unlike the box bottom. Rotated/skewed text
+      // falls back to the box bottom.
+      const mtx = readMatrix(p, obj);
+      const upright = Math.abs(mtx[1]) < 1e-3 && Math.abs(mtx[2]) < 1e-3 && mtx[3] > 0;
+      const baseline = upright && mtx[5] >= bottom - 1 && mtx[5] <= top + 1 ? mtx[5] : bottom;
+      const design = readFontSize(p, obj) || 0;
+      const scaled = design * (Math.abs(mtx[3]) > 1e-3 ? Math.abs(mtx[3]) : 1);
+      const fontSize = scaled >= 3 && scaled <= 500 ? scaled : top - bottom;
+      const font = p.FPDFTextObj_GetFont(obj);
+      const fontName = font ? readFontName(p, font) : '';
+      objs.push({ index: i, text, left, bottom, right, top, baseline, fontSize, fontName });
     }
 
-    // Sort by baseline (bottom coordinate) descending — higher on page first.
-    // Baseline is stable across mixed-height characters on the same line
-    // (capitals, descenders, accents all differ in top but share the baseline).
-    // Within the same baseline (tolerance 3pt), sort left→right.
-    objs.sort((a, b) => {
-      const dy = b.bottom - a.bottom;
-      if (Math.abs(dy) > 3) return dy;
-      return a.left - b.left;
-    });
+    const groups = groupTextRuns(objs);
 
-    // Group adjacent objects into logical runs (line level). Many PDFs split a
-    // sentence into per-word or per-glyph objects; be generous about normal word
-    // spacing, but still avoid jumping across columns.
-    // Two objects merge when:
-    //  • their baselines are within ~35% of the taller character's height (same line)
-    //  • the horizontal gap is within a line-scale threshold, capped at 240pt to
-    //    handle large title/heading word spacing without merging columns
-    //  • overlap ≤ 50% of height (tolerate kerning but not two separate words)
-    const groups: Obj[][] = [];
-    for (const o of objs) {
-      const h = o.top - o.bottom;
-      const last = groups.length ? groups[groups.length - 1] : null;
-      if (last) {
-        const prev = last[last.length - 1];
-        const prevH = prev.top - prev.bottom;
-        const sameLine = Math.abs(prev.bottom - o.bottom) < Math.max(prevH, h) * 0.35;
-        const hGap = o.left - prev.right;
-        const maxGap = Math.min(Math.max(Math.max(prevH, h) * 10, 48), 240);
-        if (sameLine && hGap < maxGap && hGap >= -h * 0.5) {
-          last.push(o);
-          continue;
-        }
-      }
-      groups.push([o]);
-    }
-
-    const logicalGroups = groups.filter((g) => g.some((o) => o.text.length > 0));
-
-    const groupText = (g: Obj[]) =>
-      g.map((o, i) => {
-        if (i === 0) return o.text;
-        const prev = g[i - 1];
-        const h = Math.max(prev.top - prev.bottom, o.top - o.bottom);
-        const gap = o.left - prev.right;
-        const needsSpace = gap > h * 0.45 && !/\s$/.test(prev.text) && !/^\s/.test(o.text);
-        return `${needsSpace ? ' ' : ''}${o.text}`;
-      }).join('');
-
-    return logicalGroups.map((g) => {
+    return groups.map(({ members: g, symbol, text }) => {
       // Extract font metadata from the primary (first) object for display.
       const primaryObj = p.FPDFPage_GetObject(page, g[0].index);
       const font = primaryObj ? p.FPDFTextObj_GetFont(primaryObj) : 0;
@@ -355,12 +323,13 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<
       return {
         index: g[0].index,
         indices: g.map((o) => o.index),
-        text: groupText(g),
+        text,
         left: Math.min(...g.map((o) => o.left)),
         bottom: Math.min(...g.map((o) => o.bottom)),
         right: Math.max(...g.map((o) => o.right)),
         top: Math.max(...g.map((o) => o.top)),
-        editable: true,
+        // Symbol/icon/emoji glyphs are kept as their own run but never rewritten.
+        editable: !symbol,
         fontFamily: cssFontFamily(flags, name),
         fontSizePt,
         fontWeight,
