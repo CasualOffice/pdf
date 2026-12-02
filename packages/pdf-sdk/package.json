@@ -47,6 +47,14 @@
     "./ocr": {
       "types": "./src/ocr/index.ts",
       "import": "./src/ocr/index.ts"
+    },
+    "./tools/pdf-to-images": {
+      "types": "./src/tools/pdf-to-images.ts",
+      "import": "./src/tools/pdf-to-images.ts"
+    },
+    "./tools/images-to-pdf": {
+      "types": "./src/tools/images-to-pdf.ts",
+      "import": "./src/tools/images-to-pdf.ts"
     }
   },
   "scripts": {

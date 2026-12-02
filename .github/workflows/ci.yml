@@ -207,6 +207,7 @@ jobs:
             verify-merge \
             verify-organize \
             verify-ocr \
+            verify-tool-images \
             verify-open-errors \
             verify-textedit-unicode \
             verify-textedit-googlefont \

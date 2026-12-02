@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // One import + one array entry per tool. Order within a category = display order.
 import type { ToolDef } from './types';
+import { tool as pdfToImages } from './pdf-to-images';
+import { tool as imagesToPdf } from './images-to-pdf';
 
-export const TOOLS: ToolDef[] = [];
+export const TOOLS: ToolDef[] = [
+  pdfToImages,
+  imagesToPdf,
+];
 
 export const CATEGORY_LABEL: Record<ToolDef['category'], string> = {
   organize: 'Organize',
