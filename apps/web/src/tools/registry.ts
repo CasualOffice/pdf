@@ -21,7 +21,6 @@ export const TOOLS: ToolDef[] = [
   properties,
   compress,
 ];
-];
 
 export const CATEGORY_LABEL: Record<ToolDef['category'], string> = {
   organize: 'Organize',
