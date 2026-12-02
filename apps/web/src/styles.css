@@ -1165,7 +1165,7 @@ button.appbar__sigstatus:focus-visible {
 .tools-hub__back:hover, .tools-hub__close:hover { background: var(--color-surface-alt, #f2f4f7); }
 .tools-hub__local { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--text-sm, 0.8125rem); color: var(--color-text-muted, #4b5563); }
 .tools-hub__local svg { color: var(--color-success, #15803d); }
-.tools-hub__body, .tools-hub__panel { overflow: auto; padding: var(--space-4, 1rem); }
+.tools-hub__body, .tools-hub__panel { overflow: auto; padding: var(--space-4, 1rem); text-align: left; }
 .tools-hub__search { width: 100%; height: 2.5rem; padding: 0 var(--space-3, 0.75rem); border: 1px solid var(--color-border-strong, #858c99); border-radius: var(--radius-md, 0.5rem); background: var(--color-surface, #fff); color: var(--color-text, #111827); font: inherit; margin-bottom: var(--space-3, 0.75rem); }
 .tools-hub__cat { margin: var(--space-4, 1rem) 0 var(--space-2, 0.5rem); font-size: var(--text-sm, 0.8125rem); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--color-text-muted, #4b5563); }
 .tools-hub__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: var(--space-2, 0.5rem); }
