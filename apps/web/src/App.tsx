@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, useModalDialog, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { CasualPdf, Icon, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -65,6 +65,26 @@ function titleFromSrc(value: string | null): string {
   }
 }
 
+// Theme: the user's explicit choice is remembered; until they make one, follow
+// the OS (prefers-color-scheme), live. Storage can throw (private mode, blocked
+// site data) — then the OS preference simply applies every visit.
+const THEME_KEY = 'casualpdf.theme';
+function storedTheme(): 'dark' | 'light' | null {
+  try {
+    const v = window.localStorage.getItem(THEME_KEY);
+    return v === 'dark' || v === 'light' ? v : null;
+  } catch {
+    return null;
+  }
+}
+function osPrefersDark(): boolean {
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
 // Returns the URL from ?src= param, or null (welcome screen) when none is set.
 function initialSrc(): string | null {
   if (typeof window === 'undefined') return null;
@@ -113,7 +133,12 @@ export function App() {
     setViewerSrc(src);
   }, [src]);
   const [title, setTitle] = useState(() => titleFromSrc(initialSrc()));
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => (typeof window === 'undefined' ? false : (storedTheme() ?? (osPrefersDark() ? 'dark' : 'light')) === 'dark'));
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    try { window.localStorage.setItem(THEME_KEY, next ? 'dark' : 'light'); } catch { /* not persisted — still applies now */ }
+  };
   const [about, setAbout] = useState(false);
   const [sigInfo, setSigInfo] = useState(false);
   const [certSigning, setCertSigning] = useState(false);
@@ -128,6 +153,14 @@ export function App() {
   // carry a busy state (e.g. Insert/merge PDF) → a small live-region toast.
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  // Unsaved-changes guard: the action waiting on the in-app "Discard?" dialog.
+  const [discardAsk, setDiscardAsk] = useState<null | { proceed: () => void }>(null);
+  // Viewer-side undo availability (annotation history / text-edit steps); the
+  // version stacks below add the document-level steps.
+  const [viewerHist, setViewerHist] = useState({ canUndo: false, canRedo: false });
+  // A certified document: edits would invalidate the signature, so editing is
+  // an explicit choice ("Edit anyway") per document.
+  const [signedEditOk, setSignedEditOk] = useState(false);
   const [signatureStatus, setSignatureStatus] = useState<SignatureStatus>('unknown');
   const [recovery, setRecovery] = useState<RecoverySnapshot | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -208,6 +241,14 @@ export function App() {
   titleRef.current = title;
   const srcRef = useRef(src);
   srcRef.current = src;
+  const viewerSrcRef = useRef(viewerSrc);
+  viewerSrcRef.current = viewerSrc;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // True when the viewer holds edits that aren't in `src` yet (annotations, form
+  // values). Version-changing ops then snapshot the LIVE document for undo
+  // instead of the stale src — so undo never wipes typed form values.
+  const unbakedRef = useRef(false);
   const snapshotTimer = useRef<number | null>(null);
   // Version undo/redo stack: blob URLs for doc-rebuild ops (redaction, organize,
   // text-edit). Annotation-level undo/redo is handled by EmbedPDF's history plugin.
@@ -295,7 +336,7 @@ export function App() {
       const bytes = await api.current?.getBytes();
       if (bytes && bytes.byteLength) {
         const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        await saveSnapshot({ title: titleRef.current, bytes: ab, savedAt: Date.now() });
+        await saveSnapshot({ title: titleRef.current, bytes: ab, savedAt: Date.now(), mode: modeRef.current });
       }
     }, 2500);
   };
@@ -320,8 +361,34 @@ export function App() {
   // `openDocumentBuffer` skips that re-index step so is avoided here.
   // The old src is pushed to the version undo stack (not revoked) so Ctrl+Z can
   // restore it. Any pending redo history is discarded (new branch).
-  const onDocumentReplaced = (bytes: Uint8Array) => {
-    if (srcRef.current) pushVersion(undoStack, srcRef.current);
+  // Edits made in the viewer since `src` was loaded (annotations, form values).
+  const onViewerEdited = () => {
+    unbakedRef.current = true;
+    markEdited();
+  };
+  const pdfBlobUrl = (b: Uint8Array) =>
+    URL.createObjectURL(new Blob([b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer], { type: 'application/pdf' }));
+  // Record the version being left on `stack`. `previous` = that version with the
+  // viewer's edits baked in (supplied by the editor, or exported here); without
+  // it, the last src is exact (nothing unbaked).
+  const pushLeaving = (stack: { current: string[] }, previous?: Uint8Array | null) => {
+    const cur = srcRef.current;
+    if (previous?.byteLength) {
+      pushVersion(stack, pdfBlobUrl(previous));
+      // The superseded src is referenced by nothing else now (the mounted viewer
+      // may still be on viewerSrc — keep that one).
+      if (cur && cur.startsWith('blob:') && cur !== viewerSrcRef.current) URL.revokeObjectURL(cur);
+    } else if (cur) {
+      pushVersion(stack, cur);
+    }
+  };
+  const bakeLive = async (): Promise<Uint8Array | null> => {
+    if (!unbakedRef.current || !api.current) return null;
+    try { return await api.current.getBytes(); } catch { return null; }
+  };
+  const onDocumentReplaced = async (bytes: Uint8Array, previous?: Uint8Array) => {
+    pushLeaving(undoStack, previous ?? (await bakeLive()));
+    unbakedRef.current = false;
     clearStack(redoStack);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     const blob = new Blob([buffer], { type: 'application/pdf' });
@@ -332,8 +399,11 @@ export function App() {
     markEdited();
   };
 
-  const onDocumentUpdated = (bytes: Uint8Array) => {
-    if (srcRef.current) pushVersion(undoStack, srcRef.current);
+  const onDocumentUpdated = (bytes: Uint8Array, previous?: Uint8Array) => {
+    // The viewer already shows `bytes` — only the editor can say what came
+    // before (it passes `previous`, edits baked).
+    pushLeaving(undoStack, previous);
+    unbakedRef.current = false;
     clearStack(redoStack);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
@@ -343,20 +413,26 @@ export function App() {
     markEdited();
   };
 
-  const versionUndo = () => {
+  const versionUndo = async () => {
+    if (!undoStack.current.length) return;
+    const live = await bakeLive(); // keep form values typed since → redo restores them
     const prev = undoStack.current.pop();
     if (!prev) return;
-    if (srcRef.current) pushVersion(redoStack, srcRef.current);
+    pushLeaving(redoStack, live);
+    unbakedRef.current = false;
     objectUrl.current = prev.startsWith('blob:') ? prev : null;
     keepViewFor(prev);
     setSrc(prev);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
   };
 
-  const versionRedo = () => {
+  const versionRedo = async () => {
+    if (!redoStack.current.length) return;
+    const live = await bakeLive();
     const next = redoStack.current.pop();
     if (!next) return;
-    if (srcRef.current) pushVersion(undoStack, srcRef.current);
+    pushLeaving(undoStack, live);
+    unbakedRef.current = false;
     objectUrl.current = next.startsWith('blob:') ? next : null;
     keepViewFor(next);
     setSrc(next);
@@ -371,8 +447,10 @@ export function App() {
     clearStack(redoStack);
     const url = URL.createObjectURL(new Blob([snap.bytes], { type: 'application/pdf' }));
     objectUrl.current = url;
+    unbakedRef.current = false;
     setSrc(url);
     setTitle(snap.title || 'Recovered document');
+    setMode(snap.mode ?? 'view'); // back where they were (Edit stays Edit)
     setDirty(true); // recovered work isn't on disk yet — keep the unsaved guard
     setRecovery(null); // keep the snapshot itself until a clean Download
   };
@@ -384,6 +462,17 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : '';
   }, [dark]);
+  // No explicit choice yet → track the OS setting as it changes (web only; the
+  // desktop shell drives the theme itself).
+  useEffect(() => {
+    if (desktop || storedTheme()) return;
+    let mq: MediaQueryList | undefined;
+    try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch { return; }
+    const on = (e: MediaQueryListEvent) => { if (!storedTheme()) setDark(e.matches); };
+    mq.addEventListener?.('change', on);
+    return () => mq?.removeEventListener?.('change', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const revokeObjectUrl = () => {
     if (objectUrl.current) {
@@ -407,12 +496,18 @@ export function App() {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
-  const confirmDiscard = () =>
-    !dirty ||
-    window.confirm('You have unsaved changes that will be lost. Download first to keep them.\n\nDiscard changes and continue?');
+  // Run `proceed` now, or — with unsaved changes — after the user confirms in
+  // the in-app dialog (a native confirm() blocks the page and can't offer
+  // "Download changes"). Tab close keeps the browser's beforeunload prompt.
+  const guardDiscard = (proceed: () => void) => {
+    if (!dirty) proceed();
+    else setDiscardAsk({ proceed });
+  };
 
   const openFromFile = (file: File) => {
     revokeObjectUrl();
+    unbakedRef.current = false;
+    setSignedEditOk(false);
     clearStack(undoStack);
     clearStack(redoStack);
     setRecovery(null); // dismiss any stale recovery banner from the prior session
@@ -492,7 +587,7 @@ export function App() {
         if (!bytes?.byteLength) throw new Error('Could not read the current document.');
         const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         const saved = await window.__deskApp__.save(buf);
-        if (saved) setDirty(false);
+        if (saved) { setDirty(false); notify('Saved'); }
       } catch (e) {
         alert(e instanceof Error ? e.message : String(e));
       }
@@ -503,6 +598,7 @@ export function App() {
     void clearSnapshot();
     if (api.current) {
       api.current.download(downloadName());
+      notify(dirty ? 'Downloaded — the file includes your changes.' : 'Downloaded.');
       setDirty(false);
       return;
     }
@@ -523,7 +619,7 @@ export function App() {
       void window.__deskApp__.openFile();
       return;
     }
-    if (confirmDiscard()) fileRef.current?.click();
+    guardDiscard(() => fileRef.current?.click());
   };
 
   // Sign the current PDF. With no argument → a self-signed identity (managed by
@@ -557,8 +653,14 @@ export function App() {
       setDirty(false);
       clearStack(undoStack);
       clearStack(redoStack);
-      downloadBlob(blob, /\.pdf$/i.test(title) ? title : `${title}.signed.pdf`);
+      const signedName = /\.pdf$/i.test(title) ? title : `${title}.signed.pdf`;
+      downloadBlob(blob, signedName);
       setCertSigning(false); // success → dismiss the dialog (kept open on error to retry)
+      // Any further edit would break the signature: drop to View; editing again
+      // is an explicit "Edit anyway" on the signed banner.
+      setSignedEditOk(false);
+      setMode('view');
+      notify(`Signed and downloaded “${signedName}”.`);
     } catch (e) {
       console.error('Sign document failed', e);
       alert(e instanceof Error ? e.message : String(e));
@@ -586,6 +688,7 @@ export function App() {
       const name = /\.pdf$/i.test(title) ? title.replace(/\.pdf$/i, '.protected.pdf') : `${title}.protected.pdf`;
       downloadBlob(new Blob([buffer], { type: 'application/pdf' }), name);
       setRestricting(false);
+      notify(`Protected copy downloaded — “${name}”. The document open here is unchanged.`);
     } catch (e) {
       console.error('Restrict permissions failed', e);
       alert(e instanceof Error ? e.message : String(e));
@@ -618,15 +721,36 @@ export function App() {
     }
     setBusyMsg('Inserting PDF…');
     try {
-      const { mergePdfs } = await import('@casualoffice/pdf/merge');
+      const { mergePdfs, countPages } = await import('@casualoffice/pdf/merge');
+      const before = api.current?.pageCount() || (await countPages(primaryBytes));
       const merged = await mergePdfs(primaryBytes, secondaryBytes);
-      onDocumentReplaced(merged);
+      const added = (await countPages(merged)) - before;
+      // primaryBytes IS the live document (annotations + form values baked) →
+      // version undo returns to exactly what the user had.
+      await onDocumentReplaced(merged, primaryBytes);
+      // Land on the first inserted page (not wherever the user was reading).
+      if (carryView.current) carryView.current.view = { ...carryView.current.view, page: before + 1, pageX: 0, pageY: 0, viewportX: 0, viewportY: 0 };
+      notify(`Inserted ${added} page${added === 1 ? '' : 's'} from “${file.name}” — now showing page ${before + 1}.`, {
+        action: { label: 'Undo', onClick: () => void versionUndo() },
+      });
     } catch {
       alert('Could not merge the PDF files. The inserted file may be corrupt or encrypted.');
     } finally {
       setBusyMsg(null);
     }
   };
+
+  // Certified document: leaving View needs an explicit "Edit anyway" (an edit
+  // changes the bytes the signature covers → it would show as invalid).
+  const signedLock = signatureStatus === 'certified' && !signedEditOk;
+  const [signedNudge, setSignedNudge] = useState(0);
+  const changeMode = (m: Mode) => {
+    if (m !== 'view' && signedLock) { setSignedNudge((n) => n + 1); return; }
+    setMode(m);
+  };
+  useEffect(() => {
+    if (signedLock && mode !== 'view') setMode('view');
+  }, [signedLock, mode]);
 
   const addVisibleSignature = () => {
     setPendingVisibleSignature(true);
@@ -713,8 +837,7 @@ export function App() {
   const aiAvailable = desktop || !!COLLAB_WS_URL || !!(window as { __casualPdfAiTransport__?: unknown }).__casualPdfAiTransport__;
   // App-owned commands. Each is ONE definition used by the menu bar AND the
   // editor's ⌘K palette (passed in as host actions), so the two never drift.
-  const openSample = () => { if (confirmDiscard()) { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); } };
-  const toggleTheme = () => setDark((v) => !v);
+  const openSample = () => guardDiscard(() => { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); });
   const hostCmd = {
     open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
     download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
@@ -757,8 +880,10 @@ export function App() {
 
   // A real menu bar: every command has a menu home (Apple HIG: every toolbar
   // item is also in the menu bar; LibreOffice/Office "everything reachable").
-  const undoAny = () => { if (api.current?.canUndo()) api.current.undo(); else versionUndo(); };
-  const redoAny = () => { if (api.current?.canRedo()) api.current.redo(); else versionRedo(); };
+  const undoAny = () => { if (api.current?.canUndo()) api.current.undo(); else void versionUndo(); };
+  const redoAny = () => { if (api.current?.canRedo()) api.current.redo(); else void versionRedo(); };
+  const canUndoAny = viewerHist.canUndo || undoStack.current.length > 0;
+  const canRedoAny = viewerHist.canRedo || redoStack.current.length > 0;
   const menus: MenuDef[] = [
     {
       label: 'File',
@@ -774,8 +899,8 @@ export function App() {
     {
       label: 'Edit',
       items: [
-        { label: 'Undo', shortcut: '⌘Z', disabled: !src, onSelect: undoAny },
-        { label: 'Redo', shortcut: '⌘⇧Z', disabled: !src, onSelect: redoAny },
+        { label: 'Undo', shortcut: '⌘Z', disabled: !src || !canUndoAny, onSelect: undoAny },
+        { label: 'Redo', shortcut: '⌘⇧Z', disabled: !src || !canRedoAny, onSelect: redoAny },
         { divider: true },
         { label: 'Find…', shortcut: '⌘F', disabled: !src, onSelect: () => api.current?.openSearch() },
       ],
@@ -851,16 +976,16 @@ export function App() {
         e.preventDefault();
         if (e.shiftKey) {
           if (api.current?.canRedo()) api.current.redo();
-          else if (redoStack.current.length > 0) versionRedo();
+          else if (redoStack.current.length > 0) void versionRedo();
         } else {
           if (api.current?.canUndo()) api.current.undo();
-          else if (undoStack.current.length > 0) versionUndo();
+          else if (undoStack.current.length > 0) void versionUndo();
         }
       }
       else if (k === 'y' && !isTyping) {
         e.preventDefault();
         if (api.current?.canRedo()) api.current.redo();
-        else if (redoStack.current.length > 0) versionRedo();
+        else if (redoStack.current.length > 0) void versionRedo();
       }
       else if ((e.key === '?' || e.key === '/') && !isTyping) {
         e.preventDefault();
@@ -945,7 +1070,7 @@ export function App() {
         </button>
       )}
       <span className="appbar__sep" aria-hidden="true" />
-      <button type="button" className="appbar__icon" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={() => setDark((v) => !v)}>
+      <button type="button" className="appbar__icon" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={toggleTheme}>
         <Icon name={dark ? 'sun' : 'moon'} size={20} />
       </button>
       <div className="appbar__avatar" aria-hidden="true">S</div>
@@ -967,6 +1092,20 @@ export function App() {
         <div className="app-busy" role="status" aria-live="polite">
           <span className="app-busy__spinner" aria-hidden="true" />
           {busyMsg}
+        </div>
+      )}
+      {src && signatureStatus === 'certified' && signedLock && (
+        <div className="recoverybar recoverybar--signed" role="status" data-testid="signed-banner" key={signedNudge} data-nudge={signedNudge > 0 ? 'true' : undefined}>
+          <Icon name="shield" size={16} />
+          <span className="recoverybar__text">
+            <b>Signed</b> — further edits will invalidate the signature.
+          </span>
+          <button type="button" className="recoverybar__btn" onClick={() => setSigInfo(true)}>
+            Details
+          </button>
+          <button type="button" className="recoverybar__btn recoverybar__btn--primary" onClick={() => { setSignedEditOk(true); setMode('edit'); }}>
+            Edit anyway
+          </button>
         </div>
       )}
       {recovery && (
@@ -1027,7 +1166,7 @@ export function App() {
           const file = Array.from(e.dataTransfer.files).find(
             (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'),
           );
-          if (file && confirmDiscard()) openFromFile(file);
+          if (file) guardDiscard(() => openFromFile(file));
         }}
       >
         {src ? (
@@ -1045,13 +1184,15 @@ export function App() {
               src={viewerSrc ?? src}
               initialViewState={carryView.current?.src === (viewerSrc ?? src) ? carryView.current.view : undefined}
               mode={mode}
-              onModeChange={setMode}
+              onModeChange={changeMode}
               apiRef={api}
-              onEdited={markEdited}
-              onDocumentReplaced={onDocumentReplaced}
+              onEdited={onViewerEdited}
+              onDocumentReplaced={(b, prev) => { void onDocumentReplaced(b, prev); }}
               onDocumentUpdated={onDocumentUpdated}
-              onUndo={() => { if (api.current?.canUndo()) api.current.undo(); else versionUndo(); }}
-              onRedo={() => { if (api.current?.canRedo()) api.current.redo(); else versionRedo(); }}
+              onUndo={undoAny}
+              onRedo={redoAny}
+              hostHistory={{ canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0 }}
+              onHistoryChange={setViewerHist}
               collab={collab}
               identity={identity}
               role={role}
@@ -1098,7 +1239,7 @@ export function App() {
             <div className="welcome__tasks" role="group" aria-label="Start with a task">
               {WELCOME_TASKS.map((t) => (
                 <button
-                  key={t.task}
+                  key={t.label}
                   type="button"
                   className="welcome__task"
                   onClick={() => {
@@ -1154,7 +1295,8 @@ export function App() {
             baseName: (title || 'document').replace(/\.pdf$/i, ''),
             pageCount: api.current?.pageCount() ?? 0,
             currentPage: api.current?.getViewState()?.page ?? 1,
-            replaceDocument: (bytes) => onDocumentReplaced(bytes),
+            replaceDocument: (bytes) => { void onDocumentReplaced(bytes); },
+            notify: (message, opts) => { notify(message, opts); },
             download: (data, fileName) => {
               const blob = data instanceof Blob ? data : new Blob([data.slice().buffer as ArrayBuffer], { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' });
               const url = URL.createObjectURL(blob);
@@ -1171,9 +1313,62 @@ export function App() {
       {pageFurniture && (
         <PageFurnitureDialog
           api={api.current}
-          onDocumentReplaced={onDocumentReplaced}
+          onDocumentReplaced={(bytes, previous, kind) => {
+            void onDocumentReplaced(bytes, previous);
+            notify(kind === 'bates' ? 'Bates numbers added.' : kind === 'headerfooter' ? 'Header and footer added.' : 'Watermark added to every page.', {
+              action: { label: 'Undo', onClick: () => void versionUndo() },
+            });
+          }}
           onClose={() => setPageFurniture(false)}
         />
+      )}
+      {discardAsk && (
+        <div className="dialog__scrim" role="presentation" onClick={() => setDiscardAsk(null)}>
+          <div
+            className="dialog dialog--form"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="discard-title"
+            aria-describedby="discard-body"
+            data-testid="discard-dialog"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { e.preventDefault(); setDiscardAsk(null); }
+              else if (e.key === 'Tab') {
+                const f = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button'));
+                const i = f.indexOf(document.activeElement as HTMLElement);
+                const to = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i + 1) % f.length;
+                e.preventDefault();
+                f[to]?.focus();
+              }
+            }}
+          >
+            <h2 id="discard-title" className="dialog__title">Discard unsaved changes?</h2>
+            <p id="discard-body" className="dialog__body" style={{ textAlign: 'left' }}>
+              Your changes to “{title || 'this document'}” haven’t been {desktop ? 'saved' : 'downloaded'} yet. They’ll be lost if you continue.
+            </p>
+            <div className="signdlg__actions">
+              <button type="button" className="signdlg__btn signdlg__btn--primary" onClick={() => { setDiscardAsk(null); void download(); }}>
+                {desktop ? 'Save changes' : 'Download changes'}
+              </button>
+              <button
+                type="button"
+                className="signdlg__btn"
+                onClick={() => {
+                  const go = discardAsk.proceed;
+                  setDiscardAsk(null);
+                  setDirty(false);
+                  go();
+                }}
+              >
+                Discard and continue
+              </button>
+              <button type="button" className="signdlg__btn" autoFocus onClick={() => setDiscardAsk(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {sigInfo && (
         <SignatureInfoDialog

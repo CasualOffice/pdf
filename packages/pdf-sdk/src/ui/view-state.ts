@@ -63,11 +63,20 @@ export function useScrollState(documentId: string) {
   const [state, setState] = useState({ currentPage: 1, totalPages: 0 });
   useEffect(() => {
     if (!scrollCap) return;
+    // An in-place swap (OCR, redaction, text edit) can register the new document
+    // a frame or two after this runs, and its layout-ready event may already have
+    // fired — so keep re-reading for a moment until the page count is real
+    // (otherwise the status bar is stuck at "1 / 0").
+    let raf = 0;
+    let tries = 0;
     const read = () => {
+      let total = 0;
       try {
         const s = scrollCap.forDocument(documentId);
-        setState({ currentPage: s.getCurrentPage(), totalPages: s.getTotalPages() });
+        total = s.getTotalPages();
+        setState({ currentPage: s.getCurrentPage(), totalPages: total });
       } catch { /* document not registered yet */ }
+      if (!total && tries++ < 120 && typeof requestAnimationFrame !== 'undefined') raf = requestAnimationFrame(read);
     };
     read();
     const offPage = scrollCap.onPageChange((e) => {
@@ -76,7 +85,7 @@ export function useScrollState(documentId: string) {
     const offReady = scrollCap.onLayoutReady((e) => {
       if (e.documentId === documentId) read();
     });
-    return () => { offPage(); offReady(); };
+    return () => { offPage(); offReady(); if (raf) cancelAnimationFrame(raf); };
   }, [scrollCap, documentId]);
   return state;
 }

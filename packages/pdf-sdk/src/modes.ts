@@ -247,20 +247,31 @@ export interface CasualPdfProps {
    * skips that step. Text-edit commits use `openDocumentBuffer` internally for a
    * seamless editing experience; `onDocumentReplaced` fires once on tool deactivation.
    */
-  onDocumentReplaced?: (bytes: Uint8Array) => void;
+  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array) => void;
   /**
    * Fired when the editor has ALREADY loaded new bytes in place (e.g. leaving
    * text editing) — record them (history, autosave, dirty) but do NOT reload the
    * viewer: it keeps its scroll position and nothing re-renders. When omitted,
    * the editor falls back to `onDocumentReplaced`.
+   *
+   * `previous` (both callbacks): the document as it was just BEFORE the operation,
+   * with the user's annotations and typed form values baked in. A host that keeps
+   * version undo should store it (not its own last src, which predates those
+   * edits) so undo never wipes work. Absent when the editor has nothing newer.
    */
-  onDocumentUpdated?: (bytes: Uint8Array) => void;
+  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array) => void;
   /** Called when the undo button or Ctrl+Z is triggered from within the viewer
    *  chrome. Lets the host inject two-level undo (annotation-history first, then
    *  document-version undo). When omitted, the rail button calls annotation undo. */
   onUndo?: () => void;
   /** Symmetric with `onUndo` — called for redo actions from the viewer chrome. */
   onRedo?: () => void;
+  /** Host-level undo/redo availability (e.g. a document-version stack) that the
+   *  viewer's Undo/Redo buttons should also respect. */
+  hostHistory?: { canUndo: boolean; canRedo: boolean };
+  /** Fired when the viewer's own undo/redo availability changes (annotation
+   *  history, text-edit steps) — lets host menus disable Undo/Redo honestly. */
+  onHistoryChange?: (h: { canUndo: boolean; canRedo: boolean }) => void;
   /** Host actions to place in the task toolbar (one home per feature). */
   actions?: TaskAction[];
   /** Host content for the START of the editor's single header row (menu,

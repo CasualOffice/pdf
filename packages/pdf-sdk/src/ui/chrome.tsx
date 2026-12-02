@@ -68,6 +68,7 @@ import { initials, type Peer } from '../presence';
 import type { AnnotationData } from '../model';
 import type { PdfTextRun } from '../textedit-pdfium';
 import { useScrollState, useViewStateContinuity } from './view-state';
+import { notify } from './toast';
 import './viewer.css';
 
 const ROOT_ID = 'cpdf-root';
@@ -779,6 +780,7 @@ function ToolBtn({
   disabled,
   danger,
   labelled,
+  ovf,
   onClick,
 }: {
   icon: IconName;
@@ -787,6 +789,8 @@ function ToolBtn({
   active?: boolean;
   disabled?: boolean;
   danger?: boolean;
+  /** Overflow key: this tool may collapse into the strip's "More ▾" menu. */
+  ovf?: string;
   /** Show the text label. Universal glyphs (shapes, markup) are icon-only with a
    *  tooltip (Acrobat / Docs pattern); actions whose icon isn't self-evident
    *  keep their words. */
@@ -797,6 +801,7 @@ function ToolBtn({
     <button
       type="button"
       className="cpdf__tool"
+      data-ovf={ovf}
       data-labelled={labelled ? 'true' : undefined}
       data-active={active ? 'true' : undefined}
       data-danger={danger ? 'true' : undefined}
@@ -881,7 +886,9 @@ function SplitTool({
   onMain,
   entries,
   menuLabel,
+  ovf,
 }: {
+  ovf?: string;
   icon: IconName;
   label: string;
   title: string;
@@ -915,7 +922,7 @@ function SplitTool({
     items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
   };
   return (
-    <div className="cpdf__split" ref={wrapRef} data-active={active ? 'true' : undefined}>
+    <div className="cpdf__split" ref={wrapRef} data-ovf={ovf} data-active={active ? 'true' : undefined}>
       <ToolBtn icon={icon} label={label} title={title} active={active} disabled={disabled} labelled={labelled} onClick={onMain} />
       <button
         ref={chevRef}
@@ -966,6 +973,152 @@ function SplitTool({
   );
 }
 
+function MenuEntries({ entries, onPicked }: { entries: MenuEntry[]; onPicked: () => void }) {
+  return (
+    <>
+      {entries.map((en) =>
+        en.kind === 'sep' ? (
+          <div key={en.id} className="cpdf__menu-sep" role="separator" />
+        ) : en.kind === 'heading' ? (
+          <div key={en.id} className="cpdf__menu-heading">{en.label}</div>
+        ) : (
+          <button
+            key={en.id}
+            type="button"
+            role={en.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={en.checked === undefined ? undefined : en.checked}
+            className="cpdf__menu-item"
+            disabled={en.disabled}
+            onClick={() => { onPicked(); en.onSelect(); }}
+          >
+            <span className="cpdf__menu-icon">{en.icon && <Icon name={en.icon} size={16} />}{en.checked && !en.icon && <Icon name="check" size={16} />}</span>
+            <span className="cpdf__menu-label">{en.label}</span>
+            {en.keys && <kbd className="cpdf__menu-keys">{en.keys}</kbd>}
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+
+/* ── "More ▾": the tool strip's overflow (Fluent / Office overflow pattern) ───
+   Tools that don't fit the editor width collapse here instead of being clipped
+   or scrolled off-screen. The menu is placed from the button's rect (fixed), so
+   it opens downward and stays inside the viewport on phones. */
+function MoreTools({ entries, btnRef }: { entries: MenuEntry[]; btnRef: React.RefObject<HTMLButtonElement> }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const r = btnRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.right - 224, window.innerWidth - 232)) });
+    const onDoc = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, [open, btnRef]);
+  useEffect(() => {
+    if (open && pos) wrapRef.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
+  }, [open, pos]);
+  useEffect(() => { if (!entries.length) setOpen(false); }, [entries.length]);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = Array.from(wrapRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? []);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+  };
+  return (
+    <div className="cpdf__more" ref={wrapRef}>
+      <button
+        ref={btnRef}
+        type="button"
+        className="cpdf__tool"
+        data-labelled="true"
+        aria-label="More tools"
+        title="More tools"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="cpdf__tool-label cpdf__more-label">More</span>
+        <Icon name="chevron-down" size={16} />
+      </button>
+      {open && pos && (
+        <div
+          className="cpdf__menu cpdf__more-menu"
+          role="menu"
+          aria-label="More tools"
+          onKeyDown={onMenuKey}
+          style={{ top: pos.top, left: pos.left, marginTop: 0, maxHeight: `calc(100vh - ${pos.top + 8}px)`, overflowY: 'auto' }}
+        >
+          <MenuEntries entries={entries} onPicked={() => setOpen(false)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Collapse the tools that don't fit into "More ▾". Measures the natural layout
+ * (every item shown), then hides items from the END until the rest + the More
+ * button fit. Before overflowing anything it first tries the compact strip
+ * (icons only) — labels go before tools do. Runs on resize and every render
+ * (labels change width, e.g. "Redact (3)"); only commits state when the set of
+ * hidden items changes, so it can't loop.
+ */
+function useStripOverflow(stripRef: React.RefObject<HTMLDivElement>, toolsRef: React.RefObject<HTMLDivElement>, moreBtnRef: React.RefObject<HTMLButtonElement>) {
+  const [hidden, setHidden] = useState<string[]>([]);
+  const hiddenKey = useRef('');
+  const measure = useCallback(() => {
+    const strip = stripRef.current;
+    const box = toolsRef.current;
+    const more = moreBtnRef.current?.parentElement as HTMLElement | null | undefined;
+    if (!strip || !box || !more) return;
+    const items = Array.from(box.querySelectorAll<HTMLElement>('[data-ovf]'));
+    const groups = Array.from(box.querySelectorAll<HTMLElement>('[data-ovf-group]'));
+    const seps = Array.from(box.querySelectorAll<HTMLElement>('[data-ovf-sep]'));
+    [...items, ...groups, ...seps].forEach((el) => { el.style.display = ''; });
+    more.style.display = '';
+    const avail = box.clientWidth;
+    const left = box.getBoundingClientRect().left;
+    const rightOf = (el: HTMLElement) => el.getBoundingClientRect().right - left;
+    const fits = () => !items.length || rightOf(items[items.length - 1]) <= avail + 0.5;
+    delete strip.dataset.compact;
+    if (!fits()) strip.dataset.compact = 'true';
+    const out: string[] = [];
+    if (!fits()) {
+      const moreW = more.offsetWidth + 4;
+      let k = items.length - 1;
+      while (k >= 0 && rightOf(items[k]) + moreW > avail + 0.5) k--;
+      for (let i = k + 1; i < items.length; i++) { items[i].style.display = 'none'; out.push(items[i].dataset.ovf!); }
+      // A group whose items are all hidden goes too, with the separator before it.
+      groups.forEach((g) => {
+        const all = Array.from(g.querySelectorAll<HTMLElement>('[data-ovf]'));
+        if (all.length && all.every((el) => el.style.display === 'none')) {
+          g.style.display = 'none';
+          const sep = g.previousElementSibling as HTMLElement | null;
+          if (sep?.dataset && 'ovfSep' in sep.dataset) sep.style.display = 'none';
+        }
+      });
+    }
+    more.style.display = out.length ? '' : 'none';
+    const key = out.join(',');
+    if (key !== hiddenKey.current) { hiddenKey.current = key; setHidden(out); }
+  }, [stripRef, toolsRef, moreBtnRef]);
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const box = toolsRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [measure, toolsRef]);
+  return hidden;
+}
+
 /* ── Mode: a VISIBLE segmented control (View / Suggest / Edit) ───────────────
    One labelled control in the header (not a hidden menu). The canvas edge also
    tints by mode — two indicators, per NN/g's guidance on modes. */
@@ -975,7 +1128,10 @@ const MODE_META: Record<Mode, { label: string; hint: string; icon: IconName }> =
   edit: { label: 'Edit', hint: 'Change the document directly', icon: 'pencil' },
 };
 const MODE_ORDER: Mode[] = ['view', 'suggest', 'edit'];
-function ModeSwitch({ mode, modes, onModeChange }: { mode: Mode; modes: readonly Mode[]; onModeChange?: (m: Mode) => void }) {
+const SOLO_REASONS: Partial<Record<Mode, string>> = {
+  suggest: 'proposals need a reviewer. Share the document for co-editing to suggest changes',
+};
+function ModeSwitch({ mode, modes, onModeChange, reasons = {} }: { mode: Mode; modes: readonly Mode[]; onModeChange?: (m: Mode) => void; reasons?: Partial<Record<Mode, string>> }) {
   // WAI-ARIA radio group: ONE Tab stop (the checked radio); arrows move AND
   // select, skipping modes the role doesn't allow; Home/End jump to the ends.
   const groupRef = useRef<HTMLDivElement>(null);
@@ -1008,7 +1164,7 @@ function ModeSwitch({ mode, modes, onModeChange }: { mode: Mode; modes: readonly
             data-mode={m}
             aria-checked={mode === m}
             aria-label={`${MODE_META[m].label} mode`}
-            title={ok ? `${MODE_META[m].label} — ${MODE_META[m].hint}` : `${MODE_META[m].label} — not permitted by your access`}
+            title={ok ? `${MODE_META[m].label} — ${MODE_META[m].hint}` : `${MODE_META[m].label} — ${reasons[m] ?? 'not permitted by your access'}`}
             className="cpdf__modeswitch-btn"
             tabIndex={m === tabStop ? 0 : -1}
             disabled={!ok}
@@ -1114,6 +1270,8 @@ function NavRail({ leftPanel, onToggleLeft }: { leftPanel: LeftPanel; onToggleLe
 
 type RightPanel = 'props' | 'comments' | 'ai' | null;
 
+const DRAW_TOOLS = ['ink', 'square', 'circle', 'lineArrow'];
+
 /* ── Header (row 1) + Tool strip (row 2) ──────────────────────────────────────
    ONE stable tool strip that never changes by task (research: Office/Edge/
    Preview flatness + Apple HIG zones + Fluent overflow). Three groups:
@@ -1137,6 +1295,8 @@ function ToolStrip({
   showHistory,
   onUndo,
   onRedo,
+  canUndo,
+  canRedo,
   redactMode,
   onRedactMode,
   mode,
@@ -1149,6 +1309,7 @@ function ToolStrip({
   rightPanel,
   onToggleRight,
   hasAi,
+  collabOn,
   onOpenPalette,
   onRunOcr,
   ocrBusy,
@@ -1171,6 +1332,8 @@ function ToolStrip({
   showHistory: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   redactMode: 'text' | 'flatten';
   onRedactMode: (m: 'text' | 'flatten') => void;
   mode: Mode;
@@ -1183,6 +1346,8 @@ function ToolStrip({
   rightPanel: RightPanel;
   onToggleRight: (p: Exclude<RightPanel, null>) => void;
   hasAi: boolean;
+  /** Live co-editing on (Suggest needs reviewers, so it's collab-only). */
+  collabOn: boolean;
   onOpenPalette: () => void;
   onRunOcr: () => void;
   ocrBusy: boolean;
@@ -1191,19 +1356,12 @@ function ToolStrip({
   const { provides: history } = useHistoryCapability();
   const { isPanning, provides: panApi } = usePan(documentId);
   const activeToolId = anno?.activeToolId ?? null;
-  const [annoCanUndo, setAnnoCanUndo] = useState(false);
-  const [annoCanRedo, setAnnoCanRedo] = useState(false);
-  useEffect(() => {
-    if (!history) return;
-    const update = () => { setAnnoCanUndo(history.canUndo()); setAnnoCanRedo(history.canRedo()); };
-    update();
-    return history.onHistoryChange(update);
-  }, [history]);
   // WAI-ARIA toolbar pattern: the strip is ONE Tab stop (roving tabindex);
   // ←/→ move between controls, Home/End jump to the ends.
   const stripRef = useRef<HTMLDivElement>(null);
   const rovingRef = useRef(0);
-  const stripItems = () => Array.from(stripRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+  // Items collapsed into "More ▾" are display:none — skip them (no box).
+  const stripItems = () => Array.from(stripRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []).filter((b) => b.getClientRects().length > 0);
   useEffect(() => {
     const items = stripItems();
     if (!items.length) return;
@@ -1232,7 +1390,7 @@ function ToolStrip({
   const [drawTool, setDrawTool] = useState('ink');
   useEffect(() => {
     if (activeToolId && MARKUP_TOOLS.has(activeToolId)) setMarkupTool(activeToolId);
-    if (activeToolId && ['ink', 'square', 'circle', 'lineArrow'].includes(activeToolId)) setDrawTool(activeToolId);
+    if (activeToolId && DRAW_TOOLS.includes(activeToolId)) setDrawTool(activeToolId);
   }, [activeToolId]);
 
   const blocked = !writable; // read-only role: edit tools stay visible but disabled, with a reason
@@ -1246,6 +1404,66 @@ function ToolStrip({
   const tip = (id: string) => (blocked ? roleTip : `${t(id).label} (${t(id).key.toUpperCase()})`);
   const toolEntry = (id: string, cur: string): MenuEntry => ({ kind: 'item', id, label: t(id).label, icon: t(id).icon, keys: t(id).key.toUpperCase(), checked: cur === id, onSelect: () => pickTool(id) });
   const signActions = actions.filter((a) => a.task === 'sign');
+  const selectActive = activeToolId === null && !isPanning && !redacting && !textEditing;
+  const pickSelect = () => { if (isPanning) panApi?.togglePan(); annoApi?.setActiveTool(null); };
+  const pickImage = () => { ensureWrite(); onInsertImage(); };
+  const pickTextEdit = () => { ensureWrite(); onToggleTextEdit(); };
+  const pickOrganize = () => { ensureWrite(); onOrganize(); };
+  const pickOcr = () => { ensureWrite(); onRunOcr(); };
+  const pickSign = () => { ensureWrite(); onSign(); };
+  const markupEntries = ['highlight', 'underline', 'strikeout', 'squiggly'].map((id) => toolEntry(id, markupTool));
+  const drawEntries = DRAW_TOOLS.map((id) => toolEntry(id, drawTool));
+  const signEntries: MenuEntry[] = [
+    { kind: 'item', id: 'sig', label: 'Add my signature', icon: 'sign', disabled: blocked, onSelect: pickSign },
+    ...signActions.map((a): MenuEntry => ({ kind: 'item', id: a.id, label: a.label, icon: (a.icon ?? 'shield') as IconName, disabled: a.disabled, onSelect: a.onSelect })),
+    { kind: 'sep', id: 'sep' },
+    { kind: 'item', id: 'request', label: 'Request signatures', icon: 'send', onSelect: () => onToggleLeft('signatures') },
+  ];
+  const redactEntries: MenuEntry[] = [
+    { kind: 'item', id: 'mark', label: redacting ? 'Stop marking' : 'Mark areas', icon: 'redact', disabled: blocked, onSelect: () => { ensureWrite(); onToggleRedact(); } },
+    { kind: 'item', id: 'find', label: 'Find text to redact', icon: 'search', disabled: blocked, onSelect: () => { ensureWrite(); if (!redacting) onToggleRedact(); if (!searchOpen) onToggleSearch(); } },
+    { kind: 'sep', id: 's1' },
+    { kind: 'heading', id: 'h', label: 'Method' },
+    { kind: 'item', id: 'text', label: 'Remove text only', checked: redactMode === 'text', onSelect: () => onRedactMode('text') },
+    { kind: 'item', id: 'flatten', label: 'Flatten pages', checked: redactMode === 'flatten', onSelect: () => onRedactMode('flatten') },
+    { kind: 'sep', id: 's2' },
+    { kind: 'item', id: 'apply', label: `Apply ${redactCount || ''} redaction${redactCount === 1 ? '' : 's'}…`.replace('  ', ' '), icon: 'check', disabled: !redactCount, onSelect: onApplyRedactions },
+  ];
+  // Overflow ("More ▾"): tools that don't fit the width collapse here — the same
+  // commands, grouped, so nothing is ever clipped or unreachable.
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const overflowed = useStripOverflow(stripRef, toolsRef, moreBtnRef);
+  const item = (id: string, label: string, icon: IconName, onSelect: () => void, extra: Partial<Extract<MenuEntry, { kind: 'item' }>> = {}): MenuEntry[] =>
+    [{ kind: 'item', id, label, icon, onSelect, disabled: blocked, ...extra }];
+  const group = (key: string, label: string, list: MenuEntry[], lockAll = false): MenuEntry[] => [
+    { kind: 'heading', id: `${key}-h`, label },
+    ...list.map((e): MenuEntry => (e.kind === 'item' ? { ...e, id: `${key}-${e.id}`, disabled: e.disabled || (lockAll && blocked) } : { ...e, id: `${key}-${e.id}` })),
+  ];
+  const OVERFLOW: Record<string, () => MenuEntry[]> = {
+    select: () => item('select', 'Select', 'cursor', pickSelect, { keys: 'V', disabled: false }),
+    pan: () => item('pan', isPanning ? 'Stop panning' : 'Pan', 'hand', () => panApi?.togglePan(), { disabled: false }),
+    markup: () => group('markup', 'Text markup', markupEntries, true),
+    note: () => item('note', t('textComment').label, 'note', () => pickTool('textComment'), { keys: t('textComment').key.toUpperCase() }),
+    textbox: () => item('textbox', t('freeText').label, 'text-tool', () => pickTool('freeText'), { keys: t('freeText').key.toUpperCase() }),
+    draw: () => group('draw', 'Draw and shapes', drawEntries, true),
+    image: () => item('image', 'Image', 'image', pickImage),
+    edittext: () => item('edittext', textEditing ? 'Stop editing text' : 'Edit text', 'text-edit', pickTextEdit),
+    organize: () => item('organize', 'Organize pages', 'organize', pickOrganize),
+    ocr: () => item('ocr', 'Recognize text (OCR)', 'scan', pickOcr, { disabled: blocked || ocrBusy }),
+    sign: () => group('sign', 'Sign', signEntries),
+    redact: () => group('redact', redacting && redactCount ? `Redact (${redactCount})` : 'Redact', redactEntries),
+  };
+  const moreEntries: MenuEntry[] = [];
+  for (const k of overflowed) {
+    const list = OVERFLOW[k]?.() ?? [];
+    const last = moreEntries[moreEntries.length - 1];
+    // Groups (with a heading) are fenced off by separators from their neighbours.
+    if (last && (list[0]?.kind === 'heading' || moreEntries.some((e) => e.kind === 'heading'))) {
+      if (last.kind !== 'sep') moreEntries.push({ kind: 'sep', id: `sep-${k}` });
+    }
+    moreEntries.push(...list);
+  }
 
   return (
     <>
@@ -1258,15 +1476,17 @@ function ToolStrip({
         </button>
         <div className="cpdf__header-end">
           {presence}
-          <ModeSwitch mode={mode} modes={modes} onModeChange={onModeChange} />
+          <ModeSwitch mode={mode} modes={modes} onModeChange={onModeChange} reasons={collabOn ? undefined : SOLO_REASONS} />
           {headerEnd}
         </div>
       </header>
       <div className="cpdf__strip" role="toolbar" aria-label="Tools" ref={stripRef} onKeyDown={onStripKey} onFocus={onStripFocus}>
-        <div className="cpdf__strip-group" role="group" aria-label="Markup">
-          <ToolBtn icon="cursor" label="Select" title="Select (V)" active={activeToolId === null && !isPanning && !redacting && !textEditing} onClick={() => { if (isPanning) panApi?.togglePan(); annoApi?.setActiveTool(null); }} labelled />
-          <ToolBtn icon="hand" label="Pan" title="Pan — drag to move around the page" active={isPanning} onClick={() => panApi?.togglePan()} />
+        <div className="cpdf__strip-tools" ref={toolsRef}>
+        <div className="cpdf__strip-group" role="group" aria-label="Markup" data-ovf-group="">
+          <ToolBtn ovf="select" icon="cursor" label="Select" title="Select (V)" active={selectActive} onClick={pickSelect} labelled />
+          <ToolBtn ovf="pan" icon="hand" label="Pan" title="Pan — drag to move around the page" active={isPanning} onClick={() => panApi?.togglePan()} />
           <SplitTool
+            ovf="markup"
             icon={t(markupTool).icon}
             label={t(markupTool).label}
             title={tip(markupTool)}
@@ -1275,47 +1495,45 @@ function ToolStrip({
             disabled={blocked}
             labelled
             onMain={() => pickTool(markupTool)}
-            entries={['highlight', 'underline', 'strikeout', 'squiggly'].map((id) => toolEntry(id, markupTool))}
+            entries={markupEntries}
           />
-          <ToolBtn icon="note" label="Note" title={tip('textComment')} active={activeToolId === 'textComment'} disabled={blocked} onClick={() => pickTool('textComment')} labelled />
-          <ToolBtn icon="text-tool" label="Text box" title={tip('freeText')} active={activeToolId === 'freeText'} disabled={blocked} onClick={() => pickTool('freeText')} labelled />
+          <ToolBtn ovf="note" icon="note" label="Note" title={tip('textComment')} active={activeToolId === 'textComment'} disabled={blocked} onClick={() => pickTool('textComment')} labelled />
+          <ToolBtn ovf="textbox" icon="text-tool" label="Text box" title={tip('freeText')} active={activeToolId === 'freeText'} disabled={blocked} onClick={() => pickTool('freeText')} labelled />
           <SplitTool
+            ovf="draw"
             icon={t(drawTool).icon}
             label={drawTool === 'ink' ? 'Draw' : t(drawTool).label}
             title={tip(drawTool)}
             menuLabel="Draw and shapes"
-            active={!!activeToolId && ['ink', 'square', 'circle', 'lineArrow'].includes(activeToolId)}
+            active={!!activeToolId && DRAW_TOOLS.includes(activeToolId)}
             disabled={blocked}
             labelled
             onMain={() => pickTool(drawTool)}
-            entries={['ink', 'square', 'circle', 'lineArrow'].map((id) => toolEntry(id, drawTool))}
+            entries={drawEntries}
           />
-          <ToolBtn icon="image" label="Image" title={blocked ? roleTip : 'Insert an image (I)'} disabled={blocked} onClick={() => { ensureWrite(); onInsertImage(); }} labelled />
+          <ToolBtn ovf="image" icon="image" label="Image" title={blocked ? roleTip : 'Insert an image (I)'} disabled={blocked} onClick={pickImage} labelled />
         </div>
-        <span className="cpdf__tools-sep" aria-hidden="true" />
-        <div className="cpdf__strip-group" role="group" aria-label="Change the document">
-          <ToolBtn icon="text-edit" label="Edit text" title={blocked ? roleTip : 'Quick text edits — click a line to change its words'} active={textEditing} disabled={blocked} onClick={() => { ensureWrite(); onToggleTextEdit(); }} labelled />
-          <ToolBtn icon="organize" label="Organize" title={blocked ? roleTip : 'Organize pages — reorder, rotate, delete, extract'} disabled={blocked} onClick={() => { ensureWrite(); onOrganize(); }} labelled />
-          <ToolBtn icon="scan" label="Recognize text" title={blocked ? roleTip : 'Recognize text (OCR) — make a scanned PDF searchable and selectable'} active={ocrBusy} disabled={blocked || ocrBusy} onClick={() => { ensureWrite(); onRunOcr(); }} labelled />
+        <span className="cpdf__tools-sep" aria-hidden="true" data-ovf-sep="" />
+        <div className="cpdf__strip-group" role="group" aria-label="Change the document" data-ovf-group="">
+          <ToolBtn ovf="edittext" icon="text-edit" label="Edit text" title={blocked ? roleTip : 'Quick text edits — click a line to change its words'} active={textEditing} disabled={blocked} onClick={pickTextEdit} labelled />
+          <ToolBtn ovf="organize" icon="organize" label="Organize" title={blocked ? roleTip : 'Organize pages — reorder, rotate, delete, extract'} disabled={blocked} onClick={pickOrganize} labelled />
+          <ToolBtn ovf="ocr" icon="scan" label="Recognize text" title={blocked ? roleTip : 'Recognize text (OCR) — make a scanned PDF searchable and selectable'} active={ocrBusy} disabled={blocked || ocrBusy} onClick={pickOcr} labelled />
         </div>
-        <span className="cpdf__tools-sep" aria-hidden="true" />
-        <div className="cpdf__strip-group" role="group" aria-label="Sign and protect">
+        <span className="cpdf__tools-sep" aria-hidden="true" data-ovf-sep="" />
+        <div className="cpdf__strip-group" role="group" aria-label="Sign and protect" data-ovf-group="">
           <SplitTool
+            ovf="sign"
             icon="sign"
             label="Sign"
             title={blocked ? roleTip : 'Add your signature'}
             menuLabel="Sign"
             disabled={blocked}
             labelled
-            onMain={() => { ensureWrite(); onSign(); }}
-            entries={[
-              { kind: 'item', id: 'sig', label: 'Add my signature', icon: 'sign', onSelect: () => { ensureWrite(); onSign(); } },
-              ...signActions.map((a): MenuEntry => ({ kind: 'item', id: a.id, label: a.label, icon: (a.icon ?? 'shield') as IconName, disabled: a.disabled, onSelect: a.onSelect })),
-              { kind: 'sep', id: 'sep' },
-              { kind: 'item', id: 'request', label: 'Request signatures', icon: 'send', onSelect: () => onToggleLeft('signatures') },
-            ]}
+            onMain={pickSign}
+            entries={signEntries}
           />
           <SplitTool
+            ovf="redact"
             icon="redact"
             label={redacting && redactCount ? `Redact (${redactCount})` : 'Redact'}
             title={blocked ? roleTip : 'Redact (permanently remove regions)'}
@@ -1324,24 +1542,16 @@ function ToolStrip({
             disabled={blocked}
             labelled
             onMain={() => { ensureWrite(); onToggleRedact(); }}
-            entries={[
-              { kind: 'item', id: 'mark', label: redacting ? 'Stop marking' : 'Mark areas', icon: 'redact', onSelect: () => { ensureWrite(); onToggleRedact(); } },
-              { kind: 'item', id: 'find', label: 'Find text to redact', icon: 'search', onSelect: () => { ensureWrite(); if (!redacting) onToggleRedact(); if (!searchOpen) onToggleSearch(); } },
-              { kind: 'sep', id: 's1' },
-              { kind: 'heading', id: 'h', label: 'Method' },
-              { kind: 'item', id: 'text', label: 'Remove text only', checked: redactMode === 'text', onSelect: () => onRedactMode('text') },
-              { kind: 'item', id: 'flatten', label: 'Flatten pages', checked: redactMode === 'flatten', onSelect: () => onRedactMode('flatten') },
-              { kind: 'sep', id: 's2' },
-              { kind: 'item', id: 'apply', label: `Apply ${redactCount || ''} redaction${redactCount === 1 ? '' : 's'}…`.replace('  ', ' '), icon: 'check', disabled: !redactCount, onSelect: onApplyRedactions },
-            ]}
+            entries={redactEntries}
           />
         </div>
-        <span className="cpdf__strip-spacer" />
+        <MoreTools entries={moreEntries} btnRef={moreBtnRef} />
+        </div>
         {/* Always laid out (just disabled in View) so switching modes never
             shifts the rest of the strip sideways. */}
         <div className="cpdf__strip-group" role="group" aria-label="History">
-          <IconButton icon="undo" label="Undo (⌘Z)" disabled={!showHistory || (!annoCanUndo && !onUndo)} onClick={() => (onUndo ? onUndo() : history?.undo())} />
-          <IconButton icon="redo" label="Redo (⌘⇧Z)" disabled={!showHistory || (!annoCanRedo && !onRedo)} onClick={() => (onRedo ? onRedo() : history?.redo())} />
+          <IconButton icon="undo" label="Undo (⌘Z)" disabled={!showHistory || !canUndo} onClick={() => (onUndo ? onUndo() : history?.undo())} />
+          <IconButton icon="redo" label="Redo (⌘⇧Z)" disabled={!showHistory || !canRedo} onClick={() => (onRedo ? onRedo() : history?.redo())} />
         </div>
         <span className="cpdf__tools-sep" aria-hidden="true" />
         <div className="cpdf__strip-group" role="group" aria-label="Panels">
@@ -3280,6 +3490,8 @@ export function Viewer({
   onDocumentUpdated,
   onUndo,
   onRedo,
+  hostHistory,
+  onHistoryChange,
   collab,
   identity,
   engine,
@@ -3297,10 +3509,12 @@ export function Viewer({
   onModeChange?: (m: Mode) => void;
   apiRef?: MutableRefObject<CasualPdfApi | null>;
   onEdited?: () => void;
-  onDocumentReplaced?: (bytes: Uint8Array) => void;
-  onDocumentUpdated?: (bytes: Uint8Array) => void;
+  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array) => void;
+  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array) => void;
   onUndo?: () => void;
   onRedo?: () => void;
+  hostHistory?: { canUndo: boolean; canRedo: boolean };
+  onHistoryChange?: (h: { canUndo: boolean; canRedo: boolean }) => void;
   collab?: CollabConfig;
   identity?: Identity;
   engine?: MergeEngine;
@@ -3366,6 +3580,9 @@ export function Viewer({
   // current values without listing them as deps (which would re-run the effect
   // on every commit and wipe in-progress edits).
   const editBytesRef = useRef<Uint8Array | null>(null);
+  // The document as it was when text editing began (annotations + form values
+  // baked) — handed to the host as `previous` so version undo restores it.
+  const editStartBytesRef = useRef<Uint8Array | null>(null);
   const editDirtyRef = useRef(false);
   const onDocumentReplacedRef = useRef(onDocumentReplaced);
   onDocumentReplacedRef.current = onDocumentReplaced;
@@ -3557,6 +3774,32 @@ export function Viewer({
   // float at the same top-center position and would visually collide.
   const showSelTools = editing && activeToolId === null && hasSelection && !searchOpen;
 
+  // Undo/redo availability (annotation history, or the text-edit step stacks
+  // while that tool is open) → the strip buttons + the host's Edit menu.
+  const [viewerHist, setViewerHist] = useState({ canUndo: false, canRedo: false });
+  const onHistoryChangeRef = useRef(onHistoryChange);
+  onHistoryChangeRef.current = onHistoryChange;
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const lastHistRef = useRef<{ canUndo: boolean; canRedo: boolean } | null>(null);
+  const reportHistory = useCallback(() => {
+    const te = textEditingRef.current;
+    const h = {
+      canUndo: te ? textEditUndoStackRef.current.length > 0 : historyRef.current?.canUndo() ?? false,
+      canRedo: te ? textEditRedoStackRef.current.length > 0 : historyRef.current?.canRedo() ?? false,
+    };
+    const last = lastHistRef.current;
+    if (last && last.canUndo === h.canUndo && last.canRedo === h.canRedo) return;
+    lastHistRef.current = h;
+    setViewerHist(h);
+    onHistoryChangeRef.current?.(h);
+  }, []);
+  useEffect(() => {
+    reportHistory();
+    if (!history) return;
+    return history.onHistoryChange(() => reportHistory());
+  }, [history, documentId, textEditing, editBytes, reportHistory]);
+
   // Imperative API for host menus.
   useEffect(() => {
     if (!apiRef) return;
@@ -3602,6 +3845,7 @@ export function Viewer({
           if (curr) textEditRedoStackRef.current.push(curr);
           editBytesRef.current = prev; setEditBytes(prev);
           void repatchRef.current(prev);
+          reportHistory();
         } else { history?.undo(); }
       },
       redo: () => {
@@ -3612,6 +3856,7 @@ export function Viewer({
           if (curr) textEditUndoStackRef.current.push(curr);
           editBytesRef.current = next; setEditBytes(next);
           void repatchRef.current(next);
+          reportHistory();
         } else { history?.redo(); }
       },
       deleteSelection: () => {
@@ -3736,7 +3981,7 @@ export function Viewer({
         // Reload the viewer with the filled bytes (same path as redact/organize).
         const replaced = onDocumentReplacedRef.current;
         if (replaced) {
-          replaced(res.bytes);
+          replaced(res.bytes, new Uint8Array(ab));
         } else {
           const buffer = res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength) as ArrayBuffer;
           await docCapRef.current?.openDocumentBuffer({ buffer, name: 'filled.pdf', autoActivate: true }).toPromise();
@@ -3839,15 +4084,16 @@ export function Viewer({
         // the new pages render, the page position is restored, then the host
         // records the bytes. Nothing visibly re-renders.
         const done = onDocumentUpdatedRef.current;
-        if (syncedBytesRef.current === b) { clearPatches(); done?.(b); }
+        const before = editStartBytesRef.current ?? undefined;
+        if (syncedBytesRef.current === b) { clearPatches(); done?.(b, before); }
         else {
           syncedBytesRef.current = b;
           void docCap?.openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true })
             .toPromise()
-            .then(() => { setTimeout(clearPatches, 250); done?.(b); });
+            .then(() => { setTimeout(clearPatches, 250); done?.(b, before); });
         }
       } else {
-        onDocumentReplacedRef.current(b); // host remounts with the new bytes
+        onDocumentReplacedRef.current(b, editStartBytesRef.current ?? undefined); // host remounts with the new bytes
       }
     } else {
       clearPatches();
@@ -3949,15 +4195,24 @@ export function Viewer({
       } else {
         out = await flattenPages(srcBytes, pageIndices);
       }
-      if (onDocumentReplaced) {
-        onDocumentReplaced(out);
-      } else {
-        const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+      // Swap the document IN PLACE (same engine, viewer stays mounted, view kept):
+      // the current pages stay on screen under the progress overlay until the
+      // redacted document paints — no multi-second blank canvas from a remount.
+      // The host only records the bytes (+ the pre-redaction version for undo).
+      const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+      if (onDocumentUpdatedRef.current || !onDocumentReplaced) {
         await docCap.openDocumentBuffer({ buffer, name: 'redacted.pdf', autoActivate: true }).toPromise();
+        onDocumentUpdatedRef.current?.(out, srcBytes);
+      } else {
+        onDocumentReplaced(out, srcBytes);
       }
       onEdited?.();
+      const n = redactions.length;
       setRedactions([]);
       setRedacting(false);
+      notify(`${n} redaction${n === 1 ? '' : 's'} applied — the marked content is removed from the file.`, {
+        action: onUndo ? { label: 'Undo', onClick: onUndo } : undefined,
+      });
     } catch (e) {
       // Keep the marks so the user can retry, and surface the failure — never
       // silently no-op on a trust feature.
@@ -3990,6 +4245,7 @@ export function Viewer({
     if (!ab) return;
     const bytes = new Uint8Array(ab);
     editBytesRef.current = bytes; setEditBytes(bytes);
+    editStartBytesRef.current = bytes;
     setTextEditing(true);
   };
   // Synchronous in-flight guard (set/cleared immediately, unlike the async
@@ -4281,7 +4537,7 @@ export function Viewer({
     if (mode === 'view') {
       // Preserve any text edits made before the mode switch.
       if (editDirtyRef.current && editBytesRef.current && onDocumentReplacedRef.current) {
-        onDocumentReplacedRef.current(editBytesRef.current);
+        onDocumentReplacedRef.current(editBytesRef.current, editStartBytesRef.current ?? undefined);
       }
       setPendingImage(null);
       setRedacting(false);
@@ -4370,6 +4626,14 @@ export function Viewer({
       if (ev.type === 'create' || ev.type === 'update' || ev.type === 'delete') onEdited();
     });
   }, [annoApi, onEdited]);
+
+  // Typing in a form field is an edit too (unsaved dot, autosave, tab-close guard).
+  useEffect(() => {
+    if (!formCap || !onEdited) return;
+    return formCap.onFieldValueChange((e) => {
+      if (!e?.documentId || e.documentId === documentId) onEdited();
+    });
+  }, [formCap, onEdited, documentId]);
 
   // Keyboard: annotation editing shortcuts (ignored while typing in a field).
   // Suppressed while a non-annotation editing surface owns the page (redaction,
@@ -4528,7 +4792,6 @@ export function Viewer({
     | { phase: 'idle' }
     | { phase: 'offer' }
     | { phase: 'running'; label: string; pct: number }
-    | { phase: 'done'; pages: number; lines: number }
     | { phase: 'error'; message: string };
   const [ocr, setOcr] = useState<OcrUi>({ phase: 'idle' });
   const ocrAbortRef = useRef<AbortController | null>(null);
@@ -4591,11 +4854,15 @@ export function Viewer({
       // Apply in place (no remount): same page, the scan looks identical, but its
       // words are now searchable, selectable and readable by the AI + screen readers.
       await docCap.openDocumentBuffer({ buffer: out.slice().buffer as ArrayBuffer, name: 'ocr.pdf', autoActivate: true }).toPromise();
-      if (onDocumentUpdatedRef.current) onDocumentUpdatedRef.current(out);
-      else onDocumentReplacedRef.current?.(out);
+      if (onDocumentUpdatedRef.current) onDocumentUpdatedRef.current(out, bytes);
+      else onDocumentReplacedRef.current?.(out, bytes);
       onEdited?.();
       ocrDismissedRef.current = true;
-      setOcr({ phase: 'done', pages: pages.length, lines });
+      setOcr({ phase: 'idle' });
+      notify(`Text recognized — ${lines} lines on ${pages.length} page${pages.length === 1 ? '' : 's'}. Search, select and Ask AI now work.`, {
+        testId: 'ocr-done',
+        action: { label: 'Find text', onClick: () => setSearchOpen(true) },
+      });
     } catch (e) {
       if (ac.signal.aborted) setOcr({ phase: 'idle' });
       else setOcr({ phase: 'error', message: e instanceof Error ? e.message : 'Text recognition failed.' });
@@ -4730,6 +4997,8 @@ export function Viewer({
             showHistory={mode !== 'view'}
             onUndo={onUndo}
             onRedo={onRedo}
+            canUndo={viewerHist.canUndo || (hostHistory ? hostHistory.canUndo : !!onUndo)}
+            canRedo={viewerHist.canRedo || (hostHistory ? hostHistory.canRedo : !!onRedo)}
             redactMode={redactMode}
             onRedactMode={setRedactMode}
             mode={mode}
@@ -4742,6 +5011,7 @@ export function Viewer({
             rightPanel={rightPanel}
             onToggleRight={toggleRight}
             hasAi={!!aiPanel}
+            collabOn={!!collab}
             onOpenPalette={() => setPaletteOpen(true)}
             onRunOcr={() => void runOcr()}
             ocrBusy={ocr.phase === 'running'}
@@ -4773,12 +5043,6 @@ export function Viewer({
                       <span className="cpdf__ocrbar-text">{ocr.label}</span>
                       <span className="cpdf__ocrbar-track" aria-hidden="true"><span style={{ width: `${Math.round(ocr.pct * 100)}%` }} /></span>
                       <button type="button" className="cpdf__btn" onClick={() => ocrAbortRef.current?.abort()}>Cancel</button>
-                    </>
-                  )}
-                  {ocr.phase === 'done' && (
-                    <>
-                      <span className="cpdf__ocrbar-text" data-testid="ocr-done"><b>Text recognized</b> — {ocr.lines} lines on {ocr.pages} page{ocr.pages === 1 ? '' : 's'}. Search, select and Ask AI now work.</span>
-                      <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Done</button>
                     </>
                   )}
                   {ocr.phase === 'error' && (
@@ -4880,6 +5144,14 @@ export function Viewer({
                 </div>
               )}
             </div>
+            {redactBusy && (
+              <div className="cpdf__busy" role="status" aria-live="polite">
+                <div className="cpdf__busy-card">
+                  <span className="cpdf__spinner" aria-hidden="true" />
+                  Applying redactions…
+                </div>
+              </div>
+            )}
             {suggestions.length > 0 && (
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}

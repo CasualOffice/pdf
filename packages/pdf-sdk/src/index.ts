@@ -7,6 +7,8 @@ export { Icon } from './ui/icons';
 export { useModalDialog, setFocusReturn } from './ui/use-dialog';
 export type { ModalDialogOptions } from './ui/use-dialog';
 export { ConfirmDialog } from './ui/ConfirmDialog';
+export { notify, dismissToast, Toaster } from './ui/toast';
+export type { Notify, ToastOptions, ToastKind, ToastAction } from './ui/toast';
 export type { IconName } from './ui/icons';
 export { attachCollab } from './collab';
 export type { CollabHandle } from './collab';

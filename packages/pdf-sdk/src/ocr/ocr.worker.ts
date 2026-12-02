@@ -85,7 +85,10 @@ async function init() {
   ]);
   dict = parseDictFromYaml(new TextDecoder().decode(ymlBuf));
   if (!dict.length) throw new Error('The OCR dictionary could not be read.');
-  const opts: ort.InferenceSession.SessionOptions = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+  // logSeverityLevel 3 = errors only: the native runtime logs its own warnings
+  // (e.g. ~30 "unused initializer" lines from the converted graphs) through the
+  // SESSION's level, which `ort.env.logLevel` alone doesn't silence.
+  const opts: ort.InferenceSession.SessionOptions = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3, logVerbosityLevel: 0 };
   det = await ort.InferenceSession.create(new Uint8Array(detBuf), opts);
   rec = await ort.InferenceSession.create(new Uint8Array(recBuf), opts);
 }

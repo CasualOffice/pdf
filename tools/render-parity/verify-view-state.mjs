@@ -208,6 +208,8 @@ try {
   });
 
   // Host remount: Insert PDF (onDocumentReplaced → new src → key remount).
+  // Deliberately MOVES to the inserted pages (UX audit: "Insert PDF doesn't go
+  // to the new pages") — everything else about the view is kept.
   await step('insert PDF (host remount)', async () => {
     const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
     chooser.catch(() => {});
@@ -215,14 +217,20 @@ try {
     await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
     await (await chooser).setFiles(resolve(here, 'fixtures/sample.pdf'));
     await page.waitForTimeout(2500);
+  }, { keys: KEYS.filter((k) => k !== 'topPage' && k !== 'offset') });
+  const insertedInView = await page.evaluate(() => {
+    const vr = document.querySelector('.cpdf__viewport').getBoundingClientRect();
+    const r = document.querySelector('.cpdf__page[data-page-index="6"]')?.getBoundingClientRect();
+    return !!r && r.bottom > vr.top + 20 && r.top < vr.bottom - 20;
   });
+  assert(insertedInView, 'insert PDF lands on the inserted page (page 7 in view)');
 
   // Host remount: version undo (Ctrl+Z with no annotation history).
   await step('version undo ⌘Z (host remount)', async () => {
     await page.locator('.cpdf__viewport').click({ position: { x: 5, y: 5 } }).catch(() => {});
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(2500);
-  });
+  }, { prepare: scrollToPage3 });
 
   // Redaction apply: by design redaction works in native orientation (rotation
   // snaps to 0 while marking), so rotation is excluded — everything else stays.

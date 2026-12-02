@@ -18,7 +18,9 @@ export function PageFurnitureDialog({
   onClose,
 }: {
   api: CasualPdfApi | null;
-  onDocumentReplaced: (bytes: Uint8Array) => void;
+  /** `previous` = the document before (edits baked) for version undo; `kind`
+   *  says what was added (for the confirmation toast). */
+  onDocumentReplaced: (bytes: Uint8Array, previous?: Uint8Array, kind?: 'watermark' | 'headerfooter' | 'bates') => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('watermark');
@@ -94,7 +96,7 @@ export function PageFurnitureDialog({
         });
       }
 
-      onDocumentReplaced(out);
+      onDocumentReplaced(out, pdf, tab);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to apply.');
