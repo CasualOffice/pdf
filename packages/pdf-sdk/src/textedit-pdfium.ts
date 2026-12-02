@@ -89,6 +89,11 @@ interface Pdfium {
   FPDFBitmap_GetStride(bitmap: number): number;
   FPDFBitmap_Destroy(bitmap: number): void;
   FPDF_RenderPageBitmap(bitmap: number, page: number, x: number, y: number, w: number, h: number, rotate: number, flags: number): void;
+  // Whole-document reading (Compare tool)
+  FPDF_GetPageCount(doc: number): number;
+  FPDF_GetLastError(): number;
+  FPDFText_CountChars(textPage: number): number;
+  FPDFText_GetText(textPage: number, start: number, count: number, buffer: number): number;
 }
 
 let modulePromise: Promise<Pdfium> | null = null;
@@ -743,7 +748,14 @@ export async function renderPageRgba(
   targetWidthPx: number,
   opts: { withAnnotations?: boolean; visual?: boolean } = {},
 ): Promise<{ width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> }> {
-  return withPage(src, pageIndex, (p, _doc, page) => {
+  return withPage(src, pageIndex, (p, _doc, page) => rasterize(p, page, targetWidthPx, !!opts.withAnnotations, !!opts.visual));
+}
+
+/** Render a loaded page to RGBA at `targetWidthPx` on white — native orientation
+ *  unless `visual` (then as readers display it, /Rotate applied). */
+function rasterize(p: Pdfium, page: number, targetWidthPx: number, withAnnotations: boolean, visual = false): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+  const opts = { withAnnotations, visual };
+  {
     const rot = ((p.FPDFPage_GetRotation(page) % 4) + 4) % 4;
     const dispW = p.FPDF_GetPageWidthF(page);
     const dispH = p.FPDF_GetPageHeightF(page);
@@ -776,7 +788,7 @@ export async function renderPageRgba(
     } finally {
       p.FPDFBitmap_Destroy(bmp);
     }
-  });
+  }
 }
 
 /** A PDFium document held open for rendering many pages in sequence (PDF →
@@ -842,6 +854,84 @@ export async function openRenderDoc(src: Uint8Array): Promise<PdfiumRenderDoc> {
         p.FPDFBitmap_Destroy(bmp);
       }
     }),
+    close: () => {
+      if (closed) return;
+      closed = true;
+      p.FPDF_CloseDocument(doc);
+      m._free(srcPtr);
+    },
+  };
+}
+
+/** PDFium's "password required or incorrect" load error. */
+const FPDF_ERR_PASSWORD = 4;
+
+export class PdfPasswordError extends Error {
+  constructor() {
+    super('This PDF is password-protected.');
+    this.name = 'PdfPasswordError';
+  }
+}
+
+/** A document kept open for many page reads (text + renders). ALWAYS `close()`. */
+export interface PdfiumDocument {
+  pageCount: number;
+  /** Plain text of a page in reading order (PDFium text page). */
+  pageText(pageIndex: number): string;
+  /** RGBA render of a page at `targetWidthPx`, native orientation, annotations included. */
+  renderPage(pageIndex: number, targetWidthPx: number): { width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> };
+  close(): void;
+}
+
+/** Open `src` once for repeated reads. Throws `PdfPasswordError` when the file
+ *  needs a password (or the given one is wrong). */
+export async function openPdfiumDocument(src: Uint8Array, password = ''): Promise<PdfiumDocument> {
+  const p = await ensurePdfium();
+  const m = p.pdfium;
+  const srcPtr = m._malloc(src.length);
+  m.HEAPU8.set(src, srcPtr);
+  const doc = p.FPDF_LoadMemDocument(srcPtr, src.length, password);
+  if (!doc) {
+    const err = p.FPDF_GetLastError();
+    m._free(srcPtr);
+    if (err === FPDF_ERR_PASSWORD) throw new PdfPasswordError();
+    throw new Error('This file couldn’t be read as a PDF.');
+  }
+  let closed = false;
+  const withLoaded = <T>(pageIndex: number, fn: (page: number) => T): T => {
+    if (closed) throw new Error('Document is closed.');
+    const page = p.FPDF_LoadPage(doc, pageIndex);
+    if (!page) throw new Error(`Could not load page ${pageIndex + 1}.`);
+    try { return fn(page); } finally { p.FPDF_ClosePage(page); }
+  };
+  return {
+    pageCount: p.FPDF_GetPageCount(doc),
+    pageText: (pageIndex) =>
+      withLoaded(pageIndex, (page) => {
+        const tp = p.FPDFText_LoadPage(page);
+        if (!tp) return '';
+        try {
+          const n = p.FPDFText_CountChars(tp);
+          if (n <= 0) return '';
+          const buf = m._malloc((n + 1) * 2);
+          try {
+            const written = p.FPDFText_GetText(tp, 0, n, buf); // UTF-16LE incl. NUL
+            const u16 = new Uint16Array(m.HEAPU8.buffer, buf, Math.max(0, written - 1));
+            let s = '';
+            for (let i = 0; i < u16.length; i += 4096) s += String.fromCharCode(...u16.subarray(i, i + 4096));
+            return s;
+          } finally {
+            m._free(buf);
+          }
+        } finally {
+          p.FPDFText_ClosePage(tp);
+        }
+      }),
+    renderPage: (pageIndex, targetWidthPx) =>
+      withLoaded(pageIndex, (page) => {
+        const r = rasterize(p, page, targetWidthPx, true);
+        return { width: r.width, height: r.height, data: r.rgba };
+      }),
     close: () => {
       if (closed) return;
       closed = true;

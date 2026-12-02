@@ -10,6 +10,9 @@ import { tool as crop } from './crop';
 import { tool as flatten } from './flatten';
 import { tool as properties } from './properties';
 import { tool as compress } from './compress';
+import { tool as compare } from './compare';
+import { tool as protect } from './protect';
+import { tool as unlock } from './unlock';
 
 export const TOOLS: ToolDef[] = [
   split,
@@ -20,6 +23,9 @@ export const TOOLS: ToolDef[] = [
   flatten,
   properties,
   compress,
+  compare,
+  protect,
+  unlock,
 ];
 
 export const CATEGORY_LABEL: Record<ToolDef['category'], string> = {

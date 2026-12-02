@@ -225,6 +225,7 @@ jobs:
             verify-comments-ui \
             verify-restrict \
             verify-tool-compress \
+            verify-tool-security \
             verify-redact-text \
             verify-tool-pageedit \
             verify-perf; do

@@ -132,6 +132,47 @@ export function move_text_run_wasm(pdf, page_index, run_id, dx, dy) {
 }
 
 /**
+ * 0 = not encrypted, 1 = restrictions only (opens freely), 2 = needs a password.
+ * @param {Uint8Array} pdf
+ * @returns {number}
+ */
+export function pdf_security_status_wasm(pdf) {
+    const ptr0 = passArray8ToWasm0(pdf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.pdf_security_status_wasm(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0] >>> 0;
+}
+
+/**
+ * Password-protect a PDF with AES-256: `user_password` (open password,
+ * required) + optional `owner_password` (empty → same as the open password)
+ * + `perms` bitmask as for `restrict_pdf_wasm`.
+ * @param {Uint8Array} pdf
+ * @param {string} user_password
+ * @param {string} owner_password
+ * @param {number} perms
+ * @returns {Uint8Array}
+ */
+export function protect_pdf_wasm(pdf, user_password, owner_password, perms) {
+    const ptr0 = passArray8ToWasm0(pdf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(user_password, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(owner_password, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.protect_pdf_wasm(ptr0, len0, ptr1, len1, ptr2, len2, perms);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v4;
+}
+
+/**
  * Surgically redact `pdf` (true byte removal, surrounding text preserved),
  * returning the new PDF bytes + any pages that need flattening. `spec` is the
  * flat array from `parse_spec`.
@@ -200,6 +241,27 @@ export function sign_pdf_wasm(pdf, signer_name, reason, location, contact_info) 
     var v6 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     return v6;
+}
+
+/**
+ * Remove encryption. Errors are the codes `PASSWORD_REQUIRED`,
+ * `WRONG_PASSWORD`, `NOT_ENCRYPTED`, or a parse message.
+ * @param {Uint8Array} pdf
+ * @param {string} password
+ * @returns {Uint8Array}
+ */
+export function unlock_pdf_wasm(pdf, password) {
+    const ptr0 = passArray8ToWasm0(pdf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(password, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.unlock_pdf_wasm(ptr0, len0, ptr1, len1);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
 }
 function __wbg_get_imports() {
     const import0 = {

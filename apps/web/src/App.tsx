@@ -13,6 +13,7 @@ import { SignatureInfoDialog } from './SignatureInfoDialog';
 import { PageFurnitureDialog } from './PageFurnitureDialog';
 import { ToolsHub } from './tools/ToolsHub';
 import { TOOLS } from './tools/registry';
+import { toolSession } from './tools/session';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { RestrictDialog, type RestrictPermissions } from './RestrictDialog';
 import { ShareDialog } from './ShareDialog';
@@ -249,6 +250,12 @@ export function App() {
   // values). Version-changing ops then snapshot the LIVE document for undo
   // instead of the stale src — so undo never wipes typed form values.
   const unbakedRef = useRef(false);
+  // Password the user typed to open the current document (memory only): offers
+  // "Remove password" right away, and Unlock PDF reuses it instead of asking twice.
+  const [openedWithPassword, setOpenedWithPassword] = useState<{ src: string | null; password: string; dismissed?: boolean } | null>(null);
+  const lockedPassword = openedWithPassword && openedWithPassword.src === src ? openedWithPassword.password : '';
+  toolSession.openPassword = lockedPassword;
+  const dismissPasswordBar = () => setOpenedWithPassword((o) => (o ? { ...o, dismissed: true } : o));
   const snapshotTimer = useRef<number | null>(null);
   // Version undo/redo stack: blob URLs for doc-rebuild ops (redaction, organize,
   // text-edit). Annotation-level undo/redo is handled by EmbedPDF's history plugin.
@@ -1123,6 +1130,20 @@ export function App() {
           </button>
         </div>
       )}
+      {lockedPassword && !openedWithPassword?.dismissed && (
+        <div className="recoverybar" role="status">
+          <Icon name="lock" size={16} />
+          <span className="recoverybar__text">
+            This PDF is password-protected. Remove the password if you don’t need it any more.
+          </span>
+          <button type="button" className="recoverybar__btn recoverybar__btn--primary" onClick={() => { dismissPasswordBar(); setToolsHub('unlock'); }}>
+            Remove password
+          </button>
+          <button type="button" className="recoverybar__btn" onClick={dismissPasswordBar}>
+            Keep it
+          </button>
+        </div>
+      )}
 
       <input
         ref={fileRef}
@@ -1201,6 +1222,7 @@ export function App() {
               headerStart={headerStart}
               headerEnd={headerEnd}
               onRequestOpen={openDocument}
+              onPasswordAccepted={(password) => setOpenedWithPassword({ src: srcRef.current, password })}
               aiPanel={aiAvailable ? (
                 <ChunkErrorBoundary label="The AI panel">
                   <Suspense fallback={<div style={{ padding: 'var(--space-4, 1rem)', color: 'var(--color-text-muted, #5d6573)' }}>Loading AI…</div>}>

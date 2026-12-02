@@ -286,6 +286,10 @@ export interface CasualPdfProps {
   aiPanel?: ReactNode;
   /** Lets an open-failure screen offer "Open another file" (host file picker). */
   onRequestOpen?: () => void;
+  /** Called with the password once a password-protected PDF opened from the
+   *  unlock screen — lets the host offer "Remove password" (the document's bytes
+   *  stay encrypted until then). */
+  onPasswordAccepted?: (password: string) => void;
   className?: string;
   style?: CSSProperties;
 }

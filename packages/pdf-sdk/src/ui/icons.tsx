@@ -84,6 +84,8 @@ import {
   ScanText,
   Scissors,
   Crop,
+  LockOpen,
+  FileDiff,
   type LucideProps,
 } from 'lucide-react';
 
@@ -157,6 +159,8 @@ export type IconName =
   | 'scan'
   | 'scissors'
   | 'crop';
+  | 'unlock'
+  | 'compare';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -233,6 +237,8 @@ const MAP: Record<IconName, Glyph> = {
   scan: ScanText,
   scissors: Scissors,
   crop: Crop,
+  unlock: LockOpen,
+  compare: FileDiff,
 };
 
 interface IconProps {

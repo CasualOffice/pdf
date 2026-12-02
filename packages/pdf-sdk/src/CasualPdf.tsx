@@ -208,7 +208,7 @@ import { allowedModes, clampMode } from './modes';
  * protected PDFs get an unlock form (retryDocument with the password) instead of
  * a dead end; other causes get their own plain-language message.
  */
-function OpenError({ documentId, state, src, onRequestOpen }: { documentId: string; state: DocumentState; src?: string; onRequestOpen?: () => void }) {
+function OpenError({ documentId, state, src, onRequestOpen, onPasswordAccepted }: { documentId: string; state: DocumentState; src?: string; onRequestOpen?: () => void; onPasswordAccepted?: (password: string) => void }) {
   const { provides: docCap } = useDocumentManagerCapability();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -234,7 +234,10 @@ function OpenError({ documentId, state, src, onRequestOpen }: { documentId: stri
     e.preventDefault();
     if (!password || !docCap) return;
     setBusy(true);
-    try { await docCap.retryDocument(documentId, { password }).toPromise(); } catch { /* the state's error explains it */ }
+    try {
+      await docCap.retryDocument(documentId, { password }).toPromise();
+      onPasswordAccepted?.(password);
+    } catch { /* the state's error explains it */ }
     setBusy(false);
   };
   return (
@@ -273,7 +276,7 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine(ENGINE_CONFIG);
   // Suggest = proposals someone ELSE accepts or rejects; its review surface rides
   // the shared session. Solo there is no reviewer, so Suggest is offered only
@@ -379,7 +382,7 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
                         <div className="cpdf__header-end">{headerEnd}</div>
                       </header>
                     )}
-                    <OpenError documentId={activeDocumentId} state={documentState} src={src} onRequestOpen={onRequestOpen} />
+                    <OpenError documentId={activeDocumentId} state={documentState} src={src} onRequestOpen={onRequestOpen} onPasswordAccepted={onPasswordAccepted} />
                   </div>
                 ) : (
                   <ViewerHost

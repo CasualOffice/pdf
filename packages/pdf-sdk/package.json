@@ -87,6 +87,18 @@
     "./tools/compress": {
       "types": "./src/tools/compress.ts",
       "import": "./src/tools/compress.ts"
+    },
+    "./tools/security": {
+      "types": "./src/tools/security.ts",
+      "import": "./src/tools/security.ts"
+    },
+    "./tools/password-strength": {
+      "types": "./src/tools/password-strength.ts",
+      "import": "./src/tools/password-strength.ts"
+    },
+    "./tools/compare": {
+      "types": "./src/tools/compare-pdf.ts",
+      "import": "./src/tools/compare-pdf.ts"
     }
   },
   "scripts": {
