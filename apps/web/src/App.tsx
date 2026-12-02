@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId } from '@casualoffice/pdf';
+import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -11,6 +11,8 @@ import { MenuBar, type MenuDef } from './Menu';
 import { SignDialog } from './SignDialog';
 import { SignatureInfoDialog } from './SignatureInfoDialog';
 import { PageFurnitureDialog } from './PageFurnitureDialog';
+import { ToolsHub } from './tools/ToolsHub';
+import { TOOLS } from './tools/registry';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { RestrictDialog, type RestrictPermissions } from './RestrictDialog';
 import { ShareDialog } from './ShareDialog';
@@ -118,6 +120,8 @@ export function App() {
   const [signBusy, setSignBusy] = useState(false);
   const [pendingVisibleSignature, setPendingVisibleSignature] = useState(false);
   const [pageFurniture, setPageFurniture] = useState(false);
+  // Tools hub: null = closed, '' = the grid, '<id>' = that tool directly.
+  const [toolsHub, setToolsHub] = useState<string | null>(null);
   const [restricting, setRestricting] = useState(false);
   const [restrictBusy, setRestrictBusy] = useState(false);
   // Transient status for file-picker-triggered long ops that have no button to
@@ -301,6 +305,16 @@ export function App() {
     if (desktop) window.__deskApp__?.setDirty(true);
     scheduleSnapshot();
   };
+  // A new VERSION of the same document remounts the viewer (key={src}); hand
+  // the user's view (zoom, page + offset, rotation, spread, panels) to the new
+  // mount so the edit doesn't throw them back to 100% / page 1. Keyed by the
+  // src it was taken for, so it can never leak into an unrelated file open.
+  const carryView = useRef<{ src: string; view: Partial<ViewState> } | null>(null);
+  const keepViewFor = (nextSrc: string) => {
+    const view = api.current?.getViewState();
+    carryView.current = view ? { src: nextSrc, view } : null;
+  };
+
   // Routes bytes from destructive ops (redaction, organize, text-edit) through a
   // new Blob URL → `src` prop change. This forces EmbedPDF to fully reinitialize
   // (including text geometry), fixing selection/search after those operations.
@@ -314,6 +328,7 @@ export function App() {
     const blob = new Blob([buffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     objectUrl.current = url;
+    keepViewFor(url);
     setSrc(url);
     markEdited();
   };
@@ -334,6 +349,7 @@ export function App() {
     if (!prev) return;
     if (srcRef.current) pushVersion(redoStack, srcRef.current);
     objectUrl.current = prev.startsWith('blob:') ? prev : null;
+    keepViewFor(prev);
     setSrc(prev);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
   };
@@ -343,6 +359,7 @@ export function App() {
     if (!next) return;
     if (srcRef.current) pushVersion(undoStack, srcRef.current);
     objectUrl.current = next.startsWith('blob:') ? next : null;
+    keepViewFor(next);
     setSrc(next);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
   };
@@ -555,6 +572,7 @@ export function App() {
       const blob = new Blob([buffer], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       objectUrl.current = url;
+      keepViewFor(url);
       setSrc(url);
       setDirty(false);
       clearStack(undoStack);
@@ -718,6 +736,8 @@ export function App() {
     { task: 'pages', id: 'insert-pdf', label: 'Insert PDF…', icon: 'file-plus', title: 'Append pages from another PDF', onSelect: () => insertFileRef.current?.click() },
     { task: 'pages', id: 'furniture', label: 'Watermark & numbering…', icon: 'stamp', title: 'Watermark, header & footer, Bates numbers', onSelect: () => setPageFurniture(true) },
     { task: 'sign', id: 'certify', label: 'Certify…', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', onSelect: () => setCertSigning(true) },
+    { task: 'pages', group: 'Tools', id: 'all-tools', label: 'All tools…', icon: 'organize', title: 'Split, compress, convert and more — runs on this device', onSelect: () => setToolsHub('') },
+    ...TOOLS.map((t): TaskAction => ({ task: 'pages', group: 'Tools', id: `tool-${t.id}`, label: `${t.title}…`, icon: t.icon as TaskAction['icon'], title: t.description, onSelect: () => setToolsHub(t.id) })),
     { task: 'sign', id: 'restrict', label: 'Restrict…', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', onSelect: () => setRestricting(true) },
   ];
 
@@ -757,6 +777,8 @@ export function App() {
       items: [
         { label: 'Insert PDF…', disabled: !src, onSelect: () => insertFileRef.current?.click() },
         { label: 'Watermark & numbering…', disabled: !src, onSelect: () => setPageFurniture(true) },
+        { divider: true },
+        { label: 'All tools…', onSelect: () => setToolsHub('') },
       ],
     },
     {
@@ -986,6 +1008,7 @@ export function App() {
             <CasualPdf
               key={viewerSrc ?? src}
               src={viewerSrc ?? src}
+              initialViewState={carryView.current?.src === (viewerSrc ?? src) ? carryView.current.view : undefined}
               mode={mode}
               onModeChange={setMode}
               apiRef={api}
@@ -1080,6 +1103,34 @@ export function App() {
           onStart={startSharing}
           onLeave={stopSharing}
           onClose={() => setSharing(false)}
+        />
+      )}
+      {toolsHub !== null && (
+        <ToolsHub
+          hasDocument={!!src}
+          initialTool={toolsHub || undefined}
+          onClose={() => setToolsHub(null)}
+          ctx={{
+            getBytes: async () => {
+              const b = await api.current?.getBytes();
+              if (!b) throw new Error('No document is open.');
+              return b;
+            },
+            baseName: (title || 'document').replace(/\.pdf$/i, ''),
+            pageCount: api.current?.pageCount() ?? 0,
+            currentPage: api.current?.getViewState()?.page ?? 1,
+            replaceDocument: (bytes) => onDocumentReplaced(bytes),
+            download: (data, fileName) => {
+              const blob = data instanceof Blob ? data : new Blob([data.slice().buffer as ArrayBuffer], { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = fileName;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 30_000);
+            },
+            close: () => setToolsHub(null),
+          }}
         />
       )}
       {pageFurniture && (

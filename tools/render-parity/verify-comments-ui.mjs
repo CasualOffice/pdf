@@ -108,6 +108,12 @@ try {
     await page.waitForTimeout(300);
     const marker = page.locator('[data-testid=comment-marker]');
     assert((await marker.count()) >= 1, 'anchored comment shows an on-page marker');
+    {
+      const mb = await marker.first().boundingBox();
+      const pb = await pg.boundingBox();
+      const rel = (mb.y - pb.y) / pb.height;
+      assert(rel > 0.12 && rel < 0.32, `marker sits at the selected text (rel top ${rel.toFixed(2)}, selection at ~0.22)`);
+    }
     await page.locator('[aria-label="Comments & annotations"]').click(); // close panel
     await page.waitForTimeout(200);
     await marker.first().click();

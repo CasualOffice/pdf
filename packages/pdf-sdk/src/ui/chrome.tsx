@@ -53,7 +53,7 @@ import { useExportCapability } from '@embedpdf/plugin-export/react';
 import { useRenderCapability } from '@embedpdf/plugin-render/react';
 import { IconButton } from './IconButton';
 import { Icon, type IconName } from './icons';
-import type { Mode, CasualPdfApi, OutlineNode, CollabConfig, Identity, TaskId, TaskAction } from '../modes';
+import type { Mode, CasualPdfApi, OutlineNode, CollabConfig, Identity, TaskId, TaskAction, ViewState } from '../modes';
 import { useCollab } from '../use-collab';
 import { useComments, type CommentsState } from '../use-comments';
 import { useSigning, type SigningState, type NewRecipient } from '../use-signing';
@@ -64,6 +64,7 @@ import type { FormCapabilityLike } from '../form-binding';
 import { initials, type Peer } from '../presence';
 import type { AnnotationData } from '../model';
 import type { PdfTextRun } from '../textedit-pdfium';
+import { useScrollState, useViewStateContinuity } from './view-state';
 import './viewer.css';
 
 const ROOT_ID = 'cpdf-root';
@@ -615,7 +616,8 @@ function TextEditLayer({
       .then(({ listTextRuns }) => listTextRuns(bytes, pageIndex))
       .then((r) => {
         if (!cancelled) {
-          setRuns(r);
+          // Symbol / icon / emoji runs are left untouched (never rewritten).
+          setRuns(r.filter((x) => x.editable));
           if (!firstRunsDoneRef.current) {
             firstRunsDoneRef.current = true;
             onReady?.();
@@ -1601,21 +1603,24 @@ function ZoomMenu({ pct, zoomApi }: { pct: number; zoomApi: ReturnType<typeof us
 function BottomBar({
   documentId,
   redacting,
+  scrollDir,
+  onScrollDir,
 }: {
   documentId: string;
   redacting?: boolean;
+  scrollDir: 'vertical' | 'horizontal';
+  onScrollDir: (d: 'vertical' | 'horizontal') => void;
 }) {
   const { state: zoom, provides: zoomApi } = useZoom(documentId);
-  const { state: scroll, provides: scrollApi } = useScroll(documentId);
+  const { provides: scrollApi } = useScroll(documentId);
+  const scroll = useScrollState(documentId);
   const { provides: scrollCap } = useScrollCapability();
   const { provides: rotateApi } = useRotate(documentId);
   const { spreadMode, provides: spreadApi } = useSpread(documentId);
   const { state: fs, provides: fsApi } = useFullscreen();
   const { isPanning, provides: panApi } = usePan(documentId);
-  const [horizontal, setHorizontal] = useState(false);
-  // A document swap (organize / redaction rebuild → new id) resets scrolling to
-  // the default vertical strategy; keep the toggle's state in sync.
-  useEffect(() => setHorizontal(false), [documentId]);
+  // Owned by the Viewer so a document swap re-applies it (view-state.ts).
+  const horizontal = scrollDir === 'horizontal';
   // Page-number field: a draft while the user types (null = show current page).
   const [pageDraft, setPageDraft] = useState<string | null>(null);
 
@@ -1674,7 +1679,7 @@ function BottomBar({
           active={horizontal}
           onClick={() => {
             const next = !horizontal;
-            setHorizontal(next);
+            onScrollDir(next ? 'horizontal' : 'vertical');
             scrollCap?.setScrollStrategy(next ? ScrollStrategy.Horizontal : ScrollStrategy.Vertical, documentId);
           }}
         />
@@ -1980,6 +1985,9 @@ function CommentThreadCard({
   );
 }
 
+const ANNO_PAGE = 200;
+/** Byte budget for the per-session text-edit undo stack (whole-document copies). */
+const TEXT_EDIT_UNDO_BYTES = 256 * 1024 * 1024;
 function CommentsSidebar({
   documentId,
   comments,
@@ -2006,6 +2014,9 @@ function CommentsSidebar({
   void anno; // re-read the annotation index on any change
   const [draft, setDraft] = useState('');
   const [showResolved, setShowResolved] = useState(false);
+  // The annotation index renders a page at a time — a document with thousands of
+  // annotations used to mount every row on open.
+  const [annoLimit, setAnnoLimit] = useState(ANNO_PAGE);
   const [flash, setFlash] = useState<string | null>(null);
   // Scroll to + briefly highlight a thread when its on-page marker is clicked.
   useEffect(() => {
@@ -2120,7 +2131,7 @@ function CommentsSidebar({
         {annos.length > 0 && (
           <div className="cpdf__anno-index">
             <div className="cpdf__anno-index-head">Annotations</div>
-            {annos.map((a) => {
+            {annos.slice(0, annoLimit).map((a) => {
               const m = annoMeta(a.object, scope?.findToolForAnnotation(a.object)?.id);
               return (
                 <button
@@ -2137,6 +2148,11 @@ function CommentsSidebar({
                 </button>
               );
             })}
+            {annos.length > annoLimit && (
+              <button type="button" className="cpdf__comment-resolved-toggle" onClick={() => setAnnoLimit((n) => n + ANNO_PAGE)}>
+                Show more ({annos.length - annoLimit} more)
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -2169,9 +2185,11 @@ function CommentMarkersLayer({
   return (
     <div className="cpdf__comment-markers" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
       {onPage.map((t) => {
-        const [x0, , , y1] = t.rect as [number, number, number, number];
+        // Selection rects are page points with a TOP-LEFT origin (same space as
+        // annotation rects) — no y-flip, or a low selection pins near the top.
+        const [x0, y0] = t.rect as [number, number, number, number];
         const left = Math.max(0, Math.min(100, (x0 / size.width) * 100));
-        const top = Math.max(0, Math.min(100, (1 - y1 / size.height) * 100));
+        const top = Math.max(0, Math.min(100, (y0 / size.height) * 100));
         return (
           <button
             key={t.root.id}
@@ -2717,7 +2735,9 @@ function OrganizeOverlay({
             >
               <div className="cpdf__organize-thumb">
                 <div className="cpdf__organize-rot" style={{ transform: `rotate(${it.rot}deg)` }}>
-                  <RenderLayer documentId={documentId} pageIndex={it.src} scale={0.5} aria-label={`Page ${it.src + 1}`} />
+                  <LazyRender root={gridRef}>
+                    <RenderLayer documentId={documentId} pageIndex={it.src} scale={0.5} aria-label={`Page ${it.src + 1}`} />
+                  </LazyRender>
                 </div>
                 {isSel && (
                   <span className="cpdf__organize-check" aria-hidden="true">
@@ -2732,6 +2752,24 @@ function OrganizeOverlay({
       </div>
     </div>
   );
+}
+
+/* Mount `children` only while near the scroll viewport (and keep them once
+   seen). The organize grid used to render EVERY page bitmap up front — 500
+   page renders queued on the engine for a 500-page document, starving the main
+   viewer; now only the visible rows (+ one screen of margin) render. */
+function LazyRender({ root, children }: { root: React.RefObject<HTMLElement>; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === 'undefined') { setSeen(true); return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); } }, { root: root.current, rootMargin: '100% 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root, seen]);
+  return <div ref={ref} style={{ width: '100%', height: '100%' }}>{seen ? children : null}</div>;
 }
 
 /* ── E-signature: draw or type a signature, then place it on the page ─────────
@@ -3077,6 +3115,7 @@ export function Viewer({
   headerEnd,
   initialTask = 'read',
   aiPanel,
+  initialViewState,
 }: {
   documentId: string;
   mode: Mode;
@@ -3099,11 +3138,16 @@ export function Viewer({
   initialTask?: TaskId;
   /** Host-rendered "Ask AI" panel, shown as a tab of the right panel. */
   aiPanel?: ReactNode;
+  /** View to restore on the first document (host remount carry-over). */
+  initialViewState?: Partial<ViewState>;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
-  const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  const [rightPanel, setRightPanel] = useState<RightPanel>(() => initialViewState?.rightPanel ?? null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [leftPanel, setLeftPanel] = useState<LeftPanel>(null);
+  const [leftPanel, setLeftPanel] = useState<LeftPanel>(() => initialViewState?.leftPanel ?? null);
+  // Scroll direction is the user's choice, not per-document: it lives here (not
+  // in the view bar) so an in-place document swap can re-apply it.
+  const [scrollDir, setScrollDir] = useState<'vertical' | 'horizontal'>(() => initialViewState?.scroll ?? 'vertical');
   // Pending comment anchor captured from a text selection (page + rect in page
   // points) → the next comment posted in the panel anchors to it, not the page.
   const [commentAnchor, setCommentAnchor] = useState<{ page: number; rect: [number, number, number, number] } | null>(null);
@@ -3149,9 +3193,6 @@ export function Viewer({
   onDocumentReplacedRef.current = onDocumentReplaced;
   const onDocumentUpdatedRef = useRef(onDocumentUpdated);
   onDocumentUpdatedRef.current = onDocumentUpdated;
-  // In-place reloads (openDocumentBuffer) mint a new document — come back to the
-  // page the user was on instead of jumping to page 1.
-  const restorePageRef = useRef<number | null>(null);
   // Monotonically increasing id for redaction marks — stable identity for React
   // keys and filter-by-id (avoids reference-equality issues after state updates).
   const redactIdCounter = useRef(0);
@@ -3188,8 +3229,17 @@ export function Viewer({
   // non-text content). Text is the common case, so it's the default.
   const [redactMode, setRedactMode] = useState<'text' | 'flatten'>('text');
   const toggleLeft = (p: 'thumbs' | 'outline' | 'comments' | 'signatures') => setLeftPanel((cur) => (cur === p ? null : p));
-  const { state: docScroll, provides: scrollProvides } = useScroll(documentId);
-  const totalPages = docScroll?.totalPages ?? 0;
+  const { provides: scrollProvides } = useScroll(documentId);
+  const docScroll = useScrollState(documentId);
+  const totalPages = docScroll.totalPages;
+  // Zoom, position, rotation, spread and scroll direction survive every
+  // in-place document swap (text edit, organize, redaction, form fill, OCR) and
+  // — via getViewState/initialViewState — a host remount. See view-state.ts.
+  const { getViewState } = useViewStateContinuity({ documentId, initial: initialViewState, scrollDir });
+  const getViewStateRef = useRef(getViewState);
+  getViewStateRef.current = getViewState;
+  const panelsRef = useRef({ leftPanel, rightPanel });
+  panelsRef.current = { leftPanel, rightPanel };
   const { provides: bookmarkCap } = useBookmarkCapability();
 
   const { state: anno, provides: annoApi } = useAnnotation(documentId);
@@ -3392,6 +3442,10 @@ export function Viewer({
         const ab = await exportCap.saveAsCopy().toPromise();
         return ab ? new Uint8Array(ab) : null;
       },
+      getViewState: () => {
+        const v = getViewStateRef.current();
+        return v ? { ...v, ...panelsRef.current } : { ...panelsRef.current };
+      },
       // ── Read / navigation surface (Phase A0 — AI DocOps tool bridge) ─────────
       pageCount: () => docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0,
       gotoPage: (pageIndex) => scrollProvidesRef.current?.scrollToPage({ pageNumber: Math.max(1, pageIndex + 1) }),
@@ -3554,7 +3608,6 @@ export function Viewer({
         // Swap the document IN PLACE (no viewer remount): patches stay up until
         // the new pages render, the page position is restored, then the host
         // records the bytes. Nothing visibly re-renders.
-        restorePageRef.current = docScroll?.currentPage ?? null;
         const done = onDocumentUpdatedRef.current;
         if (syncedBytesRef.current === b) { clearPatches(); done?.(b); }
         else {
@@ -3739,12 +3792,6 @@ export function Viewer({
       return { ...cur, [pageIndex]: url };
     });
   };
-  useEffect(() => {
-    const pg = restorePageRef.current;
-    if (!pg || !scrollProvides || pg <= 1) return;
-    restorePageRef.current = null;
-    scrollProvides.scrollToPage({ pageNumber: pg });
-  }, [documentId, scrollProvides]);
   // Search runs against the viewer's loaded document, which doesn't include text
   // edits yet (they're repainted per page). Opening Find syncs ONCE: load the
   // edited bytes, then drop the patches (the reloaded pages show the edits).
@@ -3754,7 +3801,6 @@ export function Viewer({
     const b = editBytesRef.current;
     if (!b || syncedBytesRef.current === b || !docCapRef.current) return;
     syncedBytesRef.current = b;
-    restorePageRef.current = docScroll?.currentPage ?? null;
     void docCapRef.current
       .openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true })
       .toPromise()
@@ -3880,8 +3926,11 @@ export function Viewer({
       // Push pre-commit bytes onto the per-session undo stack (cap at 20 to bound memory).
       const prev = editBytesRef.current;
       if (prev) {
-        textEditUndoStackRef.current.push(prev);
-        if (textEditUndoStackRef.current.length > 20) textEditUndoStackRef.current.shift();
+        const stack = textEditUndoStackRef.current;
+        stack.push(prev);
+        // Bound by count AND bytes: 20 full copies of a 60 MB scan is 1.2 GB.
+        const total = () => stack.reduce((n, b) => n + b.byteLength, 0);
+        while (stack.length > 20 || (stack.length > 1 && total() > TEXT_EDIT_UNDO_BYTES)) stack.shift();
       }
       textEditRedoStackRef.current = []; // new commit forks the redo branch
       editBytesRef.current = out; setEditBytes(out); // updated bytes for the next commit
@@ -3996,6 +4045,9 @@ export function Viewer({
   // C-4: use refs (not state) to read editDirty/editBytes so this effect never
   // stales — adding them as deps would cause it to re-fire on every commit.
   useEffect(() => {
+    // A selection never survives a mode switch (its colour bar would float over
+    // the page in View, and reappear stale when coming back to Edit).
+    annoApi?.deselectAnnotation();
     if (mode === 'view') {
       // Preserve any text edits made before the mode switch.
       if (editDirtyRef.current && editBytesRef.current && onDocumentReplacedRef.current) {
@@ -4063,6 +4115,13 @@ export function Viewer({
     return annoApi.onAnnotationEvent((ev) => {
       if (ev.type === 'create' && REVERT_AFTER_CREATE.has(annoApi.getActiveTool()?.id ?? '')) {
         annoApi.setActiveTool(null);
+      }
+      // Text markups (highlight/underline/strike/squiggly) are done once made:
+      // don't leave them selected with a colour bar hovering over the text —
+      // the next click/drag should mark more text, like Acrobat/Preview.
+      const t = (ev as { annotation?: { type?: number } }).annotation?.type;
+      if (ev.type === 'create' && t != null && Object.values(MARKUP_SUBTYPE).includes(t)) {
+        setTimeout(() => annoApi.deselectAnnotation(), 0);
       }
     });
   }, [annoApi]);
@@ -4262,7 +4321,6 @@ export function Viewer({
       const lines = pages.reduce((a, p) => a + p.lines.length, 0);
       // Apply in place (no remount): same page, the scan looks identical, but its
       // words are now searchable, selectable and readable by the AI + screen readers.
-      restorePageRef.current = docScroll?.currentPage ?? null;
       await docCap.openDocumentBuffer({ buffer: out.slice().buffer as ArrayBuffer, name: 'ocr.pdf', autoActivate: true }).toPromise();
       if (onDocumentUpdatedRef.current) onDocumentUpdatedRef.current(out);
       else onDocumentReplacedRef.current?.(out);
@@ -4412,11 +4470,11 @@ export function Viewer({
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}
           <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomwrap">
-            <Viewport documentId={documentId} className="cpdf__viewport" tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
+            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
-                  <PagePointerProvider documentId={documentId} pageIndex={pageIndex} className="cpdf__page" style={{ width, height, position: 'relative' }}>
+                  <PagePointerProvider documentId={documentId} pageIndex={pageIndex} data-page-index={pageIndex} className="cpdf__page" style={{ width, height, position: 'relative' }}>
                     {/* EmbedPDF types RenderLayer props as HTMLAttributes (no `alt`),
                         so name the rendered page image via aria-label for WCAG image-alt. */}
                     <RenderLayer documentId={documentId} pageIndex={pageIndex} aria-label={`Page ${pageIndex + 1}`} />
@@ -4541,7 +4599,7 @@ export function Viewer({
           )}
 
         </div>
-        {!presenting && <BottomBar documentId={documentId} redacting={redacting} />}
+        {!presenting && <BottomBar documentId={documentId} redacting={redacting} scrollDir={scrollDir} onScrollDir={setScrollDir} />}
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {searchOpen && (
           <SearchPanel
