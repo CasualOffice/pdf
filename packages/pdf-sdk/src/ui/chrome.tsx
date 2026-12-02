@@ -1981,6 +1981,9 @@ function CommentThreadCard({
   );
 }
 
+const ANNO_PAGE = 200;
+/** Byte budget for the per-session text-edit undo stack (whole-document copies). */
+const TEXT_EDIT_UNDO_BYTES = 256 * 1024 * 1024;
 function CommentsSidebar({
   documentId,
   comments,
@@ -2007,6 +2010,9 @@ function CommentsSidebar({
   void anno; // re-read the annotation index on any change
   const [draft, setDraft] = useState('');
   const [showResolved, setShowResolved] = useState(false);
+  // The annotation index renders a page at a time — a document with thousands of
+  // annotations used to mount every row on open.
+  const [annoLimit, setAnnoLimit] = useState(ANNO_PAGE);
   const [flash, setFlash] = useState<string | null>(null);
   // Scroll to + briefly highlight a thread when its on-page marker is clicked.
   useEffect(() => {
@@ -2121,7 +2127,7 @@ function CommentsSidebar({
         {annos.length > 0 && (
           <div className="cpdf__anno-index">
             <div className="cpdf__anno-index-head">Annotations</div>
-            {annos.map((a) => {
+            {annos.slice(0, annoLimit).map((a) => {
               const m = annoMeta(a.object, scope?.findToolForAnnotation(a.object)?.id);
               return (
                 <button
@@ -2138,6 +2144,11 @@ function CommentsSidebar({
                 </button>
               );
             })}
+            {annos.length > annoLimit && (
+              <button type="button" className="cpdf__comment-resolved-toggle" onClick={() => setAnnoLimit((n) => n + ANNO_PAGE)}>
+                Show more ({annos.length - annoLimit} more)
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -2718,7 +2729,9 @@ function OrganizeOverlay({
             >
               <div className="cpdf__organize-thumb">
                 <div className="cpdf__organize-rot" style={{ transform: `rotate(${it.rot}deg)` }}>
-                  <RenderLayer documentId={documentId} pageIndex={it.src} scale={0.5} aria-label={`Page ${it.src + 1}`} />
+                  <LazyRender root={gridRef}>
+                    <RenderLayer documentId={documentId} pageIndex={it.src} scale={0.5} aria-label={`Page ${it.src + 1}`} />
+                  </LazyRender>
                 </div>
                 {isSel && (
                   <span className="cpdf__organize-check" aria-hidden="true">
@@ -2733,6 +2746,24 @@ function OrganizeOverlay({
       </div>
     </div>
   );
+}
+
+/* Mount `children` only while near the scroll viewport (and keep them once
+   seen). The organize grid used to render EVERY page bitmap up front — 500
+   page renders queued on the engine for a 500-page document, starving the main
+   viewer; now only the visible rows (+ one screen of margin) render. */
+function LazyRender({ root, children }: { root: React.RefObject<HTMLElement>; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === 'undefined') { setSeen(true); return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); } }, { root: root.current, rootMargin: '100% 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root, seen]);
+  return <div ref={ref} style={{ width: '100%', height: '100%' }}>{seen ? children : null}</div>;
 }
 
 /* ── E-signature: draw or type a signature, then place it on the page ─────────
@@ -3881,8 +3912,11 @@ export function Viewer({
       // Push pre-commit bytes onto the per-session undo stack (cap at 20 to bound memory).
       const prev = editBytesRef.current;
       if (prev) {
-        textEditUndoStackRef.current.push(prev);
-        if (textEditUndoStackRef.current.length > 20) textEditUndoStackRef.current.shift();
+        const stack = textEditUndoStackRef.current;
+        stack.push(prev);
+        // Bound by count AND bytes: 20 full copies of a 60 MB scan is 1.2 GB.
+        const total = () => stack.reduce((n, b) => n + b.byteLength, 0);
+        while (stack.length > 20 || (stack.length > 1 && total() > TEXT_EDIT_UNDO_BYTES)) stack.shift();
       }
       textEditRedoStackRef.current = []; // new commit forks the redo branch
       editBytesRef.current = out; setEditBytes(out); // updated bytes for the next commit

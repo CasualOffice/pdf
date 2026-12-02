@@ -167,6 +167,15 @@ import { HistoryPluginPackage } from '@embedpdf/plugin-history/react';
 import { ExportPluginPackage } from '@embedpdf/plugin-export/react';
 import { TilingPluginPackage } from '@embedpdf/plugin-tiling/react';
 import { Viewer } from './ui/chrome';
+// The engine's PDFium wasm is served from OUR bundle (hashed, HTTP-cached, offline
+// in desktop) — the EmbedPDF default fetches 4.6 MB from jsdelivr on every cold
+// load, which dominated time-to-first-page and failed offline. It's the same
+// @embedpdf/pdfium build the text-edit path already loads, so one download serves both.
+import pdfiumWasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
+// Absolute: the engine runs in a worker, where a page-relative URL wouldn't resolve.
+const ENGINE_CONFIG = {
+  wasmUrl: typeof document !== 'undefined' ? new URL(pdfiumWasmUrl, document.baseURI).href : pdfiumWasmUrl,
+};
 import { Icon } from './ui/icons';
 import './ui/viewer.css';
 import type { CasualPdfProps, Mode } from './modes';
@@ -264,7 +273,7 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
 }
 
 export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, className, style }: CasualPdfProps) {
-  const { engine, isLoading, error } = usePdfiumEngine();
+  const { engine, isLoading, error } = usePdfiumEngine(ENGINE_CONFIG);
   // Clamp the requested mode to what the role permits (defense-in-depth — the
   // collab server is the real enforcer). A viewer asked to `edit` renders `view`.
   const effectiveMode = role ? clampMode(mode, role) : mode;
