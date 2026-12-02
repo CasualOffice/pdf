@@ -63,6 +63,9 @@ export interface TaskAction {
   /** Where the action is surfaced: 'sign' → the Sign ▾ menu; every action is
    *  also listed in the ⌘K palette under `group`. */
   task: TaskId;
+  /** All tools category: 'edit' | 'comment' | 'sign' | 'organize' | 'protect' |
+   *  'convert' | 'optimize' | 'hub' (the footer link). Defaults: 'sign' tasks → 'sign'. */
+  category?: string;
   /** Palette group label (defaults from `task`). */
   group?: string;
   id: string;
@@ -278,6 +281,8 @@ export interface CasualPdfProps {
    *  logo, file name…). With `headerEnd`, lets the host merge its app bar into
    *  the editor header so there is ONE top bar, not two. */
   headerStart?: ReactNode;
+  /** Host document-name block, centred in the top bar (Acrobat layout). */
+  headerTitle?: ReactNode;
   /** Host content for the END of the header row (Share, Download, account…). */
   headerEnd?: ReactNode;
   /** Task tab to open on (e.g. a welcome-screen "Sign a PDF" shortcut). */

@@ -865,14 +865,14 @@ export function App() {
     { task: 'read', ...hostCmd.theme },
     { task: 'read', ...hostCmd.shortcuts },
     { task: 'read', ...hostCmd.about },
-    { task: 'pages', ...hostCmd.insertPdf },
-    { task: 'pages', ...hostCmd.furniture },
+    { task: 'pages', category: 'organize', ...hostCmd.insertPdf },
+    { task: 'pages', category: 'edit', ...hostCmd.furniture },
     // Certify is a signature → it also sits in the Sign ▾ menu. Restrict is
     // protection, not signing: Protect menu + ⌘K + the tools hub own it.
-    { task: 'sign', ...hostCmd.certify, label: 'Certify…' },
-    { task: 'read', ...hostCmd.restrict },
-    { task: 'pages', ...hostCmd.allTools },
-    ...TOOLS.map((t): TaskAction => ({ task: 'pages', group: 'Tools', id: `tool-${t.id}`, label: `${t.title}…`, icon: t.icon as TaskAction['icon'], title: t.description, onSelect: () => setToolsHub(t.id) })),
+    { task: 'sign', category: 'sign', ...hostCmd.certify, label: 'Certify with digital ID…' },
+    { task: 'read', category: 'protect', ...hostCmd.restrict },
+    { task: 'pages', category: 'hub', ...hostCmd.allTools, label: 'Open the tools hub…' },
+    ...TOOLS.map((t): TaskAction => ({ task: 'pages', group: 'Tools', category: t.category === 'security' ? 'protect' : t.category, id: `tool-${t.id}`, label: `${t.title}…`, icon: t.icon as TaskAction['icon'], title: t.description, onSelect: () => setToolsHub(t.id) })),
   ];
   const item = (c: { label: string; keys?: string; disabled?: boolean; onSelect: () => void }, extra?: Partial<MenuItemDef>): MenuItemDef =>
     ({ label: c.label, shortcut: c.keys, disabled: c.disabled, onSelect: c.onSelect, ...extra });
@@ -1013,9 +1013,17 @@ export function App() {
       items: () => menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), { heading: m.label }, ...menuItemsOf(m)]),
     },
   ];
+  // Acrobat layout: Menu + logo at the start, the document name centred,
+  // Share · Download · theme · account at the end.
   const headerStart = (
     <>
+      <div className="appbar__menus"><MenuBar menus={compactMenu} /></div>
       <img className="appbar__logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="" width={24} height={24} />
+    </>
+  );
+  const headerTitle = (
+    <div className="appbar__doc">
+      <Icon name="file" size={16} />
       <input
         className="appbar__title"
         value={title}
@@ -1023,12 +1031,11 @@ export function App() {
         spellCheck={false}
         aria-label="Document name"
         readOnly={!src}
+        size={Math.max(8, Math.min(40, (title || 'Untitled document').length + 1))}
         onChange={(e) => { setTitle(e.target.value); if (src) markEdited(); }}
         onFocus={(e) => src && e.target.select()}
       />
       {dirty && <span className="appbar__dirty" aria-label="Unsaved changes" title="Unsaved changes" />}
-      <div className="appbar__menus appbar__menus--full"><MenuBar menus={menus} /></div>
-      <div className="appbar__menus appbar__menus--compact"><MenuBar menus={compactMenu} /></div>
       {src && (signatureStatus === 'certified' || signatureStatus === 'signed') && (
         <button
           type="button"
@@ -1040,21 +1047,20 @@ export function App() {
           {signatureStatus === 'certified' ? 'Certified' : 'Signed'}
         </button>
       )}
-    </>
+    </div>
   );
-  // Secondary actions first, the primary (Download) rightmost — then account.
   const headerEnd = (
     <>
       {src && collabAvailable && (
         <button
           type="button"
-          className="appbar__quick"
+          className="appbar__quick appbar__quick--dark"
           aria-label={collab ? 'Co-editing active — get the invite link' : 'Share for co-editing'}
           title={collab ? 'Co-editing active — get the invite link' : 'Share for co-editing'}
           data-testid="share-button"
           onClick={() => setSharing(true)}
         >
-          <Icon name="send" size={16} />
+          <Icon name="share" size={16} />
           <span>{collab ? 'Sharing' : 'Share'}</span>
         </button>
       )}
@@ -1076,8 +1082,7 @@ export function App() {
           <span>{desktop ? 'Save' : 'Download'}</span>
         </button>
       )}
-      <span className="appbar__sep" aria-hidden="true" />
-      <button type="button" className="appbar__icon" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={toggleTheme}>
+      <button type="button" className="appbar__icon appbar__theme" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={toggleTheme}>
         <Icon name={dark ? 'sun' : 'moon'} size={20} />
       </button>
       <div className="appbar__avatar" aria-hidden="true">S</div>
@@ -1089,9 +1094,10 @@ export function App() {
       {/* No document → a plain app bar. With a document, the same pieces are
           handed to the editor so it renders ONE header (start · tasks · end). */}
       {!src && (
-        <header className="appbar">
-          <div className="appbar__left">{headerStart}</div>
-          <div className="appbar__actions">{headerEnd}</div>
+        <header className="cpdf__head appbar--welcome">
+          <div className="cpdf__head-start">{headerStart}</div>
+          <div className="cpdf__head-title">{headerTitle}</div>
+          <div className="cpdf__head-end">{headerEnd}</div>
         </header>
       )}
 
@@ -1220,6 +1226,7 @@ export function App() {
               actions={taskActions}
               initialTask={startTask}
               headerStart={headerStart}
+              headerTitle={headerTitle}
               headerEnd={headerEnd}
               onRequestOpen={openDocument}
               onPasswordAccepted={(password) => setOpenedWithPassword({ src: srcRef.current, password })}

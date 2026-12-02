@@ -2338,49 +2338,6 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   .cpdf__bottom span.cpdf__opt:not(.cpdf__sep) { display: none; }
 }
 
-/* ═══ Responsive (container queries) — kept LAST so they win the cascade. ═══ */
-/* < 1280px editor: markup tools drop their words (tooltip + aria-label stay). */
-@container cpdf (max-width: 79.99rem) {
-  .cpdf__strip-group[aria-label='Markup'] .cpdf__tool-label { display: none; }
-  .cpdf__strip-group[aria-label='Markup'] .cpdf__tool[data-labelled='true'] { padding: 0 0.375rem; }
-}
-/* < 900px: every tool icon-only; side panels overlay instead of squeezing. */
-@container cpdf (max-width: 56.25rem) {
-  .cpdf__tool-label { display: none; }
-  .cpdf__tool[data-labelled='true'] { padding: 0 0.375rem; }
-  .cpdf__searchbox span, .cpdf__searchbox kbd { display: none; }
-  .cpdf__searchbox { flex: none; width: var(--control-h, 2rem); padding: 0; justify-content: center; }
-
-  .cpdf__modeswitch-btn span { display: none; }
-  .cpdf__panel {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 3rem;
-    z-index: 30;
-    width: min(18.75rem, 85%);
-    box-shadow: var(--shadow-4);
-  }
-  .cpdf__rightpanel {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    z-index: 30;
-    width: min(20rem, 90%);
-    box-shadow: var(--shadow-4);
-  }
-}
-/* Phones: the rail becomes a short strip, the right panel a bottom sheet. */
-@container cpdf (max-width: 35rem) {
-  .cpdf__header { gap: var(--space-2, 0.5rem); }
-  .cpdf__main { flex-direction: column; }
-  .cpdf__navrail { flex-direction: row; width: auto; height: auto; padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem); border-right: 0; border-bottom: 1px solid var(--color-border, #e2e5ea); }
-  .cpdf__panel { left: 0; top: 2.75rem; }
-  .cpdf__rightpanel { top: auto; left: 0; width: auto; max-height: 60%; border-left: 0; border-top: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-lg, 0.75rem) var(--radius-lg, 0.75rem) 0 0; }
-  .cpdf__bottom .cpdf__opt { display: none; }
-}
-
 /* ── Keyboard & focus (audit family C) ──────────────────────────────────────
    Inputs that drop their own outline get a ring on their container instead, so
    every focusable shows where focus is. */
@@ -2485,37 +2442,6 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 .cpdf--error { display: flex; flex-direction: column; height: 100%; }
 .cpdf--error > .cpdf__status { flex: 1; }
 
-/* ═══ Chrome-parity single bar (2026-12-02) ══════════════════════════════════
-   ONE slim top bar: sidebar toggle + document · page / zoom / fit / rotate ·
-   core annotate tools · undo/redo · find / comments / ⋮ More / mode / host.
-   Everything else lives in ⋮ More, the ☰ Menu and ⌘K. */
-.cpdf__bar { gap: var(--space-2, 0.5rem); height: 3rem; }
-.cpdf__bar .cpdf__header-start { flex: 1 1 0; min-width: 0; }
-.cpdf__bar .cpdf__header-end { flex: 1 1 0; min-width: max-content; gap: 0.125rem; }
-.cpdf__bar .cpdf__strip {
-  flex: 0 1 auto;
-  min-width: 0;
-  height: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  overflow: visible;
-}
-.cpdf__bar .cpdf__strip-tools { flex: 0 1 auto; }
-.cpdf__bar .cpdf__tool-label { display: none; }
-.cpdf__bar .cpdf__tool { padding: 0 0.375rem; }
-.cpdf__viewctl { display: flex; align-items: center; gap: 0.125rem; flex: none; }
-.cpdf__viewctl .cpdf__pagebox { display: inline-flex; align-items: center; gap: 0.25rem; }
-/* Mode: icon-only segmented control (labels in tooltip + accessible name). */
-.cpdf__bar .cpdf__modeswitch-btn > span { display: none; }
-.cpdf__bar .cpdf__modeswitch-btn { padding: 0 0.4375rem; }
-/* Host app menus collapse to the single ☰ Menu inside the editor. */
-.cpdf .appbar__menus--full { display: none; }
-.cpdf .appbar__menus--compact { display: flex; }
-@container cpdf (max-width: 56rem) {
-  .cpdf__bar .appbar__quick > span { display: none; }
-}
-
 /* Selection quick bar (select text → one click = highlighted). */
 .cpdf__selbar-swatch {
   width: 1.5rem;
@@ -2531,3 +2457,352 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 .cpdf__wbtn--quick { width: 1.75rem; height: 1.75rem; }
 .cpdf__wbtn--quick span { width: 0.875rem; }
 .cpdf__opbtn--quick { flex: none; min-width: 1.75rem; height: 1.75rem; padding: 0 0.25rem; }
+
+/* ═══ Acrobat workspace ════════════════════════════════════════════════════
+   Top bar · All tools panel · floating quick-action toolbar · right rail.
+   Measured against the live Acrobat web editor at 1440 px: 56 px top bar,
+   ~272 px tools panel with 40 px rows, 40 px-wide quick toolbar with 32 px
+   buttons (active = filled accent), ~48 px right rail with page navigation +
+   zoom docked at its bottom. Spectrum 2 type: 14 px body, 16 px bold titles,
+   12 px uppercase section headings. */
+
+/* ── Top bar ─────────────────────────────────────────────────────────────── */
+.cpdf__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  flex: none;
+  box-sizing: border-box;
+  height: var(--bar-h, 3.5rem);
+  padding: 0 var(--space-3, 0.75rem) 0 var(--space-2, 0.5rem);
+  background: var(--color-surface, #fff);
+  border-bottom: 1px solid var(--color-border, #e1e1e1);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  color: var(--color-text, #222);
+  container: head / inline-size;
+}
+.cpdf__head-start,
+.cpdf__head-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  flex: none;
+}
+.cpdf__head-start > *,
+.cpdf__head-end > * { flex: none; }
+.cpdf__head-title {
+  display: flex;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cpdf__tabs {
+  display: flex;
+  align-self: stretch;
+  flex: none;
+  gap: var(--space-1, 0.25rem);
+  padding-left: var(--space-2, 0.5rem);
+  border-left: 1px solid var(--color-border, #e1e1e1);
+  margin: 0.875rem 0;
+}
+.cpdf__tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin: -0.875rem 0;
+  padding: 0 var(--space-3, 0.75rem);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary, #4b4b4b);
+  font: 400 var(--text-sm, 0.875rem)/1 var(--font-sans, system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cpdf__tab:hover { color: var(--color-text, #222); }
+.cpdf__tab[aria-pressed='true'] { color: var(--color-text, #222); font-weight: 600; }
+.cpdf__tab[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  left: var(--space-3, 0.75rem);
+  right: var(--space-3, 0.75rem);
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-text, #222);
+}
+.cpdf__tab:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: -4px; border-radius: 6px; }
+.cpdf__findtools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  height: 2rem;
+  padding: 0 var(--space-2, 0.5rem);
+  border: 0;
+  border-radius: var(--radius-pill, 999px);
+  background: transparent;
+  color: var(--color-text, #222);
+  font: 400 var(--text-sm, 0.875rem)/1 var(--font-sans, system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cpdf__findtools:hover { background: var(--color-hover, rgba(0, 0, 0, 0.06)); }
+.cpdf__findtools:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 2px; }
+.cpdf__head .cpdf__modeswitch { height: 2rem; border-radius: var(--radius-pill, 999px); }
+.cpdf__head .cpdf__modeswitch-btn { border-radius: var(--radius-pill, 999px); font-size: var(--text-sm, 0.875rem); }
+
+/* Responsive to the EDITOR width (embeddable): labels go first, then tabs. */
+@container head (max-width: 82rem) {
+  .cpdf__findtools-label { display: none; }
+  .cpdf__findtools { width: 2rem; justify-content: center; padding: 0; }
+}
+@container head (max-width: 74rem) {
+  .cpdf__head .cpdf__modeswitch-btn span { display: none; }
+  .cpdf__head .cpdf__modeswitch-btn { padding: 0 0.5rem; }
+}
+@container head (max-width: 62rem) {
+  .cpdf__tab:not([data-tab='all']) { display: none; }
+}
+@container head (max-width: 34rem) {
+  .cpdf__tabs { border-left: 0; padding-left: 0; }
+  .cpdf__tab { padding: 0 0.5rem; }
+  .cpdf__tab[aria-pressed="true"]::after { left: 0.5rem; right: 0.5rem; }
+}
+
+/* ── Main: tools panel · stage · dock · rail ──────────────────────────────── */
+.cpdf__main { position: relative; }
+.cpdf__toolpanel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--toolpanel-w, 17rem);
+  min-height: 0;
+  background: var(--color-surface, #fff);
+  border-right: 1px solid var(--color-border, #e1e1e1);
+  color: var(--color-text, #222);
+}
+.cpdf__tp-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1, 0.25rem);
+  flex: none;
+  min-height: 3.25rem;
+  padding: 0 var(--space-2, 0.5rem) 0 var(--space-4, 1rem);
+}
+.cpdf__tp-head:has(.cpdf__tp-back) { padding-left: var(--space-1, 0.25rem); }
+.cpdf__tp-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 700 1rem/1.25 var(--font-sans, system-ui, sans-serif);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cpdf__tp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-2, 0.5rem) var(--space-3, 0.75rem); }
+.cpdf__tp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.cpdf__tp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 var(--space-2, 0.5rem);
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-md, 0.5rem);
+  background: transparent;
+  color: var(--color-text, #222);
+  font: 400 var(--text-sm, 0.875rem)/1.3 var(--font-sans, system-ui, sans-serif);
+  text-align: left;
+  cursor: pointer;
+}
+.cpdf__tp-row:hover:not(:disabled) { background: var(--color-hover, rgba(0, 0, 0, 0.06)); }
+.cpdf__tp-row:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: -2px; }
+.cpdf__tp-row[data-active='true'] { background: var(--color-accent-soft, #e8f0fe); color: var(--color-accent-ink, #1d4ed8); font-weight: 600; }
+.cpdf__tp-row:disabled { color: var(--color-text-disabled, #b1b1b1); cursor: not-allowed; }
+.cpdf__tp-icon { display: inline-flex; flex: none; color: var(--color-text-secondary, #4b4b4b); }
+.cpdf__tp-cat .cpdf__tp-icon { color: var(--hue, var(--color-text-secondary)); }
+.cpdf__tp-row[data-active='true'] .cpdf__tp-icon { color: inherit; }
+.cpdf__tp-row:disabled .cpdf__tp-icon { color: inherit; }
+.cpdf__tp-label { flex: 1; min-width: 0; }
+.cpdf__tp-section + .cpdf__tp-section { margin-top: var(--space-2, 0.5rem); padding-top: var(--space-2, 0.5rem); border-top: 1px solid var(--color-divider, #e8e8e8); }
+.cpdf__tp-heading {
+  margin: var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-1, 0.25rem);
+  color: var(--color-text-muted, #6a6a6a);
+  font: 600 0.75rem/1.3 var(--font-sans, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.cpdf__tp-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1, 0.25rem); padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem); }
+.cpdf__tp-foot { flex: none; padding: var(--space-3, 0.75rem) var(--space-4, 1rem); border-top: 1px solid var(--color-divider, #e8e8e8); }
+.cpdf__tp-hub { width: 100%; justify-content: center; gap: var(--space-2, 0.5rem); border-radius: var(--radius-pill, 999px); }
+
+.cpdf__zoomwrap { position: relative; }
+
+/* Quick-action toolbar: a floating vertical card at the canvas's left edge. */
+.cpdf__qtools {
+  position: absolute;
+  top: var(--space-3, 0.75rem);
+  left: var(--space-3, 0.75rem);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  box-sizing: border-box;
+  width: max-content;
+  max-height: calc(100% - 1.5rem);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0.1875rem;
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e1e1e1);
+  border-radius: var(--radius-md, 0.5rem);
+  box-shadow: var(--shadow-2, 0 1px 4px rgba(0, 0, 0, 0.12));
+}
+.cpdf__qtools::-webkit-scrollbar { display: none; }
+.cpdf__qt { position: relative; display: flex; flex: none; }
+.cpdf__qt-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 0.375rem);
+  background: transparent;
+  color: var(--color-text, #222);
+  cursor: pointer;
+}
+.cpdf__qt-main:hover:not(:disabled) { background: var(--color-hover, rgba(0, 0, 0, 0.06)); }
+.cpdf__qt-main[data-active='true'] { background: var(--color-accent, #2563eb); color: var(--color-text-on-accent, #fff); }
+.cpdf__qt-main:disabled { color: var(--color-text-disabled, #b1b1b1); cursor: not-allowed; }
+.cpdf__qt-main:focus-visible,
+.cpdf__qt-chev:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 1px; }
+.cpdf__qt .cpdf__pop { display: flex; }
+/* Acrobat's corner triangle: its own small trigger beside the tool (the same
+   sub-tools are also full-size rows in the tool panel and ⌘K — WCAG 2.5.8
+   "equivalent" exception). */
+.cpdf__qt-chev {
+  position: relative;
+  flex: none;
+  width: 0.5rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--color-text-secondary, #4b4b4b);
+  cursor: pointer;
+}
+.cpdf__qt-chev::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0.25rem;
+  border-style: solid;
+  border-width: 0 0 0.3125rem 0.3125rem;
+  border-color: transparent transparent currentColor transparent;
+}
+.cpdf__qt-chev:hover:not(:disabled),
+.cpdf__qt-chev[aria-expanded='true'] { background: var(--color-hover, rgba(0, 0, 0, 0.06)); color: var(--color-text, #222); }
+.cpdf__qt-chev:disabled { color: var(--color-text-disabled, #b1b1b1); cursor: not-allowed; }
+.cpdf__qt:not(:has(.cpdf__qt-chev)) .cpdf__qt-main { margin-right: 0.5rem; }
+.cpdf__qt-sep { flex: none; height: 1px; margin: 0.25rem 0.25rem; background: var(--color-border, #e1e1e1); }
+/* Pages clear the floating toolbar on the left. */
+.cpdf__viewport { padding-left: 0; }
+
+.cpdf__pop { position: relative; display: inline-flex; flex: none; }
+.cpdf__popmenu { position: fixed; z-index: 130; margin: 0; max-height: calc(100vh - 1rem); overflow-y: auto; min-width: 13rem; }
+
+/* Right rail. */
+.cpdf__rrail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  flex: none;
+  box-sizing: border-box;
+  width: var(--rail-w, 3rem);
+  padding: var(--space-2, 0.5rem) 0;
+  background: var(--color-surface, #fff);
+  border-left: 1px solid var(--color-border, #e1e1e1);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.cpdf__rrail::-webkit-scrollbar { display: none; }
+.cpdf__rrail-top,
+.cpdf__rrail-nav { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+.cpdf__rrail .cpdf-iconbtn { width: 2rem; height: 2rem; border-radius: var(--radius-sm, 0.375rem); }
+.cpdf__rrail .cpdf-iconbtn[data-active='true'] { background: var(--color-accent-soft, #e8f0fe); color: var(--color-accent-ink, #1d4ed8); }
+.cpdf__rrail-sep { width: 1.5rem; height: 1px; margin: 0.125rem 0; background: var(--color-border, #e1e1e1); }
+.cpdf__rrail .cpdf__pageinput {
+  box-sizing: border-box;
+  width: 2rem;
+  height: 1.875rem;
+  padding: 0;
+  border: 1px solid var(--color-border-strong, #8f8f8f);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #222);
+  font: 400 var(--text-sm, 0.875rem)/1 var(--font-sans, system-ui, sans-serif);
+  text-align: center;
+}
+.cpdf__rrail .cpdf__pagetotal { color: var(--color-text-secondary, #4b4b4b); font: 400 0.8125rem/1.6 var(--font-sans, system-ui, sans-serif); }
+.cpdf__rrail .cpdf__zoommenu { display: flex; }
+.cpdf__rrail .cpdf__zoomlabel {
+  width: 2.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 0.375rem);
+  background: transparent;
+  color: var(--color-text-secondary, #4b4b4b);
+  font: 400 0.75rem/1 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.cpdf__rrail .cpdf__zoomlabel:hover { background: var(--color-hover, rgba(0, 0, 0, 0.06)); }
+
+/* Right dock (docked panel beside the rail). */
+.cpdf__rightpanel { width: var(--dock-w, 20rem); box-sizing: border-box; }
+.cpdf__rightpanel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  flex: none;
+  min-height: 3.25rem;
+  padding: 0 var(--space-2, 0.5rem) 0 var(--space-4, 1rem);
+}
+.cpdf__rp-title { flex: 1; margin: 0; font: 700 1rem/1.25 var(--font-sans, system-ui, sans-serif); color: var(--color-text, #222); }
+
+/* Narrow editors: panels float over the canvas instead of squeezing it. */
+@container cpdf (max-width: 64rem) {
+  .cpdf__toolpanel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    max-width: calc(100% - var(--rail-w, 3rem));
+    box-shadow: var(--shadow-3, 0 2px 8px rgba(0, 0, 0, 0.14));
+  }
+}
+@container cpdf (max-width: 48rem) {
+  .cpdf__rightpanel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: var(--rail-w, 3rem);
+    z-index: 40;
+    max-width: calc(100% - var(--rail-w, 3rem));
+    box-shadow: var(--shadow-3, 0 2px 8px rgba(0, 0, 0, 0.14));
+  }
+}
+@container cpdf (max-width: 30rem) {
+  .cpdf { --rail-w: 2.625rem; }
+  .cpdf__head { gap: var(--space-1, 0.25rem); padding: 0 var(--space-1, 0.25rem); }
+  .cpdf__qtools { top: var(--space-2, 0.5rem); left: var(--space-2, 0.5rem); }
+}

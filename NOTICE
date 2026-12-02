@@ -10,15 +10,18 @@ node-forge (BSD-3), buffer (MIT), fflate (MIT), Yjs (MIT), and Hocuspocus (MIT).
 node-forge (BSD-3), buffer (MIT), jpeg-js (BSD-3), Yjs (MIT), and Hocuspocus (MIT). See docs/RESEARCH.md
 for the full dependency/license inventory. No (A)GPL components are included.
 
-UI icons are Material Icons (Google), licensed under Apache-2.0 (in-policy),
-consumed via react-icons (MIT).
+Editor UI icons are Adobe Spectrum 2 workflow icons (path data taken from
+@react-spectrum/s2 1.8.2, src icons; Copyright 2015-2024 Adobe; Apache-2.0),
+vendored as packages/pdf-sdk/src/ui/spectrum-icons.ts. The "redact" glyph in
+that file is original to Casual PDF. No Adobe logos, product icons or other
+trademarks are used.
 
 Bundled fonts for metric-compatible text editing (docs/TEXT-EDITING.md, Option C)
 are licensed under the SIL Open Font License 1.1 (OFL-1.1), permitted for font
 assets per the 2026-07-04 extension of the project's dependency-license policy:
-  - Inter (the UI typeface, self-hosted via @fontsource-variable/inter),
-    Copyright The Inter Project Authors (https://github.com/rsms/inter) — bundled
-    into the web app for the neobrutalist UI type; OFL-1.1.
+  - Source Sans 3 (the editor UI typeface, self-hosted via
+    @fontsource-variable/source-sans-3), Copyright 2010-2020 Adobe
+    (https://github.com/adobe-fonts/source-sans) — OFL-1.1.
   - Arimo (metric-compatible with Arial), Copyright The Arimo Project Authors —
     packages/pdf-sdk/src/fonts/Arimo.ttf, Arimo-Italic.ttf, and the static bold
     instances Arimo-Bold.ttf, Arimo-BoldItalic.ttf (derived from the variable

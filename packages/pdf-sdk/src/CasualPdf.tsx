@@ -276,7 +276,7 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerTitle, headerEnd, initialTask, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine(ENGINE_CONFIG);
   // Suggest = proposals someone ELSE accepts or rejects; its review surface rides
   // the shared session. Solo there is no reviewer, so Suggest is offered only
@@ -376,10 +376,10 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
                   // open must never strand the user on a bare error screen.
                   <div className="cpdf cpdf--error">
                     {(headerStart || headerEnd) && (
-                      <header className="cpdf__header">
-                        <div className="cpdf__header-start">{headerStart}</div>
-                        <span className="cpdf__strip-spacer" />
-                        <div className="cpdf__header-end">{headerEnd}</div>
+                      <header className="cpdf__head">
+                        <div className="cpdf__head-start">{headerStart}</div>
+                        <div className="cpdf__head-title">{headerTitle}</div>
+                        <div className="cpdf__head-end">{headerEnd}</div>
                       </header>
                     )}
                     <OpenError documentId={activeDocumentId} state={documentState} src={src} onRequestOpen={onRequestOpen} onPasswordAccepted={onPasswordAccepted} />
@@ -394,7 +394,7 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
                       </div>
                     }
                   >
-                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} hostHistory={hostHistory} onHistoryChange={onHistoryChange} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerEnd={headerEnd} initialTask={initialTask} aiPanel={aiPanel} initialViewState={initialViewState} />
+                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} hostHistory={hostHistory} onHistoryChange={onHistoryChange} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerTitle={headerTitle} headerEnd={headerEnd} initialTask={initialTask} aiPanel={aiPanel} initialViewState={initialViewState} />
                   </ViewerHost>
                 )
               }

@@ -8,10 +8,10 @@ import { createRoot } from 'react-dom/client';
 import { Buffer } from 'buffer';
 if (!(globalThis as { Buffer?: unknown }).Buffer) (globalThis as { Buffer?: unknown }).Buffer = Buffer;
 import './desk-bridge-bootstrap';
-// Self-host Inter (OFL-1.1) — the UI typeface. Variable font
-// covers 450 body → 700 heavy display. Offline-safe (bundled, no CDN), matching the
-// Casual Office suite (Drive/Docs). Without this, --font-sans fell back to system UI.
-import '@fontsource-variable/inter';
+// Self-host Source Sans 3 (Adobe, OFL-1.1) — the UI typeface (the open-source
+// sibling of Acrobat's Adobe Clean). Variable 200–900. Offline-safe (bundled, no CDN).
+// Without this, --font-sans falls back to system UI.
+import '@fontsource-variable/source-sans-3';
 // Design-system tokens (CSS custom properties + Material Symbols font) must load
 // once, before app styles, so component vars resolve. There is no ThemeProvider;
 // dark mode is opt-in via data-theme="dark" on an ancestor.
