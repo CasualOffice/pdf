@@ -81,6 +81,7 @@ import {
   SlidersHorizontal,
   ChevronFirst,
   ChevronLast,
+  ScanText,
   type LucideProps,
 } from 'lucide-react';
 
@@ -150,7 +151,8 @@ export type IconName =
   | 'sparkles'
   | 'properties'
   | 'first-page'
-  | 'last-page';
+  | 'last-page'
+  | 'scan';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -222,6 +224,7 @@ const MAP: Record<IconName, Glyph> = {
   properties: SlidersHorizontal,
   'first-page': ChevronFirst,
   'last-page': ChevronLast,
+  scan: ScanText,
 };
 
 interface IconProps {
