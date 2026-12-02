@@ -158,7 +158,7 @@ export type IconName =
   | 'last-page'
   | 'scan'
   | 'scissors'
-  | 'crop';
+  | 'crop'
   | 'unlock'
   | 'compare';
 
