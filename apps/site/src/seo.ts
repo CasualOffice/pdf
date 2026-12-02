@@ -57,7 +57,10 @@ export const KEYWORDS = [
 ];
 
 export const FEATURES = [
-  'Annotate: highlight, underline, strikeout, freehand ink, shapes, notes, text boxes, images',
+  'Annotate: highlight, underline, strikeout, freehand ink with an eraser, notes, text boxes, callouts, images',
+  'Shapes: line, arrow, rectangle, ellipse, polyline, polygon and cloud, with fill and dashed or cloudy borders',
+  'Stamps: standard business stamps, dynamic name-and-date stamps, and custom image stamps',
+  'Measure distance, perimeter and area at a set scale',
   'Threaded comments with replies, resolve and mentions',
   'Fill interactive PDF forms (AcroForm)',
   'Visible signatures and certified PKCS#7 digital signatures, with your own .p12/.pfx certificate',

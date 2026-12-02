@@ -2976,3 +2976,109 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 @media (pointer: coarse) {
   .cpdf__ctxmenu .cpdf__menu-item { min-height: 2.75rem; }
 }
+
+/* ── Stamps · eraser · measure (Comment tools) ──────────────────────────────── */
+.cpdf__tp-subheading {
+  margin: var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-1, 0.25rem);
+  color: var(--color-text-muted, #6a6a6a);
+  font: 500 0.75rem/1.3 var(--font-sans, system-ui, sans-serif);
+}
+.cpdf__tp-hint {
+  margin: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  color: var(--color-text-muted, #6a6a6a);
+  font: 400 0.75rem/1.4 var(--font-sans, system-ui, sans-serif);
+}
+.cpdf__stamps {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+  gap: var(--space-2, 0.5rem);
+}
+.cpdf__stamp {
+  width: 100%;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.375rem;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border, #d8dce4);
+  border-radius: var(--radius-md, 6px);
+  /* Stamps preview on "paper" in both themes — that's where they'll land. */
+  background: #fff;
+  cursor: pointer;
+}
+.cpdf__stamp:hover:not(:disabled) { border-color: var(--color-primary, #2d8cff); }
+.cpdf__stamp:focus-visible { outline: 2px solid var(--color-focus, var(--color-primary, #2d8cff)); outline-offset: 2px; }
+.cpdf__stamp:disabled { opacity: 0.5; cursor: not-allowed; }
+.cpdf__stamp img { max-width: 100%; max-height: 2.5rem; object-fit: contain; }
+.cpdf__stamp-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.125rem 0.375rem;
+  border: 2px solid var(--stamp);
+  border-radius: 4px;
+  color: var(--stamp);
+  background: color-mix(in srgb, var(--stamp) 6%, #fff);
+  font: 800 0.6875rem/1.15 Helvetica, Arial, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cpdf__stamp-sub { font: 500 0.5rem/1.2 Helvetica, Arial, sans-serif; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cpdf__stamp-custom { position: relative; }
+.cpdf__stamp-remove {
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border, #d8dce4);
+  border-radius: 50%;
+  background: var(--color-surface, #fff);
+  color: var(--color-text-secondary, #555);
+  cursor: pointer;
+}
+.cpdf__stamp-remove:focus-visible { outline: 2px solid var(--color-focus, var(--color-primary, #2d8cff)); outline-offset: 1px; }
+.cpdf[data-phone='true'] .cpdf__stamp-remove { width: 2.75rem; height: 2.75rem; top: -0.75rem; right: -0.75rem; background: transparent; border: 0; }
+.cpdf__scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1, 0.25rem);
+  padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
+  color: var(--color-text, #111);
+}
+.cpdf__select {
+  height: 2rem;
+  padding: 0 0.25rem;
+  border: 1px solid var(--color-border, #d8dce4);
+  border-radius: var(--radius-md, 6px);
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #111);
+  font: 500 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
+}
+.cpdf__swatch--none {
+  background:
+    linear-gradient(135deg, transparent calc(50% - 1px), #e8453c calc(50% - 1px), #e8453c calc(50% + 1px), transparent calc(50% + 1px)),
+    var(--color-surface, #fff);
+}
+/* Eraser: a page-coloured wipe trail + the eraser's footprint. */
+.cpdf__eraser {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 36;
+  pointer-events: none;
+  overflow: visible;
+}
+.cpdf__eraser-trail { fill: none; stroke: #fff; stroke-opacity: 0.92; stroke-linecap: round; stroke-linejoin: round; }
+.cpdf__eraser-cursor { fill: color-mix(in srgb, var(--color-primary, #2d8cff) 10%, transparent); stroke: var(--color-primary, #2d8cff); stroke-width: 0.75; vector-effect: non-scaling-stroke; }

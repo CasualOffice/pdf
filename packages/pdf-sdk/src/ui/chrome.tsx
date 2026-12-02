@@ -72,6 +72,10 @@ import { isBold, normalizeSpans, sameStyle, spansText, toEditSpans, type EditSpa
 import { cssFace, faceAvailable } from '../textedit-fontface';
 import { useScrollState, useViewStateContinuity } from './view-state';
 import { notify } from './toast';
+import { eraseInk, inkBounds, type EraseMode, type InkStroke } from '../ink-erase';
+import { measure, kindForIntent, labelRect, labelSize, coerceScale, formatScale, PAPER_UNITS, REAL_UNITS, type MeasureScale, type Pt, type PaperUnit, type RealUnit } from '../measure';
+import { cloudGeometry, CLOUD_INTENSITY } from '../shapes';
+import { STANDARD_STAMPS, DYNAMIC_STAMPS, dynamicLine, buildStampAppearance, loadCustomStamps, saveCustomStamps, imageFileToPng, dataUrlBytes, type StampDef, type CustomStamp } from '../stamps';
 import './viewer.css';
 
 const ROOT_ID = 'cpdf-root';
@@ -97,7 +101,27 @@ const TOOLS: { id: string; icon: IconName; label: string; key: string }[] = [
   { id: 'square', icon: 'square', label: 'Rectangle', key: 'r' },
   { id: 'circle', icon: 'circle', label: 'Ellipse', key: 'o' },
   { id: 'lineArrow', icon: 'arrow', label: 'Arrow', key: 'a' },
+  { id: 'line', icon: 'line', label: 'Line', key: 'l' },
+  { id: 'polyline', icon: 'polyline', label: 'Polyline', key: '' },
+  { id: 'polygon', icon: 'polygon', label: 'Polygon', key: '' },
+  { id: 'cloud', icon: 'cloud', label: 'Cloud', key: '' },
+  { id: 'freeTextCallout', icon: 'callout', label: 'Callout', key: '' },
+  { id: 'eraser', icon: 'eraser', label: 'Eraser', key: 'e' },
+  { id: 'measureDistance', icon: 'ruler', label: 'Distance', key: 'm' },
+  { id: 'measurePerimeter', icon: 'perimeter', label: 'Perimeter', key: '' },
+  { id: 'measureArea', icon: 'area', label: 'Area', key: '' },
 ];
+/** Draw ▸ flyout: freehand, shapes, then measuring (Acrobat groups them). */
+const DRAW_TOOLS = ['ink', 'eraser', 'line', 'lineArrow', 'square', 'circle', 'polyline', 'polygon', 'cloud', 'freeTextCallout'];
+const SHAPE_TOOLS = ['line', 'lineArrow', 'square', 'circle', 'polyline', 'polygon', 'cloud', 'freeTextCallout'];
+const MEASURE_TOOLS = ['measureDistance', 'measurePerimeter', 'measureArea'];
+/** Click-by-click tools: a hint tells the user how to finish the shape. */
+const VERTEX_TOOLS = new Set(['polyline', 'polygon', 'cloud', 'measurePerimeter', 'measureArea']);
+/** Shapes with an interior (fill colour) and the ones that take a line style. */
+const FILL_TOOLS = new Set(['square', 'circle', 'polygon', 'cloud', 'measureArea']);
+const CLOUDABLE_TOOLS = new Set(['polygon', 'cloud']);
+const ERASER_SIZES: { label: string; r: number }[] = [{ label: 'Small', r: 3 }, { label: 'Medium', r: 8 }, { label: 'Large', r: 16 }];
+const SCALE_KEY = 'casualpdf.measureScale';
 
 const PALETTE = ['#1f2430', '#e8453c', '#f5a623', '#2bb673', '#2d8cff', '#8b5cf6'];
 /** Human names for palette swatches (menus + screen readers never read hex). */
@@ -118,13 +142,13 @@ const TEXT_ALIGNS: { icon: IconName; value: number; label: string }[] = [
   { icon: 'align-center', value: 1, label: 'Align center' },
   { icon: 'align-right', value: 2, label: 'Align right' },
 ];
-const STROKE_TOOLS = new Set(['ink', 'inkHighlighter', 'line', 'lineArrow', 'square', 'circle', 'polygon', 'polyline']);
+const STROKE_TOOLS = new Set(['ink', 'inkHighlighter', 'line', 'lineArrow', 'square', 'circle', 'polygon', 'polyline', 'cloud', 'measureDistance', 'measurePerimeter', 'measureArea']);
 const TEXT_TOOLS = new Set(['freeText', 'freeTextCallout']);
 // Text-markup annotations render their color from `strokeColor`, not `color`.
 const MARKUP_TOOLS = new Set(['highlight', 'underline', 'strikeout', 'squiggly']);
 // One-shot tools: revert to Select after placing one (so it's immediately
 // selected/adjustable). Ink + text-markup stay active for repeated use.
-const REVERT_AFTER_CREATE = new Set(['square', 'circle', 'line', 'lineArrow', 'polygon', 'polyline', 'freeText', 'freeTextCallout', 'textComment', 'stamp']);
+const REVERT_AFTER_CREATE = new Set(['square', 'circle', 'line', 'lineArrow', 'polygon', 'polyline', 'cloud', 'freeText', 'freeTextCallout', 'textComment', 'stamp']);
 const patchFor = (toolId: string | undefined, color: string) =>
   toolId && (STROKE_TOOLS.has(toolId) || MARKUP_TOOLS.has(toolId))
     ? { strokeColor: color }
@@ -229,9 +253,13 @@ function MarqueeSelect({ documentId, pageIndex }: { documentId: string; pageInde
 /** A picked image awaiting placement: raw bytes + mime + natural aspect. */
 interface PendingImage {
   data: ArrayBuffer;
-  mimeType: 'image/png' | 'image/jpeg';
+  /** application/pdf = a vector stamp appearance (one-page PDF). */
+  mimeType: 'image/png' | 'image/jpeg' | 'application/pdf';
   w: number;
   h: number;
+  /** A stamp (vs. a plain image): placed centred on the click at `width` pt,
+   *  with its /Contents, /Subj and standard /Name, then selected for resizing. */
+  stamp?: { label: string; width: number; contents: string; pdfName?: number };
 }
 
 /** While an image is pending, the next click on a page drops it as a STAMP
@@ -254,14 +282,18 @@ function ImagePlacer({
     return register({
       onPointerDown: (pos) => {
         if (!annoApi) return;
-        // Default display width ~220pt, height by the image's natural aspect.
-        const width = 220;
-        const height = Math.max(24, Math.round(width * (image.h / image.w)));
+        // Default display width ~220pt (a stamp: its natural size), height by
+        // the image's natural aspect.
+        const st = image.stamp;
+        const width = st ? st.width : 220;
+        const height = st ? Math.max(8, width * (image.h / image.w)) : Math.max(24, Math.round(width * (image.h / image.w)));
+        const id = genId();
         const stamp = {
           type: 13, // PdfAnnotationSubtype.STAMP
-          id: genId(),
+          id,
           pageIndex,
-          rect: { origin: { x: pos.x, y: pos.y }, size: { width, height } },
+          rect: { origin: st ? { x: Math.max(0, pos.x - width / 2), y: Math.max(0, pos.y - height / 2) } : { x: pos.x, y: pos.y }, size: { width, height } },
+          ...(st ? { contents: st.contents, subject: st.label, ...(st.pdfName != null ? { name: st.pdfName } : {}), created: new Date() } : {}),
         };
         // The stamp ctx ({ data, mimeType }) resolves to `undefined` on the base
         // annotation union (the plugin's own type carries it only on the stamp
@@ -272,11 +304,95 @@ function ImagePlacer({
           stamp,
           { data: image.data, mimeType: image.mimeType },
         );
+        // Stamps land selected, so the resize / rotate handles are right there.
+        if (st) setTimeout(() => annoApi.selectAnnotation(pageIndex, id), 0);
         onPlaced();
       },
     });
   }, [register, annoApi, pageIndex, image, onPlaced]);
   return null;
+}
+
+/** Ink eraser (Draw ▸ Eraser). Registered on the `eraser` interaction mode
+ *  (annotation-tools.ts). Dragging shows a page-coloured wipe trail; on release
+ *  the touched ink is erased in ONE undoable step: `partial` cuts strokes where
+ *  the eraser passed (a stroke can split in two), `stroke` removes every stroke
+ *  it touched. An ink annotation left with no strokes is deleted. */
+function InkEraser({ documentId, pageIndex, radius, mode }: { documentId: string; pageIndex: number; radius: number; mode: EraseMode }) {
+  const { provides: annoApi } = useAnnotation(documentId);
+  const { provides: docCap } = useDocumentManagerCapability();
+  const { register } = usePointerHandlers({ modeId: 'eraser', pageIndex, documentId });
+  const trail = useRef<Pt[] | null>(null);
+  const [path, setPath] = useState<Pt[] | null>(null);
+  const [hover, setHover] = useState<Pt | null>(null);
+  useEffect(() => {
+    const apply = (pts: Pt[]) => {
+      if (!annoApi || !pts.length) return;
+      // Walk the trail in sub-radius steps so a fast swipe still erases between samples.
+      const centres: Pt[] = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (radius / 2)));
+        for (let k = 1; k <= n; k++) centres.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+      }
+      const updates: { pageIndex: number; id: string; patch: Record<string, unknown> }[] = [];
+      const deletes: { pageIndex: number; id: string }[] = [];
+      for (const t of annoApi.getAnnotations() ?? []) {
+        const o = t.object as { type?: number; pageIndex: number; id: string; inkList?: InkStroke[]; strokeWidth?: number };
+        if (o.pageIndex !== pageIndex || o.type !== 15 || !o.inkList?.length) continue;
+        let strokes = o.inkList;
+        let changed = false;
+        // The eraser reaches as far as the visible ink: radius + half the pen width.
+        const reach = radius + (o.strokeWidth ?? 1) / 2;
+        for (const c of centres) {
+          const r = eraseInk(strokes, c, reach, mode);
+          if (r.changed) { strokes = r.strokes; changed = true; }
+          if (!strokes.length) break;
+        }
+        if (!changed) continue;
+        const rect = inkBounds(strokes, o.strokeWidth ?? 1);
+        if (!strokes.length || !rect) deletes.push({ pageIndex, id: o.id });
+        else updates.push({ pageIndex, id: o.id, patch: { inkList: strokes, rect } });
+      }
+      if (updates.length) annoApi.updateAnnotations(updates as never);
+      if (deletes.length) annoApi.deleteAnnotations(deletes);
+    };
+    return register({
+      onPointerDown: (pos) => {
+        trail.current = [{ x: pos.x, y: pos.y }];
+        setPath(trail.current.slice());
+      },
+      onPointerMove: (pos) => {
+        setHover({ x: pos.x, y: pos.y });
+        if (!trail.current) return;
+        trail.current.push({ x: pos.x, y: pos.y });
+        setPath(trail.current.slice());
+      },
+      onPointerUp: () => {
+        const pts = trail.current;
+        trail.current = null;
+        setPath(null);
+        if (pts) apply(pts);
+      },
+      onPointerLeave: () => setHover(null),
+      onPointerCancel: () => { trail.current = null; setPath(null); },
+    });
+  }, [register, annoApi, pageIndex, radius, mode]);
+  const size = docCap?.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
+  if (!size || (!path && !hover)) return null;
+  return (
+    <svg className="cpdf__eraser" viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none" aria-hidden="true">
+      {path && (
+        <polyline
+          className="cpdf__eraser-trail"
+          points={path.map((p) => `${p.x},${p.y}`).join(' ')}
+          strokeWidth={radius * 2}
+        />
+      )}
+      {hover && <circle className="cpdf__eraser-cursor" cx={hover.x} cy={hover.y} r={radius} />}
+    </svg>
+  );
 }
 
 /** A marked redaction region in fractional page coordinates (0..1, top-left
@@ -1575,7 +1691,6 @@ function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: (
 
 type RightPanel = 'props' | 'comments' | 'ai' | null;
 
-const DRAW_TOOLS = ['ink', 'square', 'circle', 'lineArrow'];
 
 /* ═══ Acrobat-style workspace ═══════════════════════════════════════════════
    Mirrors the current Acrobat web/desktop editor (HelpX "Workspace basics" +
@@ -2091,6 +2206,109 @@ function QuickStyle({ documentId, toolId }: { documentId: string; toolId?: strin
 }
 
 
+/* ── Stamps gallery (Comment panel) ──────────────────────────────────────── */
+function StampChip({ def, sub }: { def: StampDef; sub?: string }) {
+  return (
+    <span className="cpdf__stamp-chip" style={{ ['--stamp' as string]: def.color }} aria-hidden="true">
+      <span className="cpdf__stamp-title">{def.text}</span>
+      {sub && <span className="cpdf__stamp-sub">{sub}</span>}
+    </span>
+  );
+}
+function StampGallery({
+  disabled, userName, customs, onPick, onPickCustom, onCreate, onRemove,
+}: {
+  disabled: boolean;
+  userName: string;
+  customs: CustomStamp[];
+  onPick: (d: StampDef) => void;
+  onPickCustom: (c: CustomStamp) => void;
+  onCreate: () => void;
+  onRemove: (id: string) => void;
+}) {
+  const sub = dynamicLine(userName, new Date());
+  const grid = (defs: StampDef[], dyn: boolean) => (
+    <ul className="cpdf__stamps" role="list">
+      {defs.map((d) => (
+        <li key={d.id}>
+          <button type="button" className="cpdf__stamp" data-stamp={d.id} aria-label={`${d.label} stamp`} title={d.label} disabled={disabled} onClick={() => onPick(d)}>
+            <StampChip def={d} sub={dyn ? sub : undefined} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <section className="cpdf__tp-section" aria-label="Stamps" id="cpdf-stamps">
+      <h3 className="cpdf__tp-heading">Stamps</h3>
+      {grid(STANDARD_STAMPS, false)}
+      <h4 className="cpdf__tp-subheading">Dynamic — adds your name, date and time</h4>
+      {grid(DYNAMIC_STAMPS, true)}
+      <h4 className="cpdf__tp-subheading">Custom</h4>
+      {customs.length > 0 && (
+        <ul className="cpdf__stamps" role="list">
+          {customs.map((c) => (
+            <li key={c.id} className="cpdf__stamp-custom">
+              <button type="button" className="cpdf__stamp" data-stamp="custom" aria-label={`${c.name} stamp`} title={c.name} disabled={disabled} onClick={() => onPickCustom(c)}>
+                <img src={c.dataUrl} alt="" />
+              </button>
+              <button type="button" className="cpdf__stamp-remove" aria-label={`Remove ${c.name} from my stamps`} title="Remove" onClick={() => onRemove(c.id)}>
+                <Icon name="close" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="cpdf__tp-row" disabled={disabled} onClick={onCreate}>
+        <span className="cpdf__tp-icon"><Icon name="image" size={20} /></span>
+        <span className="cpdf__tp-label">Create custom stamp…</span>
+      </button>
+    </section>
+  );
+}
+
+/* ── Eraser + measurement options (Comment panel, while the tool is active) ── */
+function EraserOptions({ radius, mode, onRadius, onMode }: { radius: number; mode: EraseMode; onRadius: (r: number) => void; onMode: (m: EraseMode) => void }) {
+  return (
+    <section className="cpdf__tp-section" aria-label="Eraser options">
+      <h3 className="cpdf__tp-heading">Eraser options</h3>
+      <div className="cpdf__tp-options" role="group" aria-label="What to erase">
+        {([['partial', 'Part of a stroke'], ['stroke', 'Whole strokes']] as const).map(([m, label]) => (
+          <button key={m} type="button" className="cpdf__opbtn" aria-pressed={mode === m} data-active={mode === m ? 'true' : undefined} onClick={() => onMode(m)}>{label}</button>
+        ))}
+      </div>
+      <div className="cpdf__tp-options" role="group" aria-label="Eraser size">
+        {ERASER_SIZES.map((z) => (
+          <button key={z.r} type="button" className="cpdf__opbtn" aria-pressed={radius === z.r} data-active={radius === z.r ? 'true' : undefined} onClick={() => onRadius(z.r)}>{z.label}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+function MeasureOptions({ scale, onChange }: { scale: MeasureScale; onChange: (s: MeasureScale) => void }) {
+  const num = (v: string, fallback: number) => {
+    const n = parseFloat(v);
+    return n > 0 && Number.isFinite(n) ? n : fallback;
+  };
+  return (
+    <section className="cpdf__tp-section" aria-label="Measurement scale">
+      <h3 className="cpdf__tp-heading">Scale</h3>
+      <div className="cpdf__scale" role="group" aria-label={`Scale: ${formatScale(scale)}`}>
+        <input type="number" className="cpdf__numinput" min={0.01} step="any" aria-label="Paper length" value={scale.paperValue} onChange={(e) => onChange({ ...scale, paperValue: num(e.target.value, scale.paperValue) })} />
+        <select className="cpdf__select" aria-label="Paper unit" value={scale.paperUnit} onChange={(e) => onChange({ ...scale, paperUnit: e.target.value as PaperUnit })}>
+          {PAPER_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+        <span aria-hidden="true">=</span>
+        <input type="number" className="cpdf__numinput" min={0.01} step="any" aria-label="Real-world length" value={scale.realValue} onChange={(e) => onChange({ ...scale, realValue: num(e.target.value, scale.realValue) })} />
+        <select className="cpdf__select" aria-label="Real-world unit" value={scale.realUnit} onChange={(e) => onChange({ ...scale, realUnit: e.target.value as RealUnit })}>
+          {REAL_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+      </div>
+      <p className="cpdf__tp-hint">New measurements use {formatScale(scale)}. Drag for a distance; click points and double-click to finish a perimeter or area.</p>
+    </section>
+  );
+}
+
 /* ── Right properties panel ───────────────────────────────────────────────── */
 function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, editLabel = 'Edit' }: { documentId: string; docked?: boolean; editing?: boolean; onSwitchToEdit?: () => void; editLabel?: string }) {
   const { provides: cap } = useAnnotationCapability();
@@ -2135,6 +2353,31 @@ function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, e
     selected.some((a) => set.has(scope?.findToolForAnnotation(a.object)?.id ?? ''));
   const widthRelevant = relevant(STROKE_TOOLS);
   const fontRelevant = relevant(TEXT_TOOLS);
+  const fillRelevant = relevant(FILL_TOOLS);
+  const styleRelevant = widthRelevant && !relevant(new Set(['ink', 'inkHighlighter'])) && !selected.some((a) => (a.object as { type?: number }).type === 15);
+  const cloudRelevant = relevant(CLOUDABLE_TOOLS) && selected.every((a) => (a.object as { type?: number }).type === 7);
+  const shapeObj = (selected[0]?.object ?? toolDefaults) as { color?: string; strokeStyle?: number; cloudyBorderIntensity?: number } | undefined;
+  const currentFill = norm(shapeObj?.color);
+  const currentLineStyle = (shapeObj?.cloudyBorderIntensity ?? 0) > 0 ? 'cloudy' : shapeObj?.strokeStyle === 2 ? 'dashed' : 'solid';
+  // Line style: dashed sets the PDF border style + dash array; cloudy (polygons)
+  // regrows the Rect / RD around the scalloped border (shapes.ts) so it isn't clipped.
+  const applyLineStyle = (style: 'solid' | 'dashed' | 'cloudy') => {
+    const base = style === 'dashed' ? { strokeStyle: 2, strokeDashArray: [6, 3] } : { strokeStyle: 1, strokeDashArray: [] as number[] };
+    if (selected.length && scope) {
+      scope.updateAnnotations(selected.map((a) => {
+        const o = a.object as { pageIndex: number; id: string; type?: number; vertices?: Pt[]; strokeWidth?: number };
+        let patch: Record<string, unknown> = { ...base };
+        if (o.type === 7 && o.vertices?.length) {
+          const g = cloudGeometry(o.vertices, o.strokeWidth ?? 2, style === 'cloudy' ? CLOUD_INTENSITY : 0);
+          patch = { ...patch, cloudyBorderIntensity: style === 'cloudy' ? CLOUD_INTENSITY : 0, rect: g.rect, rectangleDifferences: g.rectangleDifferences };
+        }
+        return { pageIndex: o.pageIndex, id: o.id, patch };
+      }) as never);
+    } else if (activeToolId && cap) {
+      cap.setToolDefaults(activeToolId, { ...base, ...(CLOUDABLE_TOOLS.has(activeToolId) ? { cloudyBorderIntensity: style === 'cloudy' ? CLOUD_INTENSITY : 0 } : {}) });
+      setTick((t) => t + 1);
+    }
+  };
   // A single selected comment note: its text lives in `contents` (edited here).
   const note =
     selected.length === 1 && scope && scope.findToolForAnnotation(selected[0].object)?.id === 'textComment'
@@ -2189,7 +2432,7 @@ function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, e
                   className="cpdf__swatch"
                   data-active={norm(c) === currentColor ? 'true' : undefined}
                   style={{ background: c }}
-                  aria-label={`Color ${c}`}
+                  aria-label={colorName(c)}
                   aria-pressed={norm(c) === currentColor}
                   onClick={() => apply({ color: c }, true)}
                 />
@@ -2248,6 +2491,52 @@ function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, e
                     if (!Number.isNaN(n)) apply({ strokeWidth: Math.min(72, Math.max(1, n)) });
                   }}
                 />
+              </div>
+            </div>
+          )}
+          {styleRelevant && (
+            <div className="cpdf__field">
+              <span className="cpdf__field-label">Line style</span>
+              <div className="cpdf__widths" role="group" aria-label="Line style">
+                {(['solid', 'dashed', ...(cloudRelevant ? ['cloudy'] : [])] as ('solid' | 'dashed' | 'cloudy')[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className="cpdf__opbtn"
+                    data-active={currentLineStyle === st ? 'true' : undefined}
+                    aria-pressed={currentLineStyle === st}
+                    onClick={() => applyLineStyle(st)}
+                  >
+                    {st === 'solid' ? 'Solid' : st === 'dashed' ? 'Dashed' : 'Cloudy'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {fillRelevant && (
+            <div className="cpdf__field">
+              <span className="cpdf__field-label">Fill</span>
+              <div className="cpdf__swatches" role="group" aria-label="Fill colour">
+                <button
+                  type="button"
+                  className="cpdf__swatch cpdf__swatch--none"
+                  data-active={!currentFill || currentFill === 'transparent' ? 'true' : undefined}
+                  aria-label="No fill"
+                  aria-pressed={!currentFill || currentFill === 'transparent'}
+                  onClick={() => apply({ color: 'transparent' })}
+                />
+                {PALETTE.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className="cpdf__swatch"
+                    data-active={norm(c) === currentFill ? 'true' : undefined}
+                    style={{ background: c }}
+                    aria-label={`${colorName(c)} fill`}
+                    aria-pressed={norm(c) === currentFill}
+                    onClick={() => apply({ color: c })}
+                  />
+                ))}
               </div>
             </div>
           )}
@@ -4640,6 +4929,133 @@ export function Viewer({
     setPendingImage({ data, mimeType, w, h });
   };
 
+  // ── Stamps ───────────────────────────────────────────────────────────────
+  // Standard / dynamic stamps are vector appearances built on demand (pdf-lib,
+  // lazy); custom stamps are PNGs remembered per user. Picking one arms
+  // placement exactly like Insert image (the next page click drops it).
+  const stampUser = identity?.name ?? '';
+  const [customStamps, setCustomStamps] = useState<CustomStamp[]>(() => loadCustomStamps(stampUser));
+  useEffect(() => { setCustomStamps(loadCustomStamps(stampUser)); }, [stampUser]);
+  const stampInputRef = useRef<HTMLInputElement>(null);
+  const armStamp = (img: PendingImage) => {
+    annoApi?.setActiveTool(null);
+    annoApi?.deselectAnnotation();
+    setRedacting(false);
+    deactivateTextEdit();
+    setPendingImage(img);
+  };
+  const pickStamp = async (def: StampDef) => {
+    try {
+      const built = await buildStampAppearance(def, { name: identity?.name ?? 'You', when: new Date() });
+      armStamp({
+        data: built.bytes.buffer.slice(built.bytes.byteOffset, built.bytes.byteOffset + built.bytes.byteLength) as ArrayBuffer,
+        mimeType: 'application/pdf', w: built.width, h: built.height,
+        stamp: { label: def.label.replace(/ \(name & date\)$/, ''), width: built.width, contents: built.contents, pdfName: def.pdfName },
+      });
+    } catch {
+      notify('Couldn’t prepare that stamp.', { kind: 'error' } as never);
+    }
+  };
+  const pickCustomStamp = (cs: CustomStamp) => {
+    const width = Math.min(200, Math.max(60, cs.w * 0.5));
+    armStamp({ data: dataUrlBytes(cs.dataUrl), mimeType: 'image/png', w: cs.w, h: cs.h, stamp: { label: cs.name, width, contents: cs.name } });
+  };
+  const onStampFile = async (file: File) => {
+    try {
+      const png = await imageFileToPng(file);
+      const cs: CustomStamp = { id: genId(), name: file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || 'Custom stamp', ...png };
+      const next = [cs, ...customStamps.filter((c) => c.id !== cs.id)];
+      setCustomStamps(next);
+      if (!saveCustomStamps(stampUser, next)) notify('Stamp added for this session — your browser didn’t let us save it for next time.');
+      else notify(`Saved “${cs.name}” to your custom stamps.`);
+      pickCustomStamp(cs);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'That image could not be read.', { kind: 'error' } as never);
+    }
+  };
+  const removeCustomStamp = (id: string) => {
+    const next = customStamps.filter((c) => c.id !== id);
+    setCustomStamps(next);
+    saveCustomStamps(stampUser, next);
+  };
+  const newCustomStamp = () => { ensureWrite(); stampInputRef.current?.click(); };
+
+  // ── Eraser + measurement settings (per viewer; scale remembered locally) ──
+  const [eraserRadius, setEraserRadius] = useState(8);
+  const [eraserMode, setEraserMode] = useState<EraseMode>('partial');
+  const [measureScale, setMeasureScaleState] = useState<MeasureScale>(() => {
+    try { return coerceScale(JSON.parse(localStorage.getItem(SCALE_KEY) ?? 'null')); } catch { return coerceScale(null); }
+  });
+  const measureScaleRef = useRef(measureScale);
+  measureScaleRef.current = measureScale;
+  const setMeasureScale = (sc: MeasureScale) => {
+    setMeasureScaleState(sc);
+    try { localStorage.setItem(SCALE_KEY, JSON.stringify(sc)); } catch { /* session only */ }
+  };
+
+  // Measurements: when a Distance / Perimeter / Area annotation is drawn or its
+  // vertices move, (re)compute the value into its /Contents + custom data, and
+  // keep its on-page FreeText label in step (created once, linked by id).
+  // Deleting a measurement deletes its label.
+  useEffect(() => {
+    if (!annoApi) return;
+    type MObj = { id: string; pageIndex: number; type?: number; intent?: string; contents?: string; strokeColor?: string; custom?: Record<string, unknown>; linePoints?: { start: Pt; end: Pt }; vertices?: Pt[] };
+    const labelOf = (id: string) => (annoApi.getAnnotations() ?? []).find((t) => (t.object as MObj).custom?.measureLabelFor === id)?.object as MObj | undefined;
+    const sync = (o: MObj) => {
+      const kind = kindForIntent(o.intent);
+      if (!kind) return;
+      const pts = o.linePoints ? [o.linePoints.start, o.linePoints.end] : o.vertices ?? [];
+      if (pts.length < 2) return;
+      const own = o.custom?.measure as { scale?: unknown } | undefined;
+      const scale = own?.scale ? coerceScale(own.scale) : measureScaleRef.current;
+      const m = measure(kind, pts, scale);
+      if (o.contents !== m.label) {
+        annoApi.updateAnnotation(o.pageIndex, o.id, {
+          contents: m.label,
+          custom: { ...(o.custom ?? {}), measure: { kind, value: m.value, unit: m.unit, scale, scaleText: formatScale(scale) } },
+        } as never);
+      }
+      const fontSize = 10;
+      const { w, h } = labelSize(m.label, fontSize);
+      const r = labelRect(kind, pts, w, h);
+      const rect = { origin: { x: r.x, y: r.y }, size: { width: r.w, height: r.h } };
+      const label = labelOf(o.id) as (MObj & { rect?: { origin: Pt; size: { width: number; height: number } } }) | undefined;
+      if (label) {
+        const lr = label.rect;
+        const same = label.contents === m.label && !!lr && Math.abs(lr.origin.x - rect.origin.x) < 0.5 && Math.abs(lr.origin.y - rect.origin.y) < 0.5;
+        if (!same) annoApi.updateAnnotation(label.pageIndex, label.id, { contents: m.label, rect } as never);
+      } else {
+        annoApi.createAnnotation(o.pageIndex, {
+          type: 3, id: genId(), pageIndex: o.pageIndex, rect, contents: m.label, created: new Date(),
+          fontSize, fontColor: o.strokeColor ?? '#1a5fc8', fontFamily: 4, textAlign: 1, verticalAlign: 1,
+          color: '#ffffff', backgroundColor: '#ffffff', opacity: 1, flags: ['print'],
+          custom: { measureLabelFor: o.id },
+        } as never);
+      }
+    };
+    // Write-backs wait for the plugin's COMMITTED event: a patch made while the
+    // annotation's own create/update is still in flight to the engine is marked
+    // synced by that commit and never reaches the file. sync() is idempotent
+    // (no-op when value + label already match), so its own committed updates
+    // settle after one round.
+    return annoApi.onAnnotationEvent((ev) => {
+      const e = ev as { type: string; committed?: boolean; annotation?: MObj };
+      const a = e.annotation;
+      if (!a || !kindForIntent(a.intent)) return;
+      if (e.type === 'delete') {
+        if (e.committed) return;
+        const label = labelOf(a.id);
+        if (label) annoApi.deleteAnnotations([{ pageIndex: label.pageIndex, id: label.id }]);
+        return;
+      }
+      if (!e.committed || (e.type !== 'create' && e.type !== 'update')) return;
+      setTimeout(() => {
+        const cur = annoApi.getAnnotationById(a.id) as { object?: MObj } | null;
+        if (cur?.object) sync(cur.object);
+      }, 0);
+    });
+  }, [annoApi]);
+
   // Full text-edit teardown: flush dirty edits (fires onDocumentReplaced so the
   // host re-indexes the text layer), release the byte snapshot, and clear the
   // per-session undo/redo stacks. Shared by toggleTextEdit's exit branch and by
@@ -5484,7 +5900,12 @@ export function Viewer({
     // Tools
     { id: 'select', label: 'Select', group: 'Tools', keys: 'V', icon: 'cursor', run: () => annoApi?.setActiveTool(null) },
     ...['highlight', 'underline', 'strikeout', 'squiggly', 'textComment', 'freeText'].map((id) => tool(id, 'Comment & markup')),
-    ...['ink', 'square', 'circle', 'lineArrow'].map((id) => tool(id, 'Draw')),
+    ...DRAW_TOOLS.map((id) => tool(id, 'Draw')),
+    ...MEASURE_TOOLS.map((id) => ({ ...tool(id, 'Measure'), label: `Measure ${TOOLS.find((x) => x.id === id)!.label.toLowerCase()}` })),
+    { id: 'measure-scale', label: `Measurement scale (${formatScale(measureScale)})…`, group: 'Measure', icon: 'ruler', run: () => { setToolsPanel('comment'); requestAnimationFrame(() => document.querySelector<HTMLElement>('#cpdf-tools-panel .cpdf__scale input')?.focus()); } },
+    ...[...STANDARD_STAMPS, ...DYNAMIC_STAMPS].map((d): Command => ({ id: `stamp-${d.id}`, label: `Stamp: ${d.label}`, group: 'Stamps', icon: 'stamp', disabled: !canWrite, run: () => { ensureWrite(); void pickStamp(d); } })),
+    ...customStamps.map((c): Command => ({ id: `stamp-custom-${c.id}`, label: `Stamp: ${c.name}`, group: 'Stamps', icon: 'stamp', disabled: !canWrite, run: () => { ensureWrite(); pickCustomStamp(c); } })),
+    { id: 'stamp-new', label: 'Create custom stamp…', group: 'Stamps', icon: 'image', disabled: !canWrite, run: newCustomStamp },
     { id: 'image', label: 'Insert image', group: 'Draw', icon: 'image', disabled: !canWrite, run: () => { ensureWrite(); imageInputRef.current?.click(); } },
     { id: 'edittext', label: 'Edit text', group: 'Edit', icon: 'text-edit', disabled: !canWrite, run: () => { ensureWrite(); if (!textEditing) void toggleTextEdit(); } },
     // Pages (rotate / extract / delete live in the Organize grid)
@@ -5555,16 +5976,33 @@ export function Viewer({
     {
       id: 'comment', label: 'Add comments', icon: 'comments', hue: 'var(--hue-comment)',
       sections: [
-        { heading: 'Comment', items: [toolItem('textComment'), toolItem('highlight'), toolItem('underline'), toolItem('strikeout'), toolItem('squiggly'), toolItem('freeText')] },
-        { heading: 'Draw', items: [toolItem('ink'), toolItem('square'), toolItem('circle'), toolItem('lineArrow')] },
+        { heading: 'Comment', items: [toolItem('textComment'), toolItem('highlight'), toolItem('underline'), toolItem('strikeout'), toolItem('squiggly'), toolItem('freeText'), toolItem('freeTextCallout')] },
+        { heading: 'Draw', items: [toolItem('ink'), toolItem('eraser')] },
+        { heading: 'Shapes', items: SHAPE_TOOLS.filter((id) => id !== 'freeTextCallout').map((id) => toolItem(id)) },
+        { heading: 'Measure', items: MEASURE_TOOLS.map((id) => toolItem(id)) },
         { heading: 'Review', items: [{ id: 'cpanel', label: 'Show all comments', icon: 'comments', active: rightPanel === 'comments', onSelect: () => openDock('comments') }] },
       ],
-      extra: styledTool && editing ? (
-        <section className="cpdf__tp-section" aria-label="Tool options">
-          <h3 className="cpdf__tp-heading">{toolDef(activeToolId!)?.label ?? 'Tool'} options</h3>
-          <div className="cpdf__tp-options"><QuickStyle documentId={documentId} toolId={activeToolId} /></div>
-        </section>
-      ) : undefined,
+      extra: (
+        <>
+          {styledTool && editing && (
+            <section className="cpdf__tp-section" aria-label="Tool options">
+              <h3 className="cpdf__tp-heading">{toolDef(activeToolId!)?.label ?? 'Tool'} options</h3>
+              <div className="cpdf__tp-options"><QuickStyle documentId={documentId} toolId={activeToolId} /></div>
+            </section>
+          )}
+          {activeToolId === 'eraser' && <EraserOptions radius={eraserRadius} mode={eraserMode} onRadius={setEraserRadius} onMode={setEraserMode} />}
+          {activeToolId && MEASURE_TOOLS.includes(activeToolId) && <MeasureOptions scale={measureScale} onChange={setMeasureScale} />}
+          <StampGallery
+            disabled={blocked}
+            userName={identity?.name ?? 'You'}
+            customs={customStamps}
+            onPick={(d) => { ensureWrite(); void pickStamp(d); }}
+            onPickCustom={(c) => { ensureWrite(); pickCustomStamp(c); }}
+            onCreate={newCustomStamp}
+            onRemove={removeCustomStamp}
+          />
+        </>
+      ),
     },
     {
       id: 'sign', label: 'Fill & Sign', icon: 'sign', hue: 'var(--hue-sign)',
@@ -5626,9 +6064,38 @@ export function Viewer({
   const [drawTool, setDrawTool] = useState('ink');
   useEffect(() => {
     if (activeToolId && MARKUP_TOOLS.has(activeToolId)) setMarkupTool(activeToolId);
-    if (activeToolId && DRAW_TOOLS.includes(activeToolId)) setDrawTool(activeToolId);
+    if (activeToolId && (DRAW_TOOLS.includes(activeToolId) || MEASURE_TOOLS.includes(activeToolId))) setDrawTool(activeToolId);
   }, [activeToolId]);
   const entryOf = (id: string, cur: string): MenuEntry => ({ kind: 'item', id, label: toolDef(id).label, icon: toolDef(id).icon, keys: toolDef(id).key.toUpperCase(), checked: cur === id, disabled: blocked, onSelect: () => pickTool(id) });
+  // Draw ▸ flyout: Draw · Shapes · Measure (Acrobat's grouping).
+  const drawEntries = (cur: string): MenuEntry[] => [
+    { kind: 'heading', id: 'h-draw', label: 'Draw' },
+    ...['ink', 'eraser'].map((id) => entryOf(id, cur)),
+    { kind: 'heading', id: 'h-shapes', label: 'Shapes' },
+    ...SHAPE_TOOLS.map((id) => entryOf(id, cur)),
+    { kind: 'heading', id: 'h-measure', label: 'Measure' },
+    ...MEASURE_TOOLS.map((id) => entryOf(id, cur)),
+  ];
+  const openStamps = () => {
+    ensureWrite();
+    setToolsPanel('comment');
+    requestAnimationFrame(() => {
+      const el = document.getElementById('cpdf-stamps');
+      el?.scrollIntoView({ block: 'nearest' });
+      el?.querySelector<HTMLElement>('.cpdf__stamp')?.focus();
+    });
+  };
+  const stampEntries: MenuEntry[] = [
+    { kind: 'heading', id: 'h-std', label: 'Standard' },
+    ...STANDARD_STAMPS.map((d): MenuEntry => ({ kind: 'item', id: `st-${d.id}`, label: d.label, swatch: d.color, disabled: blocked, onSelect: () => { ensureWrite(); void pickStamp(d); } })),
+    { kind: 'heading', id: 'h-dyn', label: 'Dynamic (name & date)' },
+    ...DYNAMIC_STAMPS.map((d): MenuEntry => ({ kind: 'item', id: `st-${d.id}`, label: d.label.replace(/ \(name & date\)$/, ''), swatch: d.color, disabled: blocked, onSelect: () => { ensureWrite(); void pickStamp(d); } })),
+    ...(customStamps.length ? [{ kind: 'heading', id: 'h-cus', label: 'Custom' } as MenuEntry] : []),
+    ...customStamps.map((c): MenuEntry => ({ kind: 'item', id: `st-c-${c.id}`, label: c.name, icon: 'image', disabled: blocked, onSelect: () => { ensureWrite(); pickCustomStamp(c); } })),
+    { kind: 'sep', id: 'st-s' },
+    { kind: 'item', id: 'st-new', label: 'Create custom stamp…', icon: 'image', disabled: blocked, onSelect: newCustomStamp },
+    { kind: 'item', id: 'st-all', label: 'Show stamps panel', icon: 'stamp', onSelect: openStamps },
+  ];
   const selectActive = activeToolId === null && !isPanning && !redacting && !textEditing && !pendingImage;
   const pickSelect = () => { if (isPanning) panApi?.togglePan(); annoApi?.setActiveTool(null); };
   const quickTools: QuickTool[] = [
@@ -5645,10 +6112,14 @@ export function Viewer({
       flyout: { label: 'Text markup', entries: ['highlight', 'underline', 'strikeout', 'squiggly'].map((id) => entryOf(id, markupTool)) },
     },
     {
-      id: 'draw', label: drawTool === 'ink' ? 'Draw' : toolDef(drawTool).label, title: toolTip(drawTool), icon: toolDef(drawTool).icon, active: !!activeToolId && DRAW_TOOLS.includes(activeToolId), disabled: blocked, onMain: () => pickTool(drawTool),
-      flyout: { label: 'Draw and shapes', entries: DRAW_TOOLS.map((id) => entryOf(id, drawTool)) },
+      id: 'draw', label: drawTool === 'ink' ? 'Draw' : toolDef(drawTool).label, title: toolTip(drawTool), icon: toolDef(drawTool).icon, active: !!activeToolId && (DRAW_TOOLS.includes(activeToolId) || MEASURE_TOOLS.includes(activeToolId)), disabled: blocked, onMain: () => pickTool(drawTool),
+      flyout: { label: 'Draw and shapes', entries: drawEntries(drawTool) },
     },
     { id: 'text', label: 'Add text', title: blocked ? roleTip : 'Add text box (T)', icon: 'text-tool', active: activeToolId === 'freeText', disabled: blocked, onMain: () => pickTool('freeText') },
+    {
+      id: 'stamp', label: 'Stamp', title: blocked ? roleTip : 'Add a stamp', icon: 'stamp', active: !!pendingImage?.stamp, disabled: blocked, onMain: openStamps,
+      flyout: { label: 'Stamps', entries: stampEntries },
+    },
     {
       id: 'sign', label: 'Sign', title: blocked ? roleTip : 'Add my signature', icon: 'sign', disabled: blocked, onMain: pickSign,
       flyout: { label: 'Sign', entries: [
@@ -5734,12 +6205,25 @@ export function Viewer({
     };
   };
   const annoMenu = (x: number, y: number, a: { object: { pageIndex: number; id: string } }, returnFocus: HTMLElement | null): CtxMenuState => {
-    const obj = a.object as { pageIndex: number; id: string; type?: number };
+    const obj = a.object as { pageIndex: number; id: string; type?: number; intent?: string; contents?: string; vertices?: Pt[]; strokeWidth?: number; cloudyBorderIntensity?: number; custom?: { measure?: { scaleText?: string } } };
     const isImage = obj.type === 13;
     const canEdit = editing;
+    const isMeasure = !!kindForIntent(obj.intent);
+    const isPolygon = obj.type === 7 && !isMeasure && !!obj.vertices?.length;
+    const cloudy = (obj.cloudyBorderIntensity ?? 0) > 0;
+    const toggleCloud = () => {
+      const g = cloudGeometry(obj.vertices!, obj.strokeWidth ?? 2, cloudy ? 0 : CLOUD_INTENSITY);
+      annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: { cloudyBorderIntensity: cloudy ? 0 : CLOUD_INTENSITY, rect: g.rect, rectangleDifferences: g.rectangleDifferences } as never }]);
+    };
+    const kindEntries: MenuEntry[] = [
+      ...(isMeasure ? [{ kind: 'heading', id: 'h-measure', label: `${obj.contents ?? 'Measurement'}${obj.custom?.measure?.scaleText ? ` · scale ${obj.custom.measure.scaleText}` : ''}` } as MenuEntry] : []),
+      ...(isPolygon ? [{ kind: 'item', id: 'cloud', label: 'Cloudy border', icon: 'cloud', checked: cloudy, disabled: !canEdit, onSelect: toggleCloud } as MenuEntry] : []),
+      ...(obj.type === 15 ? [{ kind: 'item', id: 'erase', label: 'Erase with the eraser', icon: 'eraser', disabled: !canEdit, onSelect: () => { annoApi?.deselectAnnotation(); annoApi?.setActiveTool('eraser'); } } as MenuEntry] : []),
+    ];
     return {
       x, y, returnFocus, label: 'Annotation',
       entries: [
+        ...kindEntries,
         { kind: 'item', id: 'props', label: 'Properties…', icon: 'properties', onSelect: () => openDock('props') },
         { kind: 'heading', id: 'h-colour', label: 'Colour' },
         ...PALETTE.map((c): MenuEntry => ({ kind: 'item', id: `c-${c}`, label: colorName(c), swatch: c, disabled: !canEdit, onSelect: () => { const kind = annoApi?.findToolForAnnotation(obj as never)?.id ?? ''; annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(kind, c) }]); } })),
@@ -5778,6 +6262,7 @@ export function Viewer({
         { kind: 'sep', id: 's1' },
         writeItem('note', 'Add comment here', 'note', () => placeAt('textComment'), { disabled: blocked || !here }),
         writeItem('text', 'Add text here', 'text-tool', () => placeAt('freeText'), { disabled: blocked || !here }),
+        writeItem('stamp', 'Add stamp…', 'stamp', openStamps),
         { kind: 'item', id: 'paste', label: 'Paste', icon: 'copy', keys: '⌘V', disabled: !clipboardRef.current.length || blocked, onSelect: () => { ensureWrite(); const clones = clipboardRef.current.map((o) => cloneAnn(o, 16, 16)); clones.forEach((c) => annoApi?.createAnnotation(c.pageIndex, c)); clipboardRef.current = clones; } },
         { kind: 'sep', id: 's2' },
         { kind: 'item', id: 'zin', label: 'Zoom in', icon: 'zoom-in', keys: '⌘+', onSelect: () => zoomApi?.zoomIn() },
@@ -5892,8 +6377,8 @@ export function Viewer({
     { kind: 'sep', id: 's1' },
     { kind: 'heading', id: 'h-markup', label: 'Markup' },
     ...['highlight', 'underline', 'strikeout', 'squiggly'].map((id) => entryOf(id, activeToolId ?? '')),
-    { kind: 'heading', id: 'h-draw', label: 'Draw' },
-    ...DRAW_TOOLS.map((id) => entryOf(id, activeToolId ?? '')),
+    ...drawEntries(activeToolId ?? ''),
+    { kind: 'item', id: 'p-stamps', label: 'Stamps', icon: 'stamp', disabled: blocked, onSelect: () => { closeDock(); openStamps(); } },
     { kind: 'sep', id: 's2' },
     ...(quickTools.find((q) => q.id === 'more')?.flyout?.entries.filter((e) => e.kind === 'item' && e.id !== 'all') ?? []),
     ...(quickTools.find((q) => q.id === 'sign')?.flyout?.entries.filter((e) => e.kind === 'item') ?? []).map((e) => ({ ...e, id: `sign-${e.id}` })),
@@ -5978,10 +6463,27 @@ export function Viewer({
                 </div>
               )}
               {!presenting && <PlacementBanner documentId={documentId} />}
+              {editing && !presenting && !pendingImage && activeToolId && (VERTEX_TOOLS.has(activeToolId) || activeToolId === 'eraser' || activeToolId === 'measureDistance' || activeToolId === 'freeTextCallout') && (
+                <div className="cpdf__placebanner cpdf__placebanner--hint" role="status" data-testid="tool-hint">
+                  <Icon name={toolDef(activeToolId).icon} size={18} />
+                  <span>
+                    {activeToolId === 'eraser'
+                      ? `Drag over ink to erase ${eraserMode === 'partial' ? 'part of a stroke' : 'whole strokes'}`
+                      : activeToolId === 'freeTextCallout'
+                        ? 'Click what to point at, click where the line bends, then click (or drag) where the text goes'
+                      : activeToolId === 'measureDistance'
+                        ? `Drag to measure a distance · ${formatScale(measureScale)}`
+                        : `Click to add points · double-click (or click the first point) to finish${MEASURE_TOOLS.includes(activeToolId) ? ` · ${formatScale(measureScale)}` : ''}`}
+                  </span>
+                  <button type="button" className="cpdf__btn" onClick={() => annoApi?.setActiveTool(null)}>
+                    Done
+                  </button>
+                </div>
+              )}
               {pendingImage && !presenting && (
                 <div className="cpdf__placebanner" role="status">
-                  <Icon name="image" size={18} />
-                  <span>Click on a page to place the image</span>
+                  <Icon name={pendingImage.stamp ? 'stamp' : 'image'} size={18} />
+                  <span>{pendingImage.stamp ? `Click on a page to place the “${pendingImage.stamp.label}” stamp` : 'Click on a page to place the image'}</span>
                   <button type="button" className="cpdf__btn" onClick={() => setPendingImage(null)}>
                     Cancel
                   </button>
@@ -6199,6 +6701,7 @@ export function Viewer({
                     {editing && textEditing && editBytes && (
                       <TextEditLayer documentId={documentId} pageIndex={pageIndex} bytes={editBytes} onCommit={commitTextEdit} onReady={() => setTextRunsReady(true)} editBusy={editBusy} />
                     )}
+                    {editing && activeToolId === 'eraser' && <InkEraser documentId={documentId} pageIndex={pageIndex} radius={eraserRadius} mode={eraserMode} />}
                     {editing && pendingImage && (
                       <ImagePlacer documentId={documentId} pageIndex={pageIndex} image={pendingImage} onPlaced={() => setPendingImage(null)} />
                     )}
@@ -6259,6 +6762,18 @@ export function Viewer({
           <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
         )}
         {signing && <SignatureModal documentId={documentId} onClose={() => setSigning(false)} />}
+        <input
+          ref={stampInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/svg+xml,.svg"
+          hidden
+          data-testid="custom-stamp-input"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void onStampFile(f);
+            e.target.value = '';
+          }}
+        />
         <input
           ref={imageInputRef}
           type="file"
