@@ -163,8 +163,7 @@ async function goFirst(page) {
   // land after the first jump).
   await page.waitForTimeout(500);
   for (let i = 0; i < 2; i++) {
-    const b = page.getByRole('button', { name: 'First page' });
-    if (await b.isEnabled()) await b.click({ timeout: 5000 });
+    await tool(page, 'First page').catch(() => {});
     await page.waitForTimeout(300);
   }
   // Right after a hard fling the page counter can lag behind the scroll (the
