@@ -46,7 +46,7 @@
   gap: var(--space-2, 0.5rem);
   min-width: 0;
 }
-.cpdf__header-start { flex: 1 1 0; overflow: hidden; }
+.cpdf__header-start { flex: 1 1 0; } /* no overflow clipping — menus drop down from here */
 .cpdf__header-end { flex: none; justify-content: flex-end; }
 .cpdf__searchbox {
   display: inline-flex;
@@ -315,7 +315,7 @@
 /* Hosted panels lose their own chrome inside the right panel. */
 .cpdf__rightpanel-body > .cpdf__panel { width: auto; flex: 1; border: 0; box-shadow: none; border-radius: 0; }
 .cpdf__rightpanel-body > .cpdf__panel > .cpdf__panel-head { display: none; }
-.cpdf__props--docked {
+.cpdf__rightpanel-body .cpdf__props--docked {
   position: static;
   width: auto;
   max-height: none;
