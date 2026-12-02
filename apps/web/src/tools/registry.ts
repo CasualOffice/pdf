@@ -3,9 +3,13 @@
 // One import + one array entry per tool. Order within a category = display order.
 import type { ToolDef } from './types';
 import { tool as split } from './split';
+import { tool as pdfToImages } from './pdf-to-images';
+import { tool as imagesToPdf } from './images-to-pdf';
 
 export const TOOLS: ToolDef[] = [
   split,
+  pdfToImages,
+  imagesToPdf,
 ];
 
 export const CATEGORY_LABEL: Record<ToolDef['category'], string> = {

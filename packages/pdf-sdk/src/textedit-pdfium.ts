@@ -762,3 +762,75 @@ export async function renderPageImage(src: Uint8Array, pageIndex: number, target
   canvas.getContext('2d')!.putImageData(new ImageData(rgba, width, height), 0, 0);
   return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page image.'))), 'image/png'));
 }
+
+/** A PDFium document held open for rendering many pages in sequence (PDF →
+ *  Images). The bytes are copied into the WASM heap ONCE; each page is loaded,
+ *  rendered and closed in turn so memory stays bounded to one page bitmap. */
+export interface PdfiumRenderDoc {
+  pageCount: number;
+  /** Displayed page size in PDF points (honours the page's /Rotate). */
+  pageSize(pageIndex: number): { width: number; height: number };
+  /** Render one page (displayed orientation, annotations baked, on white) to RGBA. */
+  renderPage(pageIndex: number, widthPx: number, heightPx: number): { width: number; height: number; rgba: Uint8ClampedArray };
+  close(): void;
+}
+
+export async function openRenderDoc(src: Uint8Array): Promise<PdfiumRenderDoc> {
+  const p = await ensurePdfium();
+  const m = p.pdfium;
+  const srcPtr = m._malloc(src.length);
+  if (!srcPtr) throw new Error('Not enough memory to open this document.');
+  m.HEAPU8.set(src, srcPtr);
+  const doc = p.FPDF_LoadMemDocument(srcPtr, src.length, '');
+  if (!doc) {
+    m._free(srcPtr);
+    throw new Error('Could not open the document (it may be damaged or password-protected).');
+  }
+  const count = (p as unknown as { FPDF_GetPageCount(doc: number): number }).FPDF_GetPageCount(doc);
+  let closed = false;
+  const withLoaded = <T,>(i: number, fn: (page: number) => T): T => {
+    if (closed) throw new Error('Document is closed.');
+    const page = p.FPDF_LoadPage(doc, i);
+    if (!page) throw new Error(`Could not load page ${i + 1}.`);
+    try { return fn(page); } finally { p.FPDF_ClosePage(page); }
+  };
+  return {
+    pageCount: count,
+    pageSize: (i) => withLoaded(i, (page) => ({ width: p.FPDF_GetPageWidthF(page), height: p.FPDF_GetPageHeightF(page) })),
+    renderPage: (i, widthPx, heightPx) => withLoaded(i, (page) => {
+      const w = Math.max(1, Math.round(widthPx));
+      const h = Math.max(1, Math.round(heightPx));
+      const bmp = p.FPDFBitmap_Create(w, h, 0);
+      if (!bmp) throw new Error('Not enough memory to render this page at that size.');
+      try {
+        p.FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xffffffff);
+        // rotate 0 = the page as displayed (its own /Rotate applied); 0x01 = FPDF_ANNOT.
+        p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, 0, 0x01);
+        const stride = p.FPDFBitmap_GetStride(bmp);
+        const ptr = p.FPDFBitmap_GetBuffer(bmp);
+        const heap = m.HEAPU8;
+        const out = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) {
+          const row = ptr + y * stride;
+          for (let x = 0; x < w; x++) {
+            const si = row + x * 4; // BGRx
+            const di = (y * w + x) * 4;
+            out[di] = heap[si + 2];
+            out[di + 1] = heap[si + 1];
+            out[di + 2] = heap[si];
+            out[di + 3] = 255;
+          }
+        }
+        return { width: w, height: h, rgba: out };
+      } finally {
+        p.FPDFBitmap_Destroy(bmp);
+      }
+    }),
+    close: () => {
+      if (closed) return;
+      closed = true;
+      p.FPDF_CloseDocument(doc);
+      m._free(srcPtr);
+    },
+  };
+}

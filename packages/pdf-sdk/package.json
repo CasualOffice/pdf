@@ -51,6 +51,14 @@
     "./tools/split": {
       "types": "./src/tools/split.ts",
       "import": "./src/tools/split.ts"
+    },
+    "./tools/pdf-to-images": {
+      "types": "./src/tools/pdf-to-images.ts",
+      "import": "./src/tools/pdf-to-images.ts"
+    },
+    "./tools/images-to-pdf": {
+      "types": "./src/tools/images-to-pdf.ts",
+      "import": "./src/tools/images-to-pdf.ts"
     }
   },
   "scripts": {

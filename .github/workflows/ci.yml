@@ -208,6 +208,7 @@ jobs:
             verify-organize \
             verify-tool-split \
             verify-ocr \
+            verify-tool-images \
             verify-open-errors \
             verify-textedit-unicode \
             verify-textedit-googlefont \
