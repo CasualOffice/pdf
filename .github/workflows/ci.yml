@@ -221,6 +221,7 @@ jobs:
             verify-ai-summarize \
             verify-comments-ui \
             verify-restrict \
+            verify-tool-compress \
             verify-redact-text \
             verify-tool-pageedit \
             verify-perf; do

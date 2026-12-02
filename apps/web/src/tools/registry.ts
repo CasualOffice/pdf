@@ -9,6 +9,7 @@ import { tool as rotate } from './rotate';
 import { tool as crop } from './crop';
 import { tool as flatten } from './flatten';
 import { tool as properties } from './properties';
+import { tool as compress } from './compress';
 
 export const TOOLS: ToolDef[] = [
   split,
@@ -18,6 +19,8 @@ export const TOOLS: ToolDef[] = [
   crop,
   flatten,
   properties,
+  compress,
+];
 ];
 
 export const CATEGORY_LABEL: Record<ToolDef['category'], string> = {
