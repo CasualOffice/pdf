@@ -2185,9 +2185,11 @@ function CommentMarkersLayer({
   return (
     <div className="cpdf__comment-markers" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
       {onPage.map((t) => {
-        const [x0, , , y1] = t.rect as [number, number, number, number];
+        // Selection rects are page points with a TOP-LEFT origin (same space as
+        // annotation rects) — no y-flip, or a low selection pins near the top.
+        const [x0, y0] = t.rect as [number, number, number, number];
         const left = Math.max(0, Math.min(100, (x0 / size.width) * 100));
-        const top = Math.max(0, Math.min(100, (1 - y1 / size.height) * 100));
+        const top = Math.max(0, Math.min(100, (y0 / size.height) * 100));
         return (
           <button
             key={t.root.id}
@@ -4043,6 +4045,9 @@ export function Viewer({
   // C-4: use refs (not state) to read editDirty/editBytes so this effect never
   // stales — adding them as deps would cause it to re-fire on every commit.
   useEffect(() => {
+    // A selection never survives a mode switch (its colour bar would float over
+    // the page in View, and reappear stale when coming back to Edit).
+    annoApi?.deselectAnnotation();
     if (mode === 'view') {
       // Preserve any text edits made before the mode switch.
       if (editDirtyRef.current && editBytesRef.current && onDocumentReplacedRef.current) {
@@ -4110,6 +4115,13 @@ export function Viewer({
     return annoApi.onAnnotationEvent((ev) => {
       if (ev.type === 'create' && REVERT_AFTER_CREATE.has(annoApi.getActiveTool()?.id ?? '')) {
         annoApi.setActiveTool(null);
+      }
+      // Text markups (highlight/underline/strike/squiggly) are done once made:
+      // don't leave them selected with a colour bar hovering over the text —
+      // the next click/drag should mark more text, like Acrobat/Preview.
+      const t = (ev as { annotation?: { type?: number } }).annotation?.type;
+      if (ev.type === 'create' && t != null && Object.values(MARKUP_SUBTYPE).includes(t)) {
+        setTimeout(() => annoApi.deselectAnnotation(), 0);
       }
     });
   }, [annoApi]);
