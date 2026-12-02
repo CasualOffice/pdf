@@ -56,6 +56,12 @@ export interface TextObjGeom {
   fontSize?: number;
   /** Base font name (subset tag allowed). */
   fontName?: string;
+  /** Invisible text (render mode 3 — e.g. an OCR layer over a scan). Never
+   *  grouped with visible text: editing one must not rewrite the other. */
+  invisible?: boolean;
+  /** Text origin x (matrix e) — where the first glyph's pen starts; `left` is
+   *  the ink box, which is inset by the glyph's side bearing. */
+  originX?: number;
 }
 
 export interface RunGroup {
@@ -157,18 +163,23 @@ export function isBreak(prev: TextObjGeom, o: TextObjGeom, medianWordGap: number
   return gap > limit;
 }
 
+/** Each member's text, with ONE trailing space appended where a word gap
+ *  separates it from the next member (the gap belongs to the left piece, so a
+ *  styled span keeps the space that follows it). `pieces.join('')` is the run text. */
+export function joinPieces(members: TextObjGeom[]): string[] {
+  return members.map((o, i) => {
+    const next = members[i + 1];
+    if (!next) return o.text;
+    const gap = next.left - o.right;
+    const needsSpace =
+      gap > Math.max(em(o), em(next)) * WORD_SPACE_EM && !/\s$/.test(o.text) && !/^\s/.test(next.text);
+    return needsSpace ? `${o.text} ` : o.text;
+  });
+}
+
 /** Join a run's objects' text, inserting one space where a word gap separates them. */
 export function joinRunText(members: TextObjGeom[]): string {
-  return members
-    .map((o, i) => {
-      if (i === 0) return o.text;
-      const prev = members[i - 1];
-      const gap = o.left - prev.right;
-      const needsSpace =
-        gap > Math.max(em(prev), em(o)) * WORD_SPACE_EM && !/\s$/.test(prev.text) && !/^\s/.test(o.text);
-      return `${needsSpace ? ' ' : ''}${o.text}`;
-    })
-    .join('');
+  return joinPieces(members).join('');
 }
 
 /** Group text objects into editable runs (see the module doc for the rule). */
@@ -205,6 +216,7 @@ export function groupTextRuns(objs: TextObjGeom[]): RunGroup[] {
       const wsOnly = !o.text.trim();
       if (!wsOnly && sym !== curSymbol) { flush(); cur = [o]; curSymbol = sym; continue; }
       if (curSymbol && sym) { flush(); cur = [o]; curSymbol = true; continue; } // each icon is its own run
+      if (!!prev.invisible !== !!o.invisible) { flush(); cur = [o]; curSymbol = sym; continue; }
       if (isBreak(prev, o, med)) { flush(); cur = [o]; curSymbol = sym; continue; }
       cur.push(o);
     }

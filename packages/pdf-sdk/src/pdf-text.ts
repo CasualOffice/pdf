@@ -72,7 +72,7 @@ export async function textWriter(doc: PDFDocument, texts: string[], opts: { bold
   const cover = new Map<Kind, (cp: number) => boolean>();
   const missing = new Set<string>();
   if (need.size) {
-    const fontkit = (await import('@pdf-lib/fontkit')).default;
+    const fontkit = (await import('./fontkit.ts')).default;
     doc.registerFontkit(fontkit);
     let left = [...need];
     for (const kind of ['sans', 'cjk', 'emoji'] as const) {

@@ -179,10 +179,20 @@ export function matchFont(baseName: string, weight: number, italic: boolean): Fo
 }
 
 /** Fetch a matched font's bytes (from the hashed asset URL). */
-export async function fetchFontBytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`font fetch failed: ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
+const fontBytesCache = new Map<string, Promise<Uint8Array>>();
+export function fetchFontBytes(url: string): Promise<Uint8Array> {
+  // One fetch per face per session (a commit resolves the same face several times).
+  let p = fontBytesCache.get(url);
+  if (!p) {
+    p = (async () => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`font fetch failed: ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    })();
+    fontBytesCache.set(url, p);
+    p.catch(() => fontBytesCache.delete(url));
+  }
+  return p;
 }
 
 // ── Unicode coverage + fallback ─────────────────────────────────────────────
@@ -203,11 +213,17 @@ export function fetchNotoFont(cjk: boolean): Promise<Uint8Array> {
 const CJK_RE = /[　-ヿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]/;
 
 /** Does `fontBytes` have a glyph for every (non-space) char in `text`? (fontkit) */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const parsedFonts = new WeakMap<Uint8Array, any>();
 async function covers(fontBytes: Uint8Array, text: string): Promise<boolean> {
   try {
-    const fontkit = (await import('@pdf-lib/fontkit')).default;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const f = fontkit.create(fontBytes as any) as any;
+    const fontkit = (await import('./fontkit.ts')).default;
+    let f = parsedFonts.get(fontBytes);
+    if (!f) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      f = fontkit.create(fontBytes as any) as any;
+      parsedFonts.set(fontBytes, f);
+    }
     for (const ch of text) {
       const cp = ch.codePointAt(0)!;
       if (cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d) continue;

@@ -91,7 +91,7 @@ try {
   await page.getByRole('button', { name: 'Edit text: Section 2', exact: true }).click();
   const input = page.locator('.cpdf__textedit-input');
   await input.waitFor({ state: 'visible', timeout: 5000 });
-  assert((await input.inputValue()) === 'Section 2', 'the edit box holds only "Section 2" (not the whole baseline)');
+  assert(((await input.textContent()) || '').trim() === 'Section 2', 'the edit box holds only "Section 2" (not the whole baseline)');
   await input.fill('Chapter 9');
   await input.press('Enter');
   await page.getByRole('button', { name: 'Edit text: Chapter 9', exact: true }).waitFor({ state: 'visible', timeout: 20000 });

@@ -46,6 +46,60 @@ them through a text font would corrupt them). Limit: grouping is per PDFium text
 run (editing keeps its text verbatim). Gated by `verify-textedit-grouping`
 (unit + E2E on `fixtures/grouping.pdf`).
 
+**Styled spans, WYSIWYG editor, scanned lines (2026-12-02).** User reports:
+"major issues on text styling while editing … fonts" and "edit text on scanned
+pdf after OCR". Fixed at the root:
+
+- **A run is styled spans** ([`textedit-spans.ts`](../packages/pdf-sdk/src/textedit-spans.ts),
+  pure + unit-tested): one font / weight / italic / size / colour per span, read
+  per PDFium text object in `listTextRuns` (bold also from the PostScript name —
+  many fonts report weight 400). An edit is diffed span-by-span: unchanged
+  leading spans are **untouched**, the changed middle is rewritten (each output
+  span in its own matched face — bold stays bold, italic italic), unchanged
+  trailing spans are **shifted** by the width change so nothing overlaps.
+- **One commit engine** ([`textedit-commit.ts`](../packages/pdf-sdk/src/textedit-commit.ts)):
+  *direct* (default) removes the changed glyphs from the content stream (PDFium,
+  `applyRunObjectPlan`) and draws the new spans with pdf-lib in their matched
+  faces — or rewrites the object **in place** in its own font when it is fully
+  embedded and already has every character; *overlay* covers + retypes without
+  touching the content stream. Unicode no longer needs the overlay detour (the
+  draw path falls back per character to Noto).
+- **WYSIWYG inline editor** (`RunEditor` in `chrome.tsx`): a contenteditable line
+  whose spans render in the face the commit embeds
+  ([`textedit-fontface.ts`](../packages/pdf-sdk/src/textedit-fontface.ts) registers the
+  bundled / Google face as a `FontFace`), font-size = PDF size × zoom, exact
+  baseline (a zero-size baseline probe is pinned to the run's origin), caret
+  where you clicked, over an **erased copy** of the page behind the run (the old
+  glyphs never show through). Typed text inherits the span at the caret;
+  **⌘B / ⌘I** (and the B / I mini-bar) toggle bold / italic on the selection or
+  the next typed text — disabled with a reason when the family has no such face.
+  Gated by `verify-textedit-mixed` (editor ink lands on the page's ink ≥ 90 %;
+  "Total: **1,280.00 EUR** due *now*" → amount edited, still bold; "now" still
+  italic + red; ⌘B on "in full" bolds only those words).
+- **Scanned (OCR) lines** are invisible text (render mode 3) over an image —
+  `PdfTextRun.invisible`. Editing one now replaces **what the reader sees**:
+  [`scan-erase.ts`](../packages/pdf-sdk/src/scan-erase.ts) (a TypeScript port of the
+  approach in the author's "Melp Image Translate" — ink-only erase from a tiled
+  local background field with hysteresis ink classification, halo, grain;
+  learned inpainting deliberately not used) lifts the old words off the scan,
+  [`textedit-analyze.ts`](../packages/pdf-sdk/src/textedit-analyze.ts) reads the
+  ink colour, bold vs regular (stroke width / size), serif vs sans (feet) and
+  calibrates size / baseline / left from the matched face's real outlines; the
+  commit removes the old invisible words, places the erased patch over the scan
+  and draws the new words **visibly** — search finds the new words, not the
+  old, and there's no "font substituted" banner. Disclosed: the original scan
+  image stays in the file beneath the patch (use Redaction to remove it). Gated
+  by `verify-textedit-ocr`.
+- **fontkit subsetter fix** ([`fontkit.ts`](../packages/pdf-sdk/src/fontkit.ts)):
+  `@pdf-lib/fontkit` writes the short `loca` format (offset / 2) for small
+  subsets but copies odd-length glyph records unpadded, so every glyph after the
+  first odd one was off by a byte — **Arimo and Carlito text embedded with
+  `subset: true` rendered as scattered or missing letters** (Tinos happened to be
+  padded). Glyph records are now padded to even length. Import fontkit from
+  `src/fontkit.ts`, never `@pdf-lib/fontkit` directly. The bundled
+  Arimo-Bold / Arimo-BoldItalic also had "Regular" / "Italic" name tables
+  (static instances of the variable font) — renamed so re-edits detect bold.
+
 **Root cause (not bugs):** PDF stores *positioned glyphs, not text*, and
 embedded fonts are *subsets missing the glyphs you type*. Real editing therefore
 needs layout reconstruction + font re-subsetting — the layer PDF deliberately
@@ -107,8 +161,8 @@ old run, draw new text over it.* Reuses primitives Casual PDF already ships.
 
 **Implementation sketch** (all in `packages/pdf-sdk`, mirrors existing tools)
 
-- `src/textedit-overlay.ts` — `buildOverlayEdit(bytes, pageIndex, rect, text,
-  style, {bake})` using **pdf-lib** (already a dependency; same lazy-chunk as
+- `src/textedit-overlay.ts` (since folded into `src/textedit-commit.ts`, overlay
+  mode) — `buildOverlayEdit(bytes, pageIndex, rect, text, style, {bake})` using **pdf-lib** (already a dependency; same lazy-chunk as
   redact/merge). Draw rect + `drawText`; in bake mode call the redaction flatten.
 - `chrome.tsx` — the **Edit text** commit calls the overlay path; add a
   Overlay/Bake toggle to the text-edit banner; background-colour sampling via the

@@ -1,6 +1,6 @@
 // End-to-end test of overlay-replace text editing ("Option A", docs/TEXT-EDITING.md).
 // With Overlay mode ON, a commit covers the old run with an opaque box and draws
-// the new text on top via pdf-lib (buildOverlayEdit) — no content-stream rewrite.
+// the new text on top via pdf-lib (textedit-commit.ts, overlay mode) — no content-stream rewrite.
 //
 // Asserts: the new text is present in the downloaded bytes; the honest "residual /
 // use Redaction" banner is shown (overlay is non-destructive); no page errors.
@@ -16,7 +16,7 @@ import { tool, appMenu } from './ui-helpers.mjs';
 // Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
 // whatever the writer's serialization (object streams hide names in raw bytes).
 function pdfObjects(file) {
-  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('\\n'.join(d.xref_object(i) for i in range(1, d.xref_length())))", file], { maxBuffer: 64 * 1024 * 1024 }));
+  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nout=[]\nfor i in range(1, d.xref_length()):\n  try: out.append(d.xref_object(i))\n  except Exception: pass  # a free (deleted) object\nprint('\\n'.join(out))", file], { maxBuffer: 64 * 1024 * 1024 }));
 }
 
 

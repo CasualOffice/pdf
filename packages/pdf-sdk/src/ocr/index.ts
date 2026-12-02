@@ -155,7 +155,7 @@ const CJK = /[぀-ヿ㐀-䶿一-鿿가-힯豈-﫿]/;
 export async function addTextLayer(bytes: Uint8Array, pages: OcrPage[]): Promise<Uint8Array> {
   const lib = await import('pdf-lib');
   const { PDFDocument, pushGraphicsState, popGraphicsState, beginText, endText, setFontAndSize, setTextRenderingMode, TextRenderingMode, setCharacterSqueeze, setTextMatrix, showText } = lib;
-  const fontkit = (await import('@pdf-lib/fontkit')).default;
+  const fontkit = (await import('../fontkit.ts')).default;
   const { fetchNotoFont } = await import('../textedit-fonts');
   const pdf = await PDFDocument.load(bytes);
   pdf.registerFontkit(fontkit);
