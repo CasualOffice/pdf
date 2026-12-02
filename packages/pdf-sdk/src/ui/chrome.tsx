@@ -1097,6 +1097,34 @@ function ToolStrip({
     update();
     return history.onHistoryChange(update);
   }, [history]);
+  // WAI-ARIA toolbar pattern: the strip is ONE Tab stop (roving tabindex);
+  // ←/→ move between controls, Home/End jump to the ends.
+  const stripRef = useRef<HTMLDivElement>(null);
+  const rovingRef = useRef(0);
+  const stripItems = () => Array.from(stripRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+  useEffect(() => {
+    const items = stripItems();
+    if (!items.length) return;
+    rovingRef.current = Math.min(rovingRef.current, items.length - 1);
+    items.forEach((b, i) => { b.tabIndex = i === rovingRef.current ? 0 : -1; });
+  });
+  const onStripFocus = (e: React.FocusEvent) => {
+    const items = stripItems();
+    const i = items.indexOf(e.target as HTMLButtonElement);
+    if (i < 0) return;
+    rovingRef.current = i;
+    items.forEach((b, j) => { b.tabIndex = j === i ? 0 : -1; });
+  };
+  const onStripKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest('[role="menu"]')) return; // menus handle their own arrows
+    const items = stripItems();
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    const to = e.key === 'ArrowRight' ? (i + 1) % items.length : e.key === 'ArrowLeft' ? (i - 1 + items.length) % items.length : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    items[to].focus();
+  };
   // Split buttons remember the last sub-tool (Office behaviour).
   const [markupTool, setMarkupTool] = useState('highlight');
   const [drawTool, setDrawTool] = useState('ink');
@@ -1132,7 +1160,7 @@ function ToolStrip({
           {headerEnd}
         </div>
       </header>
-      <div className="cpdf__strip" role="toolbar" aria-label="Tools">
+      <div className="cpdf__strip" role="toolbar" aria-label="Tools" ref={stripRef} onKeyDown={onStripKey} onFocus={onStripFocus}>
         <div className="cpdf__strip-group" role="group" aria-label="Markup">
           <ToolBtn icon="cursor" label="Select" title="Select (V)" active={activeToolId === null && !isPanning && !redacting && !textEditing} onClick={() => { if (isPanning) panApi?.togglePan(); annoApi?.setActiveTool(null); }} labelled />
           <ToolBtn icon="hand" label="Pan" title="Pan — drag to move around the page" active={isPanning} onClick={() => panApi?.togglePan()} />
@@ -4384,7 +4412,7 @@ export function Viewer({
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}
           <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomwrap">
-            <Viewport documentId={documentId} className="cpdf__viewport">
+            <Viewport documentId={documentId} className="cpdf__viewport" tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (

@@ -39,8 +39,13 @@ async function cachedFetch(url: string, onBytes: (n: number, total: number) => v
     onBytes(buf.byteLength, buf.byteLength);
     return buf;
   }
-  const res = await fetch(url);
-  if (!res.ok || !res.body) throw new Error(`Could not download the OCR model (${res.status}).`);
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new Error('Couldn’t download the text-recognition model. Check your internet connection and try again — it’s only needed once.');
+  }
+  if (!res.ok || !res.body) throw new Error(`Couldn’t download the text-recognition model (server said ${res.status}). Try again in a moment.`);
   const total = Number(res.headers.get('content-length')) || 0;
   const reader = res.body.getReader();
   const parts: Uint8Array[] = [];

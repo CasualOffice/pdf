@@ -2,7 +2,7 @@
   "name": "@casualoffice/pdf",
   "version": "0.0.0",
   "type": "module",
-  "description": "Casual PDF embeddable SDK \u2014 viewer/editor with view/edit/suggest modes and optional collab.",
+  "description": "Casual PDF embeddable SDK — viewer/editor with view/edit/suggest modes and optional collab.",
   "license": "Apache-2.0",
   "main": "./src/index.ts",
   "module": "./src/index.ts",
@@ -71,7 +71,7 @@
   "dependencies": {
     "@embedpdf/core": "^2.14.4",
     "@embedpdf/engines": "^2.14.4",
-    "@embedpdf/models": "^2.14.4",
+    "@embedpdf/models": "2.14.4",
     "@embedpdf/pdfium": "2.14.4",
     "@embedpdf/plugin-annotation": "^2.14.4",
     "@embedpdf/plugin-bookmark": "^2.14.4",

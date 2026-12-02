@@ -142,6 +142,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: PyMuPDF (unit tests read generated PDFs back)
+        run: python3 -m pip install --quiet --break-system-packages pymupdf || python3 -m pip install --quiet pymupdf
       - name: Unit suite (ai + mcp)
         run: pnpm test:unit
       - name: MCP production bin over stdio (built, plain node)
@@ -203,6 +205,7 @@ jobs:
             verify-merge \
             verify-organize \
             verify-ocr \
+            verify-open-errors \
             verify-textedit-unicode \
             verify-textedit-googlefont \
             verify-signature-details \

@@ -1001,6 +1001,7 @@ export function App() {
               initialTask={startTask}
               headerStart={headerStart}
               headerEnd={headerEnd}
+              onRequestOpen={openDocument}
               aiPanel={aiAvailable ? (
                 <ChunkErrorBoundary label="The AI panel">
                   <Suspense fallback={<div style={{ padding: 'var(--space-4, 1rem)', color: 'var(--color-text-muted, #5d6573)' }}>Loading AI…</div>}>

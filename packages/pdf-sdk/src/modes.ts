@@ -218,6 +218,8 @@ export interface CasualPdfProps {
   initialTask?: TaskId;
   /** Host-rendered "Ask AI" panel — shown as a tab of the editor's right panel. */
   aiPanel?: ReactNode;
+  /** Lets an open-failure screen offer "Open another file" (host file picker). */
+  onRequestOpen?: () => void;
   className?: string;
   style?: CSSProperties;
 }

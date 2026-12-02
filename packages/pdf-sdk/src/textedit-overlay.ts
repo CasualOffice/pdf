@@ -17,6 +17,8 @@
  * lazy-loaded, same shared chunk as redact.ts / merge.ts.
  */
 
+import { textWriter } from './pdf-text.ts';
+
 /** A run's bounds in PDF user space (points, bottom-left origin). */
 export interface OverlayRect {
   left: number;
@@ -128,13 +130,11 @@ export async function buildOverlayEdit(
     // baseline by the descent). Lift the baseline by an approximate descent
     // (~20% of size) so the new text sits on the original baseline.
     const size = style.fontSizePt;
-    page.drawText(newText, {
-      x: rect.left,
-      y: rect.bottom + size * 0.2,
-      size,
-      font,
-      color: textColor,
-    });
+    const y = rect.bottom + size * 0.2;
+    let encodable = true;
+    try { font.encodeText(newText); } catch { encodable = false; }
+    if (encodable) page.drawText(newText, { x: rect.left, y, size, font, color: textColor });
+    else (await textWriter(doc, [newText])).draw(page, newText, { x: rect.left, y, size, color: textColor });
   }
 
   return { bytes: await doc.save(), matched };
