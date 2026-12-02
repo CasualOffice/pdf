@@ -1945,8 +1945,8 @@ function BottomBar({
   return (
     <div className="cpdf__bottom" role="toolbar" aria-label="View controls">
       <div className="cpdf__group">
-        <IconButton icon="first-page" label="First page" disabled={page <= 1} onClick={() => scrollApi?.scrollToPage({ pageNumber: 1 })} />
-        <IconButton icon="chevron-left" label="Previous page" disabled={page <= 1} onClick={() => scrollApi?.scrollToPreviousPage()} />
+        <IconButton icon="first-page" label="First page" disabled={page <= 1} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToPage({ pageNumber: 1, behavior: 'instant' }); }} />
+        <IconButton icon="chevron-left" label="Previous page" disabled={page <= 1} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToPreviousPage(); }} />
         <span className="cpdf__pagebox">
           <input
             className="cpdf__pageinput"
@@ -1972,8 +1972,8 @@ function BottomBar({
           />
           <span className="cpdf__pagetotal">/ {total}</span>
         </span>
-        <IconButton icon="chevron-right" label="Next page" disabled={total > 0 && page >= total} onClick={() => scrollApi?.scrollToNextPage()} />
-        <IconButton icon="last-page" label="Last page" disabled={total > 0 && page >= total} onClick={() => scrollApi?.scrollToPage({ pageNumber: total || 1 })} />
+        <IconButton icon="chevron-right" label="Next page" disabled={total > 0 && page >= total} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToNextPage(); }} />
+        <IconButton icon="last-page" label="Last page" disabled={total > 0 && page >= total} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToPage({ pageNumber: total || 1, behavior: 'instant' }); }} />
       </div>
       <span className="cpdf__sep" aria-hidden="true" />
       <div className="cpdf__group">

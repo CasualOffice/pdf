@@ -39,6 +39,11 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acc
 page.setDefaultTimeout(5000);
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
+// Focus is restored right after the dialog unmounts (next task) — wait for it.
+const focusOn = async (want) => {
+  for (let i = 0; i < 40; i++) { if ((await focused()) === want) return true; await page.waitForTimeout(25); }
+  return false;
+};
 const focused = () => page.evaluate(() => {
   const a = document.activeElement;
   return a && a !== document.body ? (a.getAttribute('aria-label') || a.textContent || a.tagName).trim() : 'BODY';
@@ -63,7 +68,7 @@ try {
   await page.getByRole('menu', { name: 'View' }).waitFor();
   await page.keyboard.press('Escape');
   assert((await page.getByRole('menu').count()) === 0, 'mouse-opened View menu closes on Escape');
-  assert((await focused()) === 'View', 'focus returns to the View menu button');
+  assert(await focusOn('View'), 'focus returns to the View menu button');
 
   // ── View menu carries the view commands, with shortcuts.
   await menu('View').click();
@@ -93,7 +98,7 @@ try {
   await dialog('About Casual PDF').waitFor();
   await page.keyboard.press('Escape');
   assert((await dialog('About Casual PDF').count()) === 0, 'About closes on Escape');
-  assert((await focused()) === 'Help', `focus returns to Help after About (got "${await focused()}")`);
+  assert(await focusOn('Help'), `focus returns to Help after About (got "${await focused()}")`);
 
   // ── Certify: focus does NOT land on "Sign and download"; Tab stays inside; Esc → Protect.
   await menu('Protect').click();
@@ -105,7 +110,7 @@ try {
   assert(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), 'Tab is trapped inside Certify');
   await page.keyboard.press('Escape');
   assert((await dialog('Sign document').count()) === 0, 'Certify closes on Escape');
-  assert((await focused()) === 'Protect', `focus returns to Protect after Certify (got "${await focused()}")`);
+  assert(await focusOn('Protect'), `focus returns to Protect after Certify (got "${await focused()}")`);
 
   // ── Watermark & numbering (renamed from "Page Furniture").
   await menu('Pages').click();
@@ -114,7 +119,7 @@ try {
   assert((await dialog('Watermark & numbering').getByRole('heading', { name: 'Watermark & numbering' }).count()) === 1, 'dialog titled "Watermark & numbering"');
   await page.keyboard.press('Escape');
   assert((await dialog('Watermark & numbering').count()) === 0, 'Watermark & numbering closes on Escape');
-  assert((await focused()) === 'Pages', `focus returns to Pages (got "${await focused()}")`);
+  assert(await focusOn('Pages'), `focus returns to Pages (got "${await focused()}")`);
 
   // ── Restrict is not under Sign ▾ any more.
   await page.getByRole('button', { name: 'Sign options' }).click();

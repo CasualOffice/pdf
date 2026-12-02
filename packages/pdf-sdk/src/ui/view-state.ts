@@ -122,6 +122,8 @@ export function useViewStateContinuity({
   // overwrite the snapshot we are about to apply. Set synchronously during the
   // render that first sees a new documentId, so no event slips in before.
   const restoringRef = useRef<string | null>(snapRef.current ? documentId : null);
+  // The user navigated during a restore → their move wins over the snapshot.
+  const userMovedRef = useRef(false);
   const lastDocRef = useRef(documentId);
   if (lastDocRef.current !== documentId) {
     lastDocRef.current = documentId;
@@ -206,7 +208,21 @@ export function useViewStateContinuity({
     const snap = snapRef.current;
     let cancelled = false;
     let off: (() => void) | undefined;
+    userMovedRef.current = false;
+    const markUser = () => { userMovedRef.current = true; };
+    const vp = document.querySelector('.cpdf__viewport');
+    vp?.addEventListener('wheel', markUser, { passive: true });
+    vp?.addEventListener('touchstart', markUser, { passive: true });
+    vp?.addEventListener('keydown', markUser);
+    document.addEventListener('cpdf:navigate', markUser);
+    const unlisten = () => {
+      vp?.removeEventListener('wheel', markUser);
+      vp?.removeEventListener('touchstart', markUser);
+      vp?.removeEventListener('keydown', markUser);
+      document.removeEventListener('cpdf:navigate', markUser);
+    };
     const finish = () => {
+      unlisten();
       if (restoringRef.current === documentId) restoringRef.current = null;
       const s = capture();
       if (s && !cancelled) snapRef.current = s;
@@ -222,8 +238,11 @@ export function useViewStateContinuity({
       if (snap.zoom !== undefined) zoomCap.forDocument(documentId).requestZoom(snap.zoom as ZoomLevel);
       await frames(2);
       if (cancelled) return;
+      // A fresh open only carries the remembered zoom: never move the view —
+      // the user may already be navigating (e.g. pressed Last page while the
+      // document was still laying out).
       const total = scroll.getTotalPages();
-      if (snap.page && total > 0) {
+      if (snap.page && total > 0 && !userMovedRef.current) {
         const pageNumber = Math.min(Math.max(1, snap.page), total);
         // Put the page's top-left at the viewport's top-left, then shift by the
         // remembered in-page offset (page units × the new scale) so the same
@@ -253,7 +272,7 @@ export function useViewStateContinuity({
       queueMicrotask(() => { off?.(); off = undefined; });
       void apply();
     });
-    return () => { cancelled = true; off?.(); };
+    return () => { cancelled = true; off?.(); unlisten(); };
   }, [scrollCap, zoomCap, viewportCap, rotateCap, spreadCap, documentId, capture]);
 
   /** The current view (for a host remount to hand back via initialViewState). */
