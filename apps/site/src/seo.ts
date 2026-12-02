@@ -7,25 +7,31 @@
 // and the main thing generative engines reward. Every statement must be true of
 // the shipped product (see CLAUDE.md status).
 
-/** Public URL of THIS site (trailing slash). Domain decision is pending:
- *  override at build with `SITE_URL=https://… pnpm build:site`. Used for
- *  canonical, og:url/og:image, sitemap.xml, robots.txt and llms.txt. */
+/** Public URL of THIS site (trailing slash); the deploy passes `SITE_URL`.
+ *  Used for canonical, og:url/og:image, sitemap.xml, robots.txt and llms.txt. */
 export const DEFAULT_SITE_URL = 'https://pdf.casualoffice.org/';
 
 export const EDITOR_URL = 'https://pdf.casualoffice.org/app/';
 export const REPO_URL = 'https://github.com/CasualOffice/pdf';
 
-export const TITLE = 'Casual PDF: free open-source PDF editor that works on your device';
+export const TITLE = 'Casual PDF: free, open-source PDF editor. Edit, sign and redact without uploading';
 export const DESCRIPTION =
-  'Edit, annotate, sign, redact and OCR PDFs in your browser or desktop app without uploading them. Verifiable digital signatures, true redaction, real-time co-editing. Free and open source (Apache-2.0).';
+  'Edit, sign, redact, OCR, split, compress and convert PDFs in your browser or desktop app without uploading them. Verifiable digital signatures, true redaction, real-time co-editing. Free and open source (Apache-2.0).';
+
+/** The CasualOffice family (footer). */
+export const SISTERS = [
+  { name: 'OpenSeal: e-signatures', url: 'https://seal.casualoffice.org/' },
+  { name: 'OpenCanvas: workspace', url: 'https://canvas.casualoffice.org/' },
+  { name: 'OpenCalc: spreadsheets', url: 'https://calc.casualoffice.org/' },
+];
 
 export const KEYWORDS = [
   'PDF editor',
   'free PDF editor',
   'open source PDF editor',
+  'edit PDF online without uploading',
   'offline PDF editor',
   'private PDF editor',
-  'edit PDF without uploading',
   'sign PDF',
   'digital signature PDF',
   'verify PDF signature',
@@ -36,6 +42,12 @@ export const KEYWORDS = [
   'annotate PDF',
   'fill PDF forms',
   'merge PDF',
+  'split PDF',
+  'compress PDF',
+  'PDF to JPG',
+  'images to PDF',
+  'compare PDF',
+  'unlock PDF',
   'Bates numbering',
   'PDF watermark',
   'password protect PDF',
@@ -53,10 +65,11 @@ export const FEATURES = [
   'True redaction: marked text is removed from the file, not just covered',
   'On-device OCR (PaddleOCR) that adds a searchable text layer to scanned PDFs',
   'Organize pages: reorder, rotate, delete, extract, insert/merge PDFs',
+  'Tools hub: split, compress, PDF to JPG/PNG, images to PDF, rotate, crop, flatten, properties & metadata clean-up, compare two PDFs',
   'Watermarks, headers and footers, Bates numbering',
-  'AES-256 permission restrictions (print/copy/edit)',
+  'AES-256 password protection and permission restrictions; unlock PDFs you have the password for',
   'Real-time co-editing with presence, cursors and suggestions',
-  'Ask-AI over the document with page citations',
+  'Ask AI over the document with page citations (desktop app or a collaboration server)',
   'Web app, desktop app (Tauri, offline) and React SDK (@casualoffice/pdf)',
 ];
 
@@ -90,6 +103,14 @@ export const FAQ: Faq[] = [
   {
     q: 'Can I edit the existing text in a PDF?',
     a: 'For quick fixes, yes: you can change a line of text in place, keeping a matching typeface where one is available. It does not reflow whole paragraphs the way a word processor would.',
+  },
+  {
+    q: 'Can it split, merge, compress or convert PDFs?',
+    a: 'Yes. The Tools hub splits a PDF by ranges, every N pages or one file per page; merges another PDF in; compresses at three levels; saves pages as JPG or PNG and turns images into a PDF; and rotates, crops, flattens, compares, protects and unlocks. Every tool runs on your device.',
+  },
+  {
+    q: 'Is Casual PDF an Acrobat alternative?',
+    a: 'For everyday PDF work, yes: reading, annotating, comments, forms, digital signatures and verification, redaction, OCR, page organisation, compression and conversion to images. It does not convert to or from Word, Excel or PowerPoint, and its text editing is for quick fixes rather than reflowing paragraphs.',
   },
   {
     q: 'Does it work offline?',

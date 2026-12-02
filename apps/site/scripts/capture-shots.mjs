@@ -43,7 +43,7 @@ await new Promise((r) => server.listen(port, '127.0.0.1', r));
 await mkdir(outDir, { recursive: true });
 
 const VIEW = { width: 1440, height: 900 };
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined });
 const only = new Set(process.argv.slice(2));
 
 async function open(src, { dark = false } = {}) {
@@ -156,6 +156,16 @@ const shots = {
     const { ctx, page } = await open('/scanned.pdf');
     await page.getByRole('button', { name: 'Make searchable' }).waitFor({ timeout: 15000 });
     await save(page, 'ocr');
+    await ctx.close();
+  },
+
+  // The Tools hub (Pages → All tools…): split, compress, convert, protect…
+  async tools() {
+    const { ctx, page } = await open('/rental-agreement.pdf');
+    await page.getByRole('button', { name: 'Pages', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: /All tools/ }).click();
+    await page.waitForTimeout(900);
+    await save(page, 'tools');
     await ctx.close();
   },
 
