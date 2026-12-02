@@ -47,6 +47,10 @@
     "./ocr": {
       "types": "./src/ocr/index.ts",
       "import": "./src/ocr/index.ts"
+    },
+    "./tools/compress": {
+      "types": "./src/tools/compress.ts",
+      "import": "./src/tools/compress.ts"
     }
   },
   "scripts": {
@@ -97,6 +101,7 @@
     "@signpdf/placeholder-plain": "^3.3.0",
     "@signpdf/signer-p12": "^3.3.0",
     "@signpdf/signpdf": "^3.3.0",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "^0.469.0",
     "node-forge": "^1.4.0",
     "onnxruntime-web": "1.23.2",
