@@ -203,6 +203,7 @@ jobs:
             verify-textedit-persist \
             verify-textedit-grouping \
             verify-view-state \
+            verify-feedback \
             verify-search-after-textedit \
             verify-merge \
             verify-organize \

@@ -266,6 +266,14 @@
   /* Scrollbar look comes from the shared "Native chrome" block below. */
 }
 .cpdf__strip-group { display: flex; align-items: center; gap: 0.125rem; flex: none; }
+.cpdf__strip-tools { display: flex; align-items: center; gap: var(--space-1, 0.25rem); flex: 1 1 0; min-width: 0; }
+/* Overflow: tools that don't fit collapse into "More ▾" (useStripOverflow).
+   Compact first — labels go before tools do. "More" keeps its word. */
+.cpdf__strip[data-compact='true'] .cpdf__tool-label { display: none; }
+.cpdf__strip[data-compact='true'] .cpdf__tool[data-labelled='true'] { padding: 0 0.375rem; }
+.cpdf__more { display: inline-flex; flex: none; }
+.cpdf__more .cpdf__tool.cpdf__tool { gap: 0.125rem; padding: 0 0.25rem 0 0.5rem; }
+.cpdf__more .cpdf__more-label.cpdf__more-label { display: inline; }
 .cpdf__strip-spacer { flex: 1; min-width: var(--space-2, 0.5rem); }
 .cpdf__tools-sep {
   flex: none;
@@ -2327,9 +2335,100 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 }
 /* Phones: the rail becomes a short strip, the right panel a bottom sheet. */
 @container cpdf (max-width: 35rem) {
+  .cpdf__header { gap: var(--space-2, 0.5rem); }
   .cpdf__main { flex-direction: column; }
   .cpdf__navrail { flex-direction: row; width: auto; height: auto; padding: var(--space-1, 0.25rem) var(--space-2, 0.5rem); border-right: 0; border-bottom: 1px solid var(--color-border, #e2e5ea); }
   .cpdf__panel { left: 0; top: 2.75rem; }
   .cpdf__rightpanel { top: auto; left: 0; width: auto; max-height: 60%; border-left: 0; border-top: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-lg, 0.75rem) var(--radius-lg, 0.75rem) 0 0; }
   .cpdf__bottom .cpdf__opt { display: none; }
 }
+
+/* ── Toasts (ui/toast.tsx): one notification system for SDK + host ─────────
+   Bottom-centre, above the status bar; inverted surface reads in both themes. */
+.cpdf-toaster {
+  position: fixed;
+  left: 50%;
+  bottom: 4.25rem;
+  transform: translateX(-50%);
+  z-index: 140;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  pointer-events: none;
+}
+.cpdf-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  max-width: min(36rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+  border-radius: var(--radius-md, 0.5rem);
+  background: var(--color-text, #111827);
+  color: var(--color-surface, #fff);
+  box-shadow: var(--shadow-3, 0 8px 24px rgba(0, 0, 0, 0.2));
+  font: 500 var(--text-sm, 0.8125rem)/1.35 var(--font-sans, system-ui, sans-serif);
+  pointer-events: auto;
+  animation: cpdf-toast-in 160ms var(--ease, ease-out);
+}
+.cpdf-toast > svg { flex: none; }
+.cpdf-toast__msg { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cpdf-toast__action,
+.cpdf-toast__close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 var(--space-2, 0.5rem);
+  border: 0;
+  border-radius: var(--radius-sm, 0.375rem);
+  background: transparent;
+  color: inherit;
+  font: 700 var(--text-sm, 0.8125rem)/1 var(--font-sans, system-ui, sans-serif);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.cpdf-toast__close { padding: 0; text-decoration: none; opacity: 0.85; }
+.cpdf-toast__action:hover,
+.cpdf-toast__close:hover { background: color-mix(in srgb, var(--color-surface, #fff) 16%, transparent); opacity: 1; }
+.cpdf-toast__action:focus-visible,
+.cpdf-toast__close:focus-visible { outline: 2px solid var(--color-surface, #fff); outline-offset: 1px; }
+@keyframes cpdf-toast-in { from { opacity: 0; transform: translateY(0.5rem); } }
+@media (prefers-reduced-motion: reduce) { .cpdf-toast { animation: none; } }
+@media (forced-colors: active) { .cpdf-toast { border: 1px solid CanvasText; } }
+
+/* Busy overlay over the page area while a document rebuild (redaction) runs —
+   the current pages stay visible beneath until the new document paints. */
+.cpdf__busy {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 4rem;
+  background: color-mix(in srgb, var(--color-surface, #fff) 35%, transparent);
+  cursor: progress;
+}
+.cpdf__busy-card {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  border: 1px solid var(--color-border, #e2e5ea);
+  border-radius: var(--radius-md, 0.5rem);
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #111827);
+  box-shadow: var(--shadow-3);
+  font: 600 var(--text-sm, 0.8125rem)/1 var(--font-sans, system-ui, sans-serif);
+}
+
+/* Document didn't open: keep the app chrome (header) so another file can be opened. */
+.cpdf--error { display: flex; flex-direction: column; height: 100%; }
+.cpdf--error > .cpdf__status { flex: 1; }

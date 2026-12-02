@@ -67,6 +67,13 @@ body {
   background: color-mix(in srgb, var(--color-accent, #4658ff) 88%, #000);
 }
 
+/* Certified document: editing needs an explicit "Edit anyway". */
+.recoverybar--signed { background: var(--color-accent-soft, #e8f0fe); color: var(--color-text, #1b1c1f); }
+.recoverybar--signed > svg { flex: none; color: var(--color-accent-ink, #1d4ed8); }
+.recoverybar--signed[data-nudge='true'] { animation: recoverybar-nudge 420ms var(--ease, ease-out); }
+@keyframes recoverybar-nudge { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .recoverybar--signed[data-nudge='true'] { animation: none; } }
+
 /* ── Slim top app bar ───────────────────────────────────────────────────── */
 .appbar {
   display: flex;
@@ -209,7 +216,8 @@ button.appbar__sigstatus:focus-visible {
   .appbar__left {
     flex: 0 1 auto;
   }
-  .appbar__title {
+  /* Welcome bar only (no document) — in the editor the name stays visible. */
+  .appbar .appbar__title {
     display: none;
   }
   .appbar__actions {
@@ -997,9 +1005,11 @@ button.appbar__sigstatus:focus-visible {
   .appbar__logo, .appbar__sep { display: none; }
 }
 @container cpdf (max-width: 35rem) {
-  .appbar__logo,
-  .appbar__title, .appbar__dirty, .appbar__sigstatus,
+  /* Phones: the document name stays (truncating) with its unsaved dot; the theme
+     toggle lives in Menu → View; the signed state has its own banner. */
+  .appbar__logo, .appbar__sigstatus,
   .appbar__icon[aria-pressed], .appbar__avatar { display: none; }
+  .appbar__title { min-width: 3.5rem; max-width: 10rem; padding: var(--space-1, 0.25rem); }
 }
 /* Standalone bar (welcome): same collapse by viewport. */
 @media (max-width: 30rem) {
@@ -1070,6 +1080,7 @@ button.appbar__sigstatus:focus-visible {
 .welcome__tasks {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-auto-rows: 1fr; /* every card the same height, whatever its hint wraps to */
   gap: var(--space-3, 0.75rem);
   width: min(44rem, 100%);
   margin-top: var(--space-6, 1.5rem);

@@ -54,3 +54,10 @@ export async function mergePdfs(
   const merged = await primaryDoc.save({ useObjectStreams: false });
   return new Uint8Array(merged);
 }
+
+/** Number of pages in a PDF (lazy pdf-lib, same chunk as the merge). */
+export async function countPages(bytes: Uint8Array): Promise<number> {
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  return doc.getPageCount();
+}
