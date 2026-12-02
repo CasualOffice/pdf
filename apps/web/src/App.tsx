@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId } from '@casualoffice/pdf';
+import { CasualPdf, Icon, allowedModes, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -301,6 +301,16 @@ export function App() {
     if (desktop) window.__deskApp__?.setDirty(true);
     scheduleSnapshot();
   };
+  // A new VERSION of the same document remounts the viewer (key={src}); hand
+  // the user's view (zoom, page + offset, rotation, spread, panels) to the new
+  // mount so the edit doesn't throw them back to 100% / page 1. Keyed by the
+  // src it was taken for, so it can never leak into an unrelated file open.
+  const carryView = useRef<{ src: string; view: Partial<ViewState> } | null>(null);
+  const keepViewFor = (nextSrc: string) => {
+    const view = api.current?.getViewState();
+    carryView.current = view ? { src: nextSrc, view } : null;
+  };
+
   // Routes bytes from destructive ops (redaction, organize, text-edit) through a
   // new Blob URL → `src` prop change. This forces EmbedPDF to fully reinitialize
   // (including text geometry), fixing selection/search after those operations.
@@ -314,6 +324,7 @@ export function App() {
     const blob = new Blob([buffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     objectUrl.current = url;
+    keepViewFor(url);
     setSrc(url);
     markEdited();
   };
@@ -334,6 +345,7 @@ export function App() {
     if (!prev) return;
     if (srcRef.current) pushVersion(redoStack, srcRef.current);
     objectUrl.current = prev.startsWith('blob:') ? prev : null;
+    keepViewFor(prev);
     setSrc(prev);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
   };
@@ -343,6 +355,7 @@ export function App() {
     if (!next) return;
     if (srcRef.current) pushVersion(undoStack, srcRef.current);
     objectUrl.current = next.startsWith('blob:') ? next : null;
+    keepViewFor(next);
     setSrc(next);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
   };
@@ -555,6 +568,7 @@ export function App() {
       const blob = new Blob([buffer], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       objectUrl.current = url;
+      keepViewFor(url);
       setSrc(url);
       setDirty(false);
       clearStack(undoStack);
@@ -986,6 +1000,7 @@ export function App() {
             <CasualPdf
               key={viewerSrc ?? src}
               src={viewerSrc ?? src}
+              initialViewState={carryView.current?.src === (viewerSrc ?? src) ? carryView.current.view : undefined}
               mode={mode}
               onModeChange={setMode}
               apiRef={api}
