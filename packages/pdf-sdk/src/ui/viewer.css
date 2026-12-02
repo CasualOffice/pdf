@@ -46,7 +46,12 @@
   gap: var(--space-2, 0.5rem);
   min-width: 0;
 }
-.cpdf__header-start { flex: 1 1 0; } /* no overflow clipping — menus drop down from here */
+/* Start takes its content width; the search box gives up space first; only the
+   document title may truncate — badges, menus and buttons never collapse. No
+   overflow clipping here (menus drop down from it). */
+.cpdf__header-start { flex: 0 1 auto; }
+.cpdf__header-start > * { flex-shrink: 0; }
+.cpdf__header-start > .appbar__title { flex: 0 1 auto; min-width: 2.5rem; }
 .cpdf__header-end { flex: none; justify-content: flex-end; }
 .cpdf__searchbox {
   display: inline-flex;
@@ -54,6 +59,7 @@
   gap: var(--space-2, 0.5rem);
   flex: 0 1 22rem;
   min-width: 2rem;
+  margin: 0 auto;
   height: var(--control-h, 2rem);
   padding: 0 var(--space-2, 0.5rem) 0 var(--space-3, 0.75rem);
   border: 1px solid var(--color-border, #e2e5ea);
@@ -2120,7 +2126,7 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   .cpdf__tool[data-labelled='true'] { padding: 0 0.375rem; }
   .cpdf__searchbox span, .cpdf__searchbox kbd { display: none; }
   .cpdf__searchbox { flex: none; width: var(--control-h, 2rem); padding: 0; justify-content: center; }
-  .cpdf__header-start { flex: 1 1 auto; min-width: var(--control-h, 2rem); }
+
   .cpdf__modeswitch-btn span { display: none; }
   .cpdf__panel {
     position: absolute;
