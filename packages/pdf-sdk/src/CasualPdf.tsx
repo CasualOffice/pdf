@@ -311,12 +311,18 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
       createPluginRegistration(ThumbnailPluginPackage, { width: 132, gap: 6, labelHeight: 18, imagePadding: 3, paddingY: 4 }),
       createPluginRegistration(BookmarkPluginPackage),
       createPluginRegistration(HistoryPluginPackage),
-      createPluginRegistration(AnnotationPluginPackage),
+      // Text box: starts empty, a usable size, in the text colour (EmbedPDF's
+      // default is a red 100×20pt "Insert text" box). It grows as you type (chrome.tsx).
+      createPluginRegistration(AnnotationPluginPackage, {
+        tools: [{ id: 'freeText', defaults: { contents: '', fontColor: '#1f2430' }, clickBehavior: { enabled: true, defaultSize: { width: 180, height: 24 }, defaultContent: '' } }],
+      }),
       createPluginRegistration(FormPluginPackage),
       // E-signature: draw/type a signature, then place it as a stamp/ink
       // annotation (the plugin registers signatureStamp/signatureInk tools into
       // the annotation plugin, so placements render via the AnnotationLayer).
-      createPluginRegistration(SignaturePluginPackage, { mode: SignatureMode.SignatureOnly }),
+      // A placed signature lands at a usable size (the plugin default fits a
+      // wide typed signature into 150×50 → ~15pt tall).
+      createPluginRegistration(SignaturePluginPackage, { mode: SignatureMode.SignatureOnly, defaultSize: { width: 240, height: 80 } }),
       createPluginRegistration(ExportPluginPackage),
     ],
     [src],

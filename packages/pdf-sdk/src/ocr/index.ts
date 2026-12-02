@@ -21,12 +21,59 @@ export interface OcrProgress {
   total: number;
 }
 
-/** Heuristic: a document is "scanned" when its first pages carry (almost) no text. */
-export function looksScanned(pages: Pick<PageText, 'text'>[], sample = 3): boolean {
+/**
+ * Heuristic: a document is "scanned" when its first pages carry (almost) no
+ * text AND are pictures. Without the image check, a form (fields only), a
+ * vector drawing or a blank page looked scanned and got an OCR offer that
+ * covered the page (UX audit). `hasImage` undefined = unknown (treated as
+ * "no image" — we only offer OCR when we can see the scan).
+ */
+export function looksScanned(pages: (Pick<PageText, 'text'> & { hasImage?: boolean })[], sample = 3): boolean {
   const first = pages.slice(0, sample);
   if (!first.length) return false;
+  if (!first.every((p) => p.hasImage === true)) return false;
   const chars = first.reduce((n, p) => n + (p.text ?? '').replace(/\s+/g, '').length, 0);
   return chars < 20 * first.length;
+}
+
+/** Whether each of the first `n` pages paints an image (an Image XObject, also inside Form XObjects, or an inline image). */
+export async function pagesHaveImages(bytes: Uint8Array, n: number): Promise<boolean[]> {
+  const { PDFDocument, PDFDict, PDFName, PDFRawStream, PDFStream, decodePDFRawStream } = await import('pdf-lib');
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  const seen = new Set<unknown>();
+  const resHasImage = (res: unknown, depth: number): boolean => {
+    if (!(res instanceof PDFDict) || depth > 6) return false;
+    const xo = res.lookup(PDFName.of('XObject'));
+    if (!(xo instanceof PDFDict)) return false;
+    for (const key of xo.keys()) {
+      const obj = xo.lookup(key);
+      if (!(obj instanceof PDFStream) || seen.has(obj)) continue;
+      seen.add(obj);
+      const sub = obj.dict.lookup(PDFName.of('Subtype'));
+      if (sub === PDFName.of('Image')) return true;
+      if (sub === PDFName.of('Form') && resHasImage(obj.dict.lookup(PDFName.of('Resources')), depth + 1)) return true;
+    }
+    return false;
+  };
+  const inlineImage = (page: ReturnType<typeof doc.getPage>): boolean => {
+    try {
+      const contents = page.node.Contents();
+      const streams = contents instanceof PDFStream ? [contents] : contents ? contents.asArray().map((r) => doc.context.lookup(r)) : [];
+      for (const s of streams) {
+        if (!(s instanceof PDFRawStream)) continue;
+        const text = new TextDecoder('latin1').decode(decodePDFRawStream(s).decode());
+        if (/(^|\s)BI\s[\s\S]*?\sID\s/.test(text)) return true;
+      }
+    } catch { /* undecodable stream — treat as no inline image */ }
+    return false;
+  };
+  const out: boolean[] = [];
+  for (let i = 0; i < Math.min(n, doc.getPageCount()); i++) {
+    const page = doc.getPage(i);
+    seen.clear();
+    out.push(resHasImage(page.node.Resources(), 0) || inlineImage(page));
+  }
+  return out;
 }
 
 /** One OCR worker for a session; terminate() frees the models' memory. */
