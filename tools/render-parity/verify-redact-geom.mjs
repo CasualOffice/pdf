@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { toolPanel } from './ui-helpers.mjs';
 
 let failed = false;
 const assert = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}: ${msg}`); if (!cond) failed = true; };
@@ -39,7 +40,7 @@ try {
   await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.waitForTimeout(300);
   // Activate Redact tool, drag a small box on the first page.
-  await page.getByRole('button', { name: /^Redact \(permanently remove regions\)/ }).click();
+  await toolPanel(page, 'redact'); // All tools → Redact a PDF starts marking
   await page.waitForTimeout(300);
   const pageEl = page.locator('.cpdf__page').first();
   const box = await pageEl.boundingBox();

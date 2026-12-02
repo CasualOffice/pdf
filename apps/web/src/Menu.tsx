@@ -125,7 +125,7 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
             onKeyDown={(e) => onTriggerKeyDown(e, i)}
             onMouseEnter={() => open !== null && openMenu(i, false)}
           >
-            {m.icon ?? m.label}
+            {m.icon ? <>{m.icon}<span className="menubar__btn-label">{m.label}</span></> : m.label}
           </button>
           {open === i && (
             <div className="menubar__dropdown" role="menu" aria-label={m.label} ref={dropdownRef} onKeyDown={(e) => onDropdownKeyDown(e, i)}>

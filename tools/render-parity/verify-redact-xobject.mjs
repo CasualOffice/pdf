@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { toolPanel } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -40,7 +41,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: /^Redact \(permanently remove regions\)/ }).click();
+  await toolPanel(page, 'redact'); // All tools → Redact a PDF starts marking
   await page.waitForTimeout(300);
   // Box just "BBBB" (Arimo size 20 on a 400pt page → ~x 78–130, frac 0.2–0.325; y ~0.36–0.52).
   const el = page.locator('.cpdf__page').first();

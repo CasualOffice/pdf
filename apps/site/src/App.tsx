@@ -15,6 +15,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
+  Bookmark,
   Braces,
   Check,
   ChevronDown,
@@ -31,6 +32,7 @@ import {
   Highlighter,
   Image,
   KeyRound,
+  LayoutGrid,
   Layers,
   Lock,
   LockOpen,
@@ -55,6 +57,10 @@ import {
   Type,
   Users,
   X,
+  ZoomIn,
+  ZoomOut,
+  MousePointerClick,
+  Smartphone,
 } from 'lucide-react';
 
 import { EDITOR_URL, FAQ, REPO_URL, SISTERS } from './seo';
@@ -191,41 +197,46 @@ function Story() {
         <div className="sp-win">
           <div className="sp-title">
             <img className="sp-mark" src={`${BASE}logo.svg`} alt="" width={16} height={16} />
+            <span className="sp-tabs">
+              <span className="sp-tab is-on">All tools</span>
+              <span className="sp-tab">Edit</span>
+              <span className="sp-tab">Comment</span>
+              <span className="sp-tab">Sign</span>
+            </span>
             <span className="sp-doc">rental-agreement.pdf</span>
             <span className="sp-badge">
               <I icon={BadgeCheck} size={12} />
               Certified
             </span>
-            <span className="sp-av">Me</span>
-          </div>
-          <div className="sp-tools">
-            <span className="t t0">
-              <I icon={MousePointer2} size={12} />
-              <b>Select</b>
-            </span>
-            <span className="t t1">
-              <I icon={Highlighter} size={12} />
-              <b>Highlight</b>
-            </span>
-            <span className="t t2">
-              <I icon={MessageSquare} size={12} />
-              <b>Comment</b>
-            </span>
-            <span className="t t3">
-              <I icon={Signature} size={12} />
-              <b>Sign</b>
-            </span>
-            <span className="t t4">
-              <I icon={Stamp} size={12} />
-              <b>Redact</b>
-            </span>
-            <span className="grow" />
             <span className="t t5 t-primary">
               <I icon={Download} size={12} />
               <b>Download</b>
             </span>
+            <span className="sp-av">Me</span>
           </div>
           <div className="sp-body">
+            <div className="sp-tools">
+              <span className="t t0">
+                <I icon={MousePointer2} size={12} />
+                <b>Select</b>
+              </span>
+              <span className="t t2">
+                <I icon={MessageSquare} size={12} />
+                <b>Comment</b>
+              </span>
+              <span className="t t1">
+                <I icon={Highlighter} size={12} />
+                <b>Highlight</b>
+              </span>
+              <span className="t t3">
+                <I icon={Signature} size={12} />
+                <b>Sign</b>
+              </span>
+              <span className="t t4">
+                <I icon={Stamp} size={12} />
+                <b>Redact</b>
+              </span>
+            </div>
             <div className="sp-page">
               <div className="pg-head c0" style={{ ['--d' as string]: 0 }}>
                 <span>HARBOR LANE STUDIO</span>
@@ -288,6 +299,15 @@ function Story() {
                 <span className="cmt-txt">Fine by me. I’ll update section 2.</span>
               </div>
             </div>
+            <div className="sp-rail">
+              <span className="is-on"><I icon={MessageSquare} size={12} /></span>
+              <span><I icon={LayoutGrid} size={12} /></span>
+              <span><I icon={Bookmark} size={12} /></span>
+              <span className="grow" />
+              <span className="sp-pg">1</span>
+              <span><I icon={ZoomIn} size={12} /></span>
+              <span><I icon={ZoomOut} size={12} /></span>
+            </div>
           </div>
         </div>
         <div className="sp-text">
@@ -340,9 +360,9 @@ function Hero() {
     <section className="hero hero--split" aria-labelledby="hero-h">
       <div className="wrap hero-grid">
         <div className="hero-copy">
-          <a className="release-pill" href="#tools">
+          <a className="release-pill" href="#features">
             <b>New</b>
-            <span>Tools hub: split, compress, convert, protect</span>
+            <span>A new editor layout: All tools panel, quick tools, right-click menus</span>
             <I icon={ArrowRight} size={14} />
           </a>
           <h1 id="hero-h">
@@ -460,11 +480,14 @@ function Features() {
           <span className="eyebrow eyebrow--dot">Edit PDF online without uploading</span>
           <h2 id="features-h">Everything you do to a PDF, in one window.</h2>
           <p>
-            One tool strip that never changes, a menu with every command, and <kbd>⌘K</kbd> to search them all. Open a
-            file and start working: there is no account to make.
+            A familiar layout: every tool grouped in the All tools panel, the everyday ones in a quick-tools bar beside
+            the page, comments, pages and bookmarks in a side rail, and right-click menus wherever you are. Search every
+            command with <kbd>⌘K</kbd>. Open a file and start working: there is no account to make.
           </p>
           <Points
             items={[
+              [MousePointerClick, 'Right-click menus', 'Context menus on text, annotations, the page and thumbnails, also by long-press and Shift+F10.'],
+              [Smartphone, 'Works on a phone', 'A bottom toolbar, bottom-sheet panels and a page that fits the screen.'],
               [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand ink, shapes and images.'],
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
@@ -478,7 +501,7 @@ function Features() {
             <span className="shot shot__light">
               <Shot
                 name="editor"
-                alt="The Casual PDF editor with a rental agreement open: a highlighted payment clause and a comment thread in the side panel asking to move the deposit date, with a reply."
+                alt="The Casual PDF editor with a rental agreement open: the All tools panel on the left, the quick-tools bar beside the page, a highlighted payment clause, and a comment thread in the right panel asking to move the deposit date, with a reply."
               />
             </span>
             <span className="shot shot__dark">
@@ -753,7 +776,7 @@ function Tools() {
           <span className="eyebrow eyebrow--dot">New · Tools hub</span>
           <h2 id="tools-h">Split, merge, compress, convert. Every PDF tool in one place.</h2>
           <p>
-            Pages → All tools opens a hub of single-purpose tools. Each one runs on this device, shows its progress, can be
+            Every tool sits in the All tools panel, grouped the way you think about the job. Each one runs on this device, shows its progress, can be
             cancelled, and explains errors in plain words.
           </p>
         </div>

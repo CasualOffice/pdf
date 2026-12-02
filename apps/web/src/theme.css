@@ -25,7 +25,7 @@
   accent-color: var(--color-accent);
 
   /* ── Type ─────────────────────────────────────────────────────────── */
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --text-xs: 0.75rem;   /* 12 — captions, meta */
   --text-sm: 0.8125rem; /* 13 — controls, toolbar labels */
   --text-md: 0.875rem;  /* 14 — body (Spectrum/Fluent base) */
@@ -212,4 +212,91 @@
     --control-h: 2.75rem;
     --icon-md: 1.5rem;
   }
+}
+
+/* ── Acrobat workspace (Spectrum 2 neutrals) ───────────────────────────────
+   The current Acrobat editor is built on Spectrum 2: neutral (not blue-tinted)
+   greys, white chrome, a light-grey canvas, Source Sans type, pill buttons.
+   These override the tones above; blue stays the single accent (Acrobat's
+   brand red is deliberately not used). Contrast pairs re-checked:
+     #222 / #4b4b4b / #6a6a6a text on #fff, #f8f8f8, #f1f1f1 ≥ 4.6:1
+     border-strong #8f8f8f on #fff = 3.3:1 (1.4.11)
+     category hues (icons) on #fff ≥ 3:1; dark-theme hues on #1d1d1d ≥ 3:1 */
+:root {
+  --text-sm: 0.875rem;  /* 14 — Spectrum 2 M body: toolbar, panels */
+  --text-md: 0.875rem;
+  --bar-h: 3.5rem;      /* 56 — Acrobat web top bar */
+  --rail-w: 3rem;       /* 48 — right rail */
+  --qt-w: 2.75rem;      /* 44 — quick-action toolbar */
+  --toolpanel-w: 17rem; /* 272 — All tools panel */
+  --dock-w: 20rem;      /* 320 — right panel */
+
+  --color-bg: #f8f8f8;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-alt: #f3f3f3;
+  --color-surface-2: #f3f3f3;
+  --color-surface-strip: #f3f3f3;
+  --color-canvas: #f1f1f1;
+  --color-text: #222222;
+  --color-text-secondary: #4b4b4b;
+  --color-text-muted: #6a6a6a;
+  --color-text-disabled: #b1b1b1;
+  --color-border: #e1e1e1;
+  --color-divider: #e8e8e8;
+  --color-border-strong: #8f8f8f;
+  --color-hover: rgba(0, 0, 0, 0.06);
+  --color-pressed: rgba(0, 0, 0, 0.1);
+  --color-glass-border: #e1e1e1;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-2: 0 1px 4px rgba(0, 0, 0, 0.12);
+  --shadow-3: 0 2px 8px rgba(0, 0, 0, 0.14);
+  --shadow-page: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 4px rgba(0, 0, 0, 0.12);
+  --radius-pill: 999px;
+
+  --hue-ai: #5b3fd6;
+  --hue-edit: #c0256f;
+  --hue-comment: #a3610b;
+  --hue-sign: #8235c4;
+  --hue-organize: #2a7a3b;
+  --hue-redact: #3e4451;
+  --hue-ocr: #0f7480;
+  --hue-protect: #1d5fd6;
+  --hue-convert: #0b7a5c;
+  --hue-optimize: #4b43c2;
+}
+[data-theme='dark'] {
+  --color-bg: #1b1b1b;
+  --color-surface: #222222;
+  --color-surface-raised: #2a2a2a;
+  --color-surface-alt: #2c2c2c;
+  --color-surface-2: #2c2c2c;
+  --color-surface-strip: #2c2c2c;
+  --color-toolbar-pill: #222222;
+  --color-canvas: #161616;
+  --color-text: #efefef;
+  --color-text-secondary: #c4c4c4;
+  --color-text-muted: #a2a2a2;
+  --color-text-disabled: #5f5f5f;
+  --color-border: #383838;
+  --color-divider: #333333;
+  --color-border-strong: #7c7c7c;
+  --color-glass: #222222;
+  --color-glass-strong: #222222;
+  --color-glass-border: #383838;
+  --scrollbar-thumb: #6f6f6f;
+  --scrollbar-thumb-hover: #9a9a9a;
+  --shadow-2: 0 0 0 1px #383838, 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 0 0 1px #383838, 0 6px 18px rgba(0, 0, 0, 0.5);
+
+  --hue-ai: #a99bff;
+  --hue-edit: #f27ab5;
+  --hue-comment: #f0b45a;
+  --hue-sign: #c896f5;
+  --hue-organize: #6fd38a;
+  --hue-redact: #c9ced8;
+  --hue-ocr: #5fd0db;
+  --hue-protect: #86aefc;
+  --hue-convert: #5fd3ad;
+  --hue-optimize: #a9a3ff;
 }

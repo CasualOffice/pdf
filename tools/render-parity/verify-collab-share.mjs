@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 const fixtures = resolve(here, 'fixtures');
 const APP_PORT = 8201;
-const HP_PORT = 8202;
+const HP_PORT = Number(process.env.HP_PORT) || 8202;
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.pdf': 'application/pdf', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 const app = createServer(async (req, res) => {

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { appMenu } from './ui-helpers.mjs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 
@@ -104,7 +105,6 @@ try {
   await writeFile(src, fixture);
   const info = JSON.parse(execFileSync('python3', ['-c', `
 import fitz, sys, json
-import { tool, appMenu } from './ui-helpers.mjs';
 a, b = fitz.open(sys.argv[1]), fitz.open(sys.argv[2])
 print(json.dumps({'pages': [len(a), len(b)], 'same_text': all(a[i].get_text() == b[i].get_text() for i in range(len(a))), 'size': [len(a.tobytes()), 0]}))`, src, out]).toString());
   const outSize = (await readFile(out)).length;

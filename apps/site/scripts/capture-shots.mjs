@@ -54,7 +54,9 @@ async function open(src, { dark = false } = {}) {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.waitForTimeout(800);
   if (dark) {
-    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    // The OS preference (colorScheme) already opens dark; toggle only if not.
+    const toDark = page.getByRole('button', { name: 'Switch to dark theme' });
+    if (await toDark.count()) await toDark.click();
     await page.waitForTimeout(600);
   }
   return { ctx, page };
@@ -66,7 +68,16 @@ async function save(page, name, clip) {
   const png = await page.screenshot(clip ? { clip } : {});
   const webp = await sharp(png).webp({ quality: 80, effort: 6 }).toBuffer();
   await writeFile(join(outDir, `${name}.webp`), webp);
-  console.log(`${name}.webp  ${(webp.length / 1024).toFixed(0)} KB`);
+  // 1× variant for the srcset (the page's default src).
+  const small = await sharp(png).resize({ width: VIEW.width }).webp({ quality: 80, effort: 6 }).toBuffer();
+  await writeFile(join(outDir, `${name}-1440.webp`), small);
+  console.log(`${name}.webp  ${(webp.length / 1024).toFixed(0)} KB · ${name}-1440.webp ${(small.length / 1024).toFixed(0)} KB`);
+}
+
+/** Jump to the last page (rail → Page display → Last page). */
+async function lastPage(page) {
+  await page.getByRole('button', { name: 'Page display' }).click();
+  await page.getByRole('menuitem', { name: /^Last page/ }).click().catch(() => {});
 }
 
 /** Drag-select text on a page between two fractional page points. */
@@ -110,9 +121,9 @@ const shots = {
   async sign() {
     const { ctx, page } = await open('/rental-agreement.pdf');
     await page.getByRole('radio', { name: 'Edit mode' }).click();
-    await page.getByRole('button', { name: 'Last page' }).first().click().catch(() => {});
+    await lastPage(page);
     await page.waitForTimeout(800);
-    await page.getByRole('button', { name: 'Protect' }).first().click();
+    await page.getByRole('button', { name: 'Sign options' }).click();
     await page.getByRole('menuitem', { name: /Certify with digital ID/ }).click();
     await page.waitForTimeout(400);
     const [dl] = await Promise.all([
@@ -123,7 +134,7 @@ const shots = {
     await ctx.close();
 
     const r = await open('/rental-agreement-signed.pdf');
-    await r.page.getByRole('button', { name: 'Last page' }).first().click().catch(() => {});
+    await lastPage(r.page);
     await r.page.waitForTimeout(800);
     await r.page.locator('.appbar__sigstatus').click();
     await r.page.waitForTimeout(1500);
@@ -135,7 +146,8 @@ const shots = {
   async redact() {
     const { ctx, page } = await open('/rental-agreement.pdf');
     await page.getByRole('radio', { name: 'Edit mode' }).click();
-    await page.getByRole('button', { name: /^Redact \(permanently remove regions\)/ }).click();
+    await page.locator('.cpdf__tp-cat[data-cat="redact"]').click();
+    await page.waitForTimeout(400);
     const pg = page.locator('.cpdf__page').first();
     const b = await pg.boundingBox();
     const mark = async (x0, y0, x1, y1) => {
@@ -162,8 +174,7 @@ const shots = {
   // The Tools hub (Pages → All tools…): split, compress, convert, protect…
   async tools() {
     const { ctx, page } = await open('/rental-agreement.pdf');
-    await page.getByRole('button', { name: 'Pages', exact: true }).first().click();
-    await page.getByRole('menuitem', { name: /All tools/ }).click();
+    await page.getByRole('button', { name: /Open the tools hub/ }).click();
     await page.waitForTimeout(900);
     await save(page, 'tools');
     await ctx.close();
