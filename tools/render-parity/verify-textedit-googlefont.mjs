@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 // Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
 // whatever the writer's serialization (object streams hide names in raw bytes).
@@ -50,7 +51,7 @@ try {
   await page.goto('http://127.0.0.1:8175/?src=%2Froboto.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
-  await page.getByRole('button', { name: /^Quick text edits/ }).click();
+  await tool(page, /^Quick text edits/);
   const run = page.getByRole('button', { name: /Edit text: Roboto document text/ });
   await run.waitFor({ state: 'visible', timeout: 30000 });
   await page.getByRole('button', { name: /Overlay/ }).click();

@@ -23,6 +23,7 @@ import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -166,7 +167,7 @@ try {
   assert(!overlaps(boxes), 'rotated: pages do not overlap');
   const vpR = await vpBox();
   assert(boxes.some((b) => b.bottom > vpR.y + 40 && b.top < vpR.y + vpR.height - 40), 'rotated: a page is in view (reading position kept)');
-  await page.getByRole('button', { name: 'Two-page spread', exact: true }).click();
+  await tool(page, 'Two-page spread');
   await page.waitForTimeout(600);
   boxes = await pageBoxes();
   assert(boxes.length >= 2 && !overlaps(boxes), 'rotate → spread: pages laid out without overlap');

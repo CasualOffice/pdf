@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 import { PDFDocument } from 'pdf-lib';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -89,7 +90,7 @@ page.setDefaultTimeout(15000);
 page.on('pageerror', (e) => console.error('pageerror:', e.message));
 
 const openTool = async (title) => {
-  await page.getByRole('button', { name: 'Pages', exact: true }).first().click();
+  await appMenu(page);
   await page.getByRole('menuitem', { name: 'All tools…' }).click();
   await page.getByRole('dialog', { name: 'All tools' }).waitFor({ timeout: 5000 });
   await page.locator('.tools-hub__card', { hasText: title }).click();

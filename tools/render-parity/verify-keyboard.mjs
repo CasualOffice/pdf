@@ -15,6 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -174,7 +175,7 @@ try {
   assert((await dialog('Keyboard shortcuts').count()) === 0, 'Shortcuts closes on Escape');
 
   // ── Organize: Esc with changes asks (in-app), "Keep editing" keeps it open.
-  await page.getByRole('button', { name: /^Organize pages/ }).click();
+  await tool(page, 'Organize pages');
   const org = dialog('Organize pages');
   await org.waitFor();
   await org.getByRole('option').nth(0).click();

@@ -826,9 +826,15 @@ function ToolBtn({
 function AnnotationObjectBar({
   wrapperProps,
   children,
+  className = 'cpdf__objbar',
+  label = 'Selected annotation',
+  testId = 'objbar',
 }: {
   wrapperProps: { style: React.CSSProperties; ref: (el: HTMLDivElement | null) => void };
   children: ReactNode;
+  className?: string;
+  label?: string;
+  testId?: string;
 }) {
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -854,10 +860,10 @@ function AnnotationObjectBar({
         createPortal(
           <div
             ref={barRef}
-            className="cpdf__objbar"
+            className={className}
             role="toolbar"
-            aria-label="Selected annotation"
-            data-testid="objbar"
+            aria-label={label}
+            data-testid={testId}
             // Clicks on the bar must not reach the page (which would deselect).
             onMouseDown={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
@@ -1035,16 +1041,15 @@ function MoreTools({ entries, btnRef }: { entries: MenuEntry[]; btnRef: React.Re
       <button
         ref={btnRef}
         type="button"
-        className="cpdf__tool"
-        data-labelled="true"
+        className="cpdf-iconbtn"
         aria-label="More tools"
         title="More tools"
         aria-haspopup="menu"
         aria-expanded={open}
+        data-active={open ? 'true' : undefined}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="cpdf__tool-label cpdf__more-label">More</span>
-        <Icon name="chevron-down" size={16} />
+        <Icon name="more-vertical" size={20} />
       </button>
       {open && pos && (
         <div
@@ -1090,7 +1095,7 @@ function useStripOverflow(stripRef: React.RefObject<HTMLDivElement>, toolsRef: R
     if (!fits()) strip.dataset.compact = 'true';
     const out: string[] = [];
     if (!fits()) {
-      const moreW = more.offsetWidth + 4;
+      const moreW = box.contains(more) ? more.offsetWidth + 4 : 0;
       let k = items.length - 1;
       while (k >= 0 && rightOf(items[k]) + moreW > avail + 0.5) k--;
       for (let i = k + 1; i < items.length; i++) { items[i].style.display = 'none'; out.push(items[i].dataset.ovf!); }
@@ -1104,7 +1109,8 @@ function useStripOverflow(stripRef: React.RefObject<HTMLDivElement>, toolsRef: R
         }
       });
     }
-    more.style.display = out.length ? '' : 'none';
+    // The ⋮ More menu is always there (it holds the second tier of commands).
+    more.style.display = '';
     const key = out.join(',');
     if (key !== hiddenKey.current) { hiddenKey.current = key; setHidden(out); }
   }, [stripRef, toolsRef, moreBtnRef]);
@@ -1257,16 +1263,6 @@ function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: (
   );
 }
 
-/* ── Left navigation rail (pages-side panels) ─────────────────────────────── */
-function NavRail({ leftPanel, onToggleLeft }: { leftPanel: LeftPanel; onToggleLeft: (p: 'thumbs' | 'outline' | 'comments' | 'signatures') => void }) {
-  return (
-    <nav className="cpdf__navrail" aria-label="Pages panels">
-      <IconButton icon="thumbnails" label="Page thumbnails" active={leftPanel === 'thumbs'} onClick={() => onToggleLeft('thumbs')} />
-      <IconButton icon="outline" label="Document outline" active={leftPanel === 'outline'} onClick={() => onToggleLeft('outline')} />
-      <IconButton icon="send" label="Request signatures" active={leftPanel === 'signatures'} onClick={() => onToggleLeft('signatures')} />
-    </nav>
-  );
-}
 
 type RightPanel = 'props' | 'comments' | 'ai' | null;
 
@@ -1313,7 +1309,13 @@ function ToolStrip({
   onOpenPalette,
   onRunOcr,
   ocrBusy,
+  leftPanel,
+  scrollDir,
+  onScrollDir,
 }: {
+  leftPanel: LeftPanel;
+  scrollDir: 'vertical' | 'horizontal';
+  onScrollDir: (d: 'vertical' | 'horizontal') => void;
   documentId: string;
   writable: boolean;
   ensureWrite: () => void;
@@ -1454,125 +1456,210 @@ function ToolStrip({
     sign: () => group('sign', 'Sign', signEntries),
     redact: () => group('redact', redacting && redactCount ? `Redact (${redactCount})` : 'Redact', redactEntries),
   };
-  const moreEntries: MenuEntry[] = [];
-  for (const k of overflowed) {
-    const list = OVERFLOW[k]?.() ?? [];
-    const last = moreEntries[moreEntries.length - 1];
-    // Groups (with a heading) are fenced off by separators from their neighbours.
-    if (last && (list[0]?.kind === 'heading' || moreEntries.some((e) => e.kind === 'heading'))) {
-      if (last.kind !== 'sep') moreEntries.push({ kind: 'sep', id: `sep-${k}` });
-    }
-    moreEntries.push(...list);
-  }
+  // ⋮ More (Chrome's overflow): everything that is not on screen — the second
+  // tier of tools, the document tasks and the view commands — then whatever
+  // core tool the width collapsed. Same commands as the menus and ⌘K.
+  const viewEntries = useViewEntries(documentId, scrollDir, onScrollDir);
+  const moreEntries: MenuEntry[] = [
+    ...item('select', 'Select', 'cursor', pickSelect, { keys: 'V', disabled: false, checked: selectActive }),
+    ...item('pan', isPanning ? 'Stop panning' : 'Pan', 'hand', () => panApi?.togglePan(), { disabled: false }),
+    ...item('note', t('textComment').label, 'note', () => pickTool('textComment'), { keys: t('textComment').key.toUpperCase() }),
+    ...item('image', 'Image', 'image', pickImage, { keys: 'I' }),
+    ...item('edittext', textEditing ? 'Stop editing text' : 'Edit text', 'text-edit', pickTextEdit),
+    { kind: 'sep', id: 'm-s1' },
+    ...item('organize', 'Organize pages', 'organize', pickOrganize),
+    ...item('ocr', 'Recognize text (OCR)', 'scan', pickOcr, { disabled: blocked || ocrBusy }),
+    { kind: 'sep', id: 'm-s2' },
+    ...group('sign', 'Sign', signEntries),
+    { kind: 'sep', id: 'm-s3' },
+    ...group('redact', redacting && redactCount ? `Redact (${redactCount})` : 'Redact', redactEntries),
+    { kind: 'sep', id: 'm-s4' },
+    { kind: 'heading', id: 'view-h', label: 'View' },
+    ...viewEntries,
+    { kind: 'item', id: 'outline', label: 'Document outline', icon: 'outline', checked: leftPanel === 'outline', onSelect: () => onToggleLeft('outline') },
+    { kind: 'item', id: 'props', label: 'Properties', icon: 'properties', checked: rightPanel === 'props', onSelect: () => onToggleRight('props') },
+    { kind: 'sep', id: 'm-s5' },
+    { kind: 'item', id: 'palette', label: 'Search tools…', icon: 'search', keys: '⌘K', onSelect: onOpenPalette },
+  ];
+  const overflowEntries: MenuEntry[] = [];
+  for (const k of overflowed) overflowEntries.push(...(OVERFLOW[k]?.() ?? []));
+  if (overflowEntries.length) moreEntries.unshift(...overflowEntries, { kind: 'sep', id: 'm-ovf' });
 
   return (
-    <>
-      <header className="cpdf__header">
-        <div className="cpdf__header-start">{headerStart}</div>
-        <button type="button" className="cpdf__searchbox" onClick={onOpenPalette} aria-label="Search tools (⌘K)">
-          <Icon name="search" size={16} />
-          <span>Search tools</span>
-          <kbd className="cpdf__menu-keys">⌘K</kbd>
-        </button>
-        <div className="cpdf__header-end">
-          {presence}
-          <ModeSwitch mode={mode} modes={modes} onModeChange={onModeChange} reasons={collabOn ? undefined : SOLO_REASONS} />
-          {headerEnd}
-        </div>
-      </header>
+    <header className="cpdf__header cpdf__bar">
+      <div className="cpdf__header-start">
+        <IconButton icon="sidebar" label="Page thumbnails" active={leftPanel === 'thumbs'} onClick={() => onToggleLeft('thumbs')} />
+        {headerStart}
+      </div>
       <div className="cpdf__strip" role="toolbar" aria-label="Tools" ref={stripRef} onKeyDown={onStripKey} onFocus={onStripFocus}>
+        <ViewControls documentId={documentId} redacting={redacting} />
+        <span className="cpdf__tools-sep" aria-hidden="true" />
         <div className="cpdf__strip-tools" ref={toolsRef}>
-        <div className="cpdf__strip-group" role="group" aria-label="Markup" data-ovf-group="">
-          <ToolBtn ovf="select" icon="cursor" label="Select" title="Select (V)" active={selectActive} onClick={pickSelect} labelled />
-          <ToolBtn ovf="pan" icon="hand" label="Pan" title="Pan — drag to move around the page" active={isPanning} onClick={() => panApi?.togglePan()} />
-          <SplitTool
-            ovf="markup"
-            icon={t(markupTool).icon}
-            label={t(markupTool).label}
-            title={tip(markupTool)}
-            menuLabel="Text markup"
-            active={!!activeToolId && MARKUP_TOOLS.has(activeToolId)}
-            disabled={blocked}
-            labelled
-            onMain={() => pickTool(markupTool)}
-            entries={markupEntries}
-          />
-          <ToolBtn ovf="note" icon="note" label="Note" title={tip('textComment')} active={activeToolId === 'textComment'} disabled={blocked} onClick={() => pickTool('textComment')} labelled />
-          <ToolBtn ovf="textbox" icon="text-tool" label="Text box" title={tip('freeText')} active={activeToolId === 'freeText'} disabled={blocked} onClick={() => pickTool('freeText')} labelled />
-          <SplitTool
-            ovf="draw"
-            icon={t(drawTool).icon}
-            label={drawTool === 'ink' ? 'Draw' : t(drawTool).label}
-            title={tip(drawTool)}
-            menuLabel="Draw and shapes"
-            active={!!activeToolId && DRAW_TOOLS.includes(activeToolId)}
-            disabled={blocked}
-            labelled
-            onMain={() => pickTool(drawTool)}
-            entries={drawEntries}
-          />
-          <ToolBtn ovf="image" icon="image" label="Image" title={blocked ? roleTip : 'Insert an image (I)'} disabled={blocked} onClick={pickImage} labelled />
+          <div className="cpdf__strip-group" role="group" aria-label="Annotate" data-ovf-group="">
+            <SplitTool
+              ovf="markup"
+              icon={t(markupTool).icon}
+              label={t(markupTool).label}
+              title={tip(markupTool)}
+              menuLabel="Text markup"
+              active={!!activeToolId && MARKUP_TOOLS.has(activeToolId)}
+              disabled={blocked}
+              onMain={() => pickTool(markupTool)}
+              entries={markupEntries}
+            />
+            <ToolBtn ovf="textbox" icon="text-tool" label="Text box" title={tip('freeText')} active={activeToolId === 'freeText'} disabled={blocked} onClick={() => pickTool('freeText')} />
+            <SplitTool
+              ovf="draw"
+              icon={t(drawTool).icon}
+              label={drawTool === 'ink' ? 'Draw' : t(drawTool).label}
+              title={tip(drawTool)}
+              menuLabel="Draw and shapes"
+              active={!!activeToolId && DRAW_TOOLS.includes(activeToolId)}
+              disabled={blocked}
+              onMain={() => pickTool(drawTool)}
+              entries={drawEntries}
+            />
+          </div>
         </div>
-        <span className="cpdf__tools-sep" aria-hidden="true" data-ovf-sep="" />
-        <div className="cpdf__strip-group" role="group" aria-label="Change the document" data-ovf-group="">
-          <ToolBtn ovf="edittext" icon="text-edit" label="Edit text" title={blocked ? roleTip : 'Quick text edits — click a line to change its words'} active={textEditing} disabled={blocked} onClick={pickTextEdit} labelled />
-          <ToolBtn ovf="organize" icon="organize" label="Organize" title={blocked ? roleTip : 'Organize pages — reorder, rotate, delete, extract'} disabled={blocked} onClick={pickOrganize} labelled />
-          <ToolBtn ovf="ocr" icon="scan" label="Recognize text" title={blocked ? roleTip : 'Recognize text (OCR) — make a scanned PDF searchable and selectable'} active={ocrBusy} disabled={blocked || ocrBusy} onClick={pickOcr} labelled />
-        </div>
-        <span className="cpdf__tools-sep" aria-hidden="true" data-ovf-sep="" />
-        <div className="cpdf__strip-group" role="group" aria-label="Sign and protect" data-ovf-group="">
-          <SplitTool
-            ovf="sign"
-            icon="sign"
-            label="Sign"
-            title={blocked ? roleTip : 'Add your signature'}
-            menuLabel="Sign"
-            disabled={blocked}
-            labelled
-            onMain={pickSign}
-            entries={signEntries}
-          />
-          <SplitTool
-            ovf="redact"
-            icon="redact"
-            label={redacting && redactCount ? `Redact (${redactCount})` : 'Redact'}
-            title={blocked ? roleTip : 'Redact (permanently remove regions)'}
-            menuLabel="Redact"
-            active={redacting}
-            disabled={blocked}
-            labelled
-            onMain={() => { ensureWrite(); onToggleRedact(); }}
-            entries={redactEntries}
-          />
-        </div>
-        <MoreTools entries={moreEntries} btnRef={moreBtnRef} />
-        </div>
+        <span className="cpdf__tools-sep" aria-hidden="true" />
         {/* Always laid out (just disabled in View) so switching modes never
-            shifts the rest of the strip sideways. */}
+            shifts the bar sideways. */}
         <div className="cpdf__strip-group" role="group" aria-label="History">
           <IconButton icon="undo" label="Undo (⌘Z)" disabled={!showHistory || !canUndo} onClick={() => (onUndo ? onUndo() : history?.undo())} />
           <IconButton icon="redo" label="Redo (⌘⇧Z)" disabled={!showHistory || !canRedo} onClick={() => (onRedo ? onRedo() : history?.redo())} />
         </div>
-        <span className="cpdf__tools-sep" aria-hidden="true" />
-        <div className="cpdf__strip-group" role="group" aria-label="Panels">
-          <IconButton icon="search" label="Find in document (⌘F)" active={searchOpen} onClick={onToggleSearch} />
-          <IconButton icon="properties" label="Properties" active={rightPanel === 'props'} onClick={() => onToggleRight('props')} />
-          <IconButton icon="comments" label="Comments & annotations" active={rightPanel === 'comments'} onClick={() => onToggleRight('comments')} />
-          {hasAi && (
-            <button type="button" className="cpdf-iconbtn" data-testid="ai-toggle" aria-label="Ask AI" title="Ask AI" aria-pressed={rightPanel === 'ai'} data-active={rightPanel === 'ai' ? 'true' : undefined} onClick={() => onToggleRight('ai')}>
-              <Icon name="sparkles" size={20} />
-            </button>
-          )}
-        </div>
       </div>
+      <div className="cpdf__header-end">
+        <IconButton icon="search" label="Find in document (⌘F)" active={searchOpen} onClick={onToggleSearch} />
+        <IconButton icon="comments" label="Comments & annotations" active={rightPanel === 'comments'} onClick={() => onToggleRight('comments')} />
+        {hasAi && (
+          <button type="button" className="cpdf-iconbtn" data-testid="ai-toggle" aria-label="Ask AI" title="Ask AI" aria-pressed={rightPanel === 'ai'} data-active={rightPanel === 'ai' ? 'true' : undefined} onClick={() => onToggleRight('ai')}>
+            <Icon name="sparkles" size={20} />
+          </button>
+        )}
+        <MoreTools entries={moreEntries} btnRef={moreBtnRef} />
+        {presence}
+        <ModeSwitch mode={mode} modes={modes} onModeChange={onModeChange} reasons={collabOn ? undefined : SOLO_REASONS} />
+        {headerEnd}
+      </div>
+    </header>
+  );
+}
+
+/* ── Quick style (native-parity) ─────────────────────────────────────────────
+   ONE compact style control for the two places a style is picked mid-flow:
+   the floating tool-options card under an active draw/text/markup tool (sets
+   the tool's defaults — the pdf.js pattern) and the object bar of a selected
+   annotation (patches the selection). Colour swatches + the one size that
+   matters for the type (stroke thickness or font size). The full set (custom
+   colour, opacity, font family…) stays in the Properties panel. */
+const HIGHLIGHT_COLORS: { c: string; name: string }[] = [
+  { c: '#ffd400', name: 'yellow' },
+  { c: '#3ddc84', name: 'green' },
+  { c: '#4fc3f7', name: 'blue' },
+  { c: '#ff8ac6', name: 'pink' },
+  { c: '#ff6b6b', name: 'red' },
+];
+
+/** Delete annotations and offer a one-click Undo (Firefox's undo bar / Docs'
+ *  "Undo" toast) — every user-initiated delete path goes through here. */
+function deleteWithUndo(
+  api: { deleteAnnotations: (l: { pageIndex: number; id: string }[]) => void } | null | undefined,
+  list: { pageIndex: number; id: string }[],
+  undo: (() => void) | undefined,
+) {
+  if (!api || !list.length) return;
+  api.deleteAnnotations(list);
+  notify(list.length === 1 ? 'Annotation deleted' : `${list.length} annotations deleted`, {
+    kind: 'info',
+    testId: 'undo-delete-toast',
+    ...(undo ? { action: { label: 'Undo', onClick: undo } } : {}),
+  });
+}
+
+function QuickStyle({ documentId, toolId }: { documentId: string; toolId?: string | null }) {
+  const { provides: cap } = useAnnotationCapability();
+  const { provides: scope } = useAnnotation(documentId);
+  const [, setTick] = useState(0);
+  const selected = toolId ? [] : scope?.getSelectedAnnotations() ?? [];
+  const kind = toolId ?? (selected[0] ? scope?.findToolForAnnotation(selected[0].object)?.id : undefined) ?? '';
+  const obj = selected[0]?.object as { color?: string; strokeColor?: string; fontColor?: string; strokeWidth?: number; fontSize?: number } | undefined;
+  const defs = toolId ? (cap?.getTool(toolId)?.defaults as Record<string, unknown> | undefined) : undefined;
+  const color = norm(obj?.fontColor ?? obj?.strokeColor ?? obj?.color ?? (defs?.fontColor as string) ?? (defs?.strokeColor as string) ?? (defs?.color as string));
+  const width = obj?.strokeWidth ?? (defs?.strokeWidth as number) ?? 2;
+  const size = obj?.fontSize ?? (defs?.fontSize as number) ?? 16;
+  const apply = (patch: Record<string, unknown>) => {
+    if (toolId) {
+      cap?.setToolDefaults(toolId, patch);
+      setTick((t) => t + 1);
+    } else if (scope && selected.length) {
+      scope.updateAnnotations(selected.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id, patch })));
+      setTick((t) => t + 1);
+    }
+  };
+  const colors = kind === 'highlight' ? HIGHLIGHT_COLORS.map((h) => h.c) : PALETTE;
+  return (
+    <>
+      {colors.map((c) => (
+        <button
+          key={c}
+          type="button"
+          className="cpdf__objbar-swatch"
+          style={{ background: c }}
+          data-active={norm(c) === color ? 'true' : undefined}
+          aria-label={`Colour ${c}`}
+          aria-pressed={norm(c) === color}
+          title="Colour"
+          onClick={() => apply(patchFor(kind, c))}
+        />
+      ))}
+      {STROKE_TOOLS.has(kind) && (
+        <>
+          <span className="cpdf__tools-sep" aria-hidden="true" />
+          {STROKE_WIDTHS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              className="cpdf__wbtn cpdf__wbtn--quick"
+              data-active={width === w ? 'true' : undefined}
+              aria-label={`Thickness ${w}`}
+              aria-pressed={width === w}
+              title={`Thickness ${w} pt`}
+              onClick={() => apply({ strokeWidth: w })}
+            >
+              <span style={{ height: w }} />
+            </button>
+          ))}
+        </>
+      )}
+      {TEXT_TOOLS.has(kind) && (
+        <>
+          <span className="cpdf__tools-sep" aria-hidden="true" />
+          {FONT_SIZES.map((f) => (
+            <button
+              key={f}
+              type="button"
+              className="cpdf__opbtn cpdf__opbtn--quick"
+              data-active={size === f ? 'true' : undefined}
+              aria-label={`Font size ${f}`}
+              aria-pressed={size === f}
+              onClick={() => apply({ fontSize: f })}
+            >
+              {f}
+            </button>
+          ))}
+        </>
+      )}
     </>
   );
 }
+
 
 /* ── Right properties panel ───────────────────────────────────────────────── */
 function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, editLabel = 'Edit' }: { documentId: string; docked?: boolean; editing?: boolean; onSwitchToEdit?: () => void; editLabel?: string }) {
   const { provides: cap } = useAnnotationCapability();
   const { state: anno, provides: scope } = useAnnotation(documentId);
+  const { provides: propsHistory } = useHistoryCapability();
   // Tool-default changes live in global plugin state (not the per-document state
   // useAnnotation subscribes to), so bump a tick to re-read them after a change.
   const [, setTick] = useState(0);
@@ -1633,7 +1720,7 @@ function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, e
     }
   };
   const deleteSelected = () => {
-    if (selected.length && scope) scope.deleteAnnotations(selected.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })));
+    if (selected.length && scope) deleteWithUndo(scope, selected.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), propsHistory ? () => propsHistory.undo() : undefined);
   };
 
   return (
@@ -1892,7 +1979,8 @@ function ZoomMenu({ pct, zoomApi }: { pct: number; zoomApi: ReturnType<typeof us
             className="cpdf__zoompop"
             role="menu"
             aria-label="Zoom level"
-            style={{ left: anchor.left + anchor.width / 2, bottom: window.innerHeight - anchor.top + 8 }}
+            // Drops DOWN from the top bar (the zoom control moved there from the old bottom bar).
+            style={{ left: anchor.left + anchor.width / 2, top: anchor.bottom + 8 }}
           >
             {ZOOM_PRESETS.map((p) => (
               <button
@@ -1914,93 +2002,97 @@ function ZoomMenu({ pct, zoomApi }: { pct: number; zoomApi: ReturnType<typeof us
   );
 }
 
-/* ── Floating bottom view bar ─────────────────────────────────────────────── */
-function BottomBar({
-  documentId,
-  redacting,
-  scrollDir,
-  onScrollDir,
-}: {
-  documentId: string;
-  redacting?: boolean;
-  scrollDir: 'vertical' | 'horizontal';
-  onScrollDir: (d: 'vertical' | 'horizontal') => void;
-}) {
+/* ── View controls (Chrome pattern: in the ONE top bar) ───────────────────────
+   Page box · zoom − % + · fit · rotate. The rest of the view commands (first /
+   last page, fit page, two-page, horizontal scrolling, full screen) live in the
+   ⋮ More menu and ⌘K — reachable, not on screen. */
+function ViewControls({ documentId, redacting }: { documentId: string; redacting?: boolean }) {
+  const { state: zoom, provides: zoomApi } = useZoom(documentId);
+  const { provides: scrollApi } = useScroll(documentId);
+  const scroll = useScrollState(documentId);
+  const { provides: rotateApi } = useRotate(documentId);
+  // Page-number field: a draft while the user types (null = show current page).
+  const [pageDraft, setPageDraft] = useState<string | null>(null);
+  const page = scroll?.currentPage ?? 1;
+  const total = scroll?.totalPages ?? 0;
+  const pct = Math.round((zoom?.currentZoomLevel ?? 1) * 100);
+  const fitW = zoom?.zoomLevel === ZoomMode.FitWidth;
+  return (
+    <div className="cpdf__viewctl" role="group" aria-label="View controls">
+      <span className="cpdf__pagebox">
+        <input
+          className="cpdf__pageinput"
+          aria-label="Page number"
+          inputMode="numeric"
+          value={pageDraft ?? String(page)}
+          onChange={(e) => setPageDraft(e.target.value.replace(/[^0-9]/g, ''))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            else if (e.key === 'Escape') {
+              setPageDraft(null);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
+          onBlur={() => {
+            if (pageDraft != null && pageDraft !== '') {
+              const n = parseInt(pageDraft, 10);
+              if (scrollApi && !Number.isNaN(n)) {
+                document.dispatchEvent(new Event('cpdf:navigate'));
+                scrollApi.scrollToPage({ pageNumber: Math.min(Math.max(1, n), total || 1) });
+              }
+            }
+            setPageDraft(null);
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <span className="cpdf__pagetotal">/ {total}</span>
+      </span>
+      <span className="cpdf__tools-sep" aria-hidden="true" />
+      <IconButton icon="zoom-out" label="Zoom out" onClick={() => zoomApi?.zoomOut()} />
+      <ZoomMenu pct={pct} zoomApi={zoomApi} />
+      <IconButton icon="zoom-in" label="Zoom in" onClick={() => zoomApi?.zoomIn()} />
+      <span className="cpdf__tools-sep" aria-hidden="true" />
+      {/* One fit button (Chrome): fit width ⇄ fit page. */}
+      <IconButton icon={fitW ? 'fit-page' : 'fit-width'} label="Fit width" active={fitW} onClick={() => zoomApi?.requestZoom(fitW ? ZoomMode.FitPage : ZoomMode.FitWidth)} />
+      <IconButton icon="rotate" label={redacting ? 'Rotate (disabled while redacting)' : 'Rotate'} disabled={redacting} onClick={() => rotateApi?.rotateForward()} />
+    </div>
+  );
+}
+
+/** The view commands that are not on screen — for the ⋮ More menu. */
+function useViewEntries(
+  documentId: string,
+  scrollDir: 'vertical' | 'horizontal',
+  onScrollDir: (d: 'vertical' | 'horizontal') => void,
+): MenuEntry[] {
   const { state: zoom, provides: zoomApi } = useZoom(documentId);
   const { provides: scrollApi } = useScroll(documentId);
   const scroll = useScrollState(documentId);
   const { provides: scrollCap } = useScrollCapability();
-  const { provides: rotateApi } = useRotate(documentId);
   const { spreadMode, provides: spreadApi } = useSpread(documentId);
   const { state: fs, provides: fsApi } = useFullscreen();
-  // Owned by the Viewer so a document swap re-applies it (view-state.ts).
-  const horizontal = scrollDir === 'horizontal';
-  // Page-number field: a draft while the user types (null = show current page).
-  const [pageDraft, setPageDraft] = useState<string | null>(null);
-
   const page = scroll?.currentPage ?? 1;
   const total = scroll?.totalPages ?? 0;
-  const pct = Math.round((zoom?.currentZoomLevel ?? 1) * 100);
-
-  return (
-    <div className="cpdf__bottom" role="toolbar" aria-label="View controls">
-      <div className="cpdf__group">
-        <IconButton icon="first-page" label="First page" disabled={page <= 1} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToPage({ pageNumber: 1 }); }} />
-        <IconButton icon="chevron-left" label="Previous page" disabled={page <= 1} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToPreviousPage(); }} />
-        <span className="cpdf__pagebox">
-          <input
-            className="cpdf__pageinput"
-            aria-label="Page number"
-            inputMode="numeric"
-            value={pageDraft ?? String(page)}
-            onChange={(e) => setPageDraft(e.target.value.replace(/[^0-9]/g, ''))}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-              else if (e.key === 'Escape') {
-                setPageDraft(null);
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            onBlur={() => {
-              if (pageDraft != null && pageDraft !== '') {
-                const n = parseInt(pageDraft, 10);
-                if (scrollApi && !Number.isNaN(n)) scrollApi.scrollToPage({ pageNumber: Math.min(Math.max(1, n), total || 1) });
-              }
-              setPageDraft(null);
-            }}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-          <span className="cpdf__pagetotal">/ {total}</span>
-        </span>
-        <IconButton icon="chevron-right" label="Next page" disabled={total > 0 && page >= total} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToNextPage(); }} />
-        <IconButton icon="last-page" label="Last page" disabled={total > 0 && page >= total} onClick={() => { document.dispatchEvent(new Event('cpdf:navigate')); scrollApi?.scrollToPage({ pageNumber: total || 1 }); }} />
-      </div>
-      <span className="cpdf__sep" aria-hidden="true" />
-      <div className="cpdf__group">
-        <IconButton icon="zoom-out" label="Zoom out" onClick={() => zoomApi?.zoomOut()} />
-        <ZoomMenu pct={pct} zoomApi={zoomApi} />
-        <IconButton icon="zoom-in" label="Zoom in" onClick={() => zoomApi?.zoomIn()} />
-        <span className="cpdf__opt"><IconButton icon="fit-width" label="Fit width" active={zoom?.zoomLevel === ZoomMode.FitWidth} onClick={() => zoomApi?.requestZoom(ZoomMode.FitWidth)} /></span>
-        <span className="cpdf__opt"><IconButton icon="fit-page" label="Fit page" active={zoom?.zoomLevel === ZoomMode.FitPage} onClick={() => zoomApi?.requestZoom(ZoomMode.FitPage)} /></span>
-      </div>
-      <span className="cpdf__sep cpdf__opt" aria-hidden="true" />
-      <div className="cpdf__group cpdf__opt">
-        <IconButton icon="rotate" label={redacting ? 'Rotate (disabled while redacting)' : 'Rotate'} disabled={redacting} onClick={() => rotateApi?.rotateForward()} />
-        <IconButton icon="spread" label="Two-page spread" active={spreadMode !== SpreadMode.None} onClick={() => spreadApi?.setSpreadMode(spreadMode === SpreadMode.None ? SpreadMode.Odd : SpreadMode.None)} />
-        <IconButton
-          icon="scroll-h"
-          label={horizontal ? 'Vertical scrolling' : 'Horizontal scrolling'}
-          active={horizontal}
-          onClick={() => {
-            const next = !horizontal;
-            onScrollDir(next ? 'horizontal' : 'vertical');
-            scrollCap?.setScrollStrategy(next ? ScrollStrategy.Horizontal : ScrollStrategy.Vertical, documentId);
-          }}
-        />
-        <IconButton icon={fs.isFullscreen ? 'fullscreen-exit' : 'fullscreen-enter'} label={fs.isFullscreen ? 'Exit full screen' : 'Full screen'} active={fs.isFullscreen} onClick={() => fsApi?.toggleFullscreen(ROOT_ID)} />
-      </div>
-    </div>
-  );
+  const horizontal = scrollDir === 'horizontal';
+  const nav = (fn: () => void) => () => { document.dispatchEvent(new Event('cpdf:navigate')); fn(); };
+  return [
+    { kind: 'item', id: 'first', label: 'First page', icon: 'first-page', keys: 'Home', disabled: page <= 1, onSelect: nav(() => scrollApi?.scrollToPage({ pageNumber: 1 })) },
+    { kind: 'item', id: 'prev', label: 'Previous page', icon: 'chevron-left', disabled: page <= 1, onSelect: nav(() => scrollApi?.scrollToPreviousPage()) },
+    { kind: 'item', id: 'next', label: 'Next page', icon: 'chevron-right', disabled: total > 0 && page >= total, onSelect: nav(() => scrollApi?.scrollToNextPage()) },
+    { kind: 'item', id: 'last', label: 'Last page', icon: 'last-page', keys: 'End', disabled: total > 0 && page >= total, onSelect: nav(() => scrollApi?.scrollToPage({ pageNumber: total || 1 })) },
+    { kind: 'sep', id: 'v1' },
+    { kind: 'item', id: 'fitpage', label: 'Fit page', icon: 'fit-page', checked: zoom?.zoomLevel === ZoomMode.FitPage, onSelect: () => zoomApi?.requestZoom(ZoomMode.FitPage) },
+    { kind: 'item', id: 'spread', label: 'Two-page spread', icon: 'spread', checked: spreadMode !== SpreadMode.None, onSelect: () => spreadApi?.setSpreadMode(spreadMode === SpreadMode.None ? SpreadMode.Odd : SpreadMode.None) },
+    {
+      kind: 'item', id: 'hscroll', label: 'Horizontal scrolling', icon: 'scroll-h', checked: horizontal,
+      onSelect: () => {
+        const next = !horizontal;
+        onScrollDir(next ? 'horizontal' : 'vertical');
+        scrollCap?.setScrollStrategy(next ? ScrollStrategy.Horizontal : ScrollStrategy.Vertical, documentId);
+      },
+    },
+    { kind: 'item', id: 'fs', label: fs.isFullscreen ? 'Exit full screen' : 'Full screen', icon: fs.isFullscreen ? 'fullscreen-exit' : 'fullscreen-enter', onSelect: () => fsApi?.toggleFullscreen(ROOT_ID) },
+  ];
 }
 
 /* ── Find bar (floats top-right of the canvas) ────────────────────────────── */
@@ -3545,7 +3637,6 @@ export function Viewer({
   const [commentAnchor, setCommentAnchor] = useState<{ page: number; rect: [number, number, number, number] } | null>(null);
   // Thread to scroll to + highlight in the panel (set when an on-page marker is clicked).
   const [commentFocus, setCommentFocus] = useState<string | null>(null);
-  const [hasSelection, setHasSelection] = useState(false);
   const [organizing, setOrganizing] = useState(false);
   const [signing, setSigning] = useState(false);
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null);
@@ -3723,11 +3814,14 @@ export function Viewer({
   // Selection mini-toolbar: turn the current text selection into a markup
   // annotation (one per page the selection spans), using the selection's
   // formatted rects, then clear the selection.
-  const applyMarkup = (toolId: 'highlight' | 'underline' | 'strikeout') => {
+  const applyMarkup = (toolId: 'highlight' | 'underline' | 'strikeout', pick?: string) => {
     if (!annoApi || !selectionCap) return;
+    // Marking up from a selection works in every mode (Firefox/Edge pattern):
+    // in View it switches to the granted write mode, so the new mark is editable.
+    ensureWrite();
     const subtype = MARKUP_SUBTYPE[toolId];
     const isHighlight = toolId === 'highlight';
-    const color = isHighlight ? '#f5d90a' : '#e8453c';
+    const color = pick ?? (isHighlight ? HIGHLIGHT_COLORS[0].c : '#e8453c');
     for (const s of selectionCap.getFormattedSelection(documentId) ?? []) {
       annoApi.createAnnotation(s.pageIndex, {
         type: subtype,
@@ -3750,6 +3844,7 @@ export function Viewer({
   const commentSelection = () => {
     const sel = selectionCap?.getFormattedSelection(documentId) ?? [];
     if (!sel.length) return;
+    ensureWrite();
     const s = sel[0];
     const r = s.rect as { origin: { x: number; y: number }; size: { width: number; height: number } };
     setCommentAnchor({
@@ -3759,20 +3854,6 @@ export function Viewer({
     setRightPanel('comments');
     selectionCap?.clear(documentId);
   };
-  // Track whether text is selected, to show the selection mini-toolbar. Gate on
-  // the *formatted* selection (rects for actually-spanned glyphs) rather than the
-  // raw range — a plain click yields a collapsed range (start === end) with no
-  // rects, which would otherwise float the toolbar over an empty selection (e.g.
-  // right after placing a signature, when the SelectionLayer remounts).
-  useEffect(() => {
-    if (!selectionCap) return;
-    return selectionCap.onSelectionChange(() =>
-      setHasSelection((selectionCap.getFormattedSelection(documentId)?.length ?? 0) > 0),
-    );
-  }, [selectionCap, documentId]);
-  // Hide the selection mini-toolbar while the search panel is open — both
-  // float at the same top-center position and would visually collide.
-  const showSelTools = editing && activeToolId === null && hasSelection && !searchOpen;
 
   // Undo/redo availability (annotation history, or the text-edit step stacks
   // while that tool is open) → the strip buttons + the host's Edit menu.
@@ -3861,7 +3942,7 @@ export function Viewer({
       },
       deleteSelection: () => {
         const sel = annoApi?.getSelectedAnnotations() ?? [];
-        if (annoApi && sel.length) annoApi.deleteAnnotations(sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })));
+        if (annoApi && sel.length) deleteWithUndo(annoApi, sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), history ? () => history.undo() : undefined);
       },
       setTool: (id) => annoApi?.setActiveTool(id),
       openSearch: openFind,
@@ -4457,6 +4538,7 @@ export function Viewer({
   // text rather than one loose bounding box.
   const redactSelection = () => {
     if (!selectionCap || !docCap) return;
+    ensureWrite();
     const doc = docCap.getDocument(documentId);
     const sel = selectionCap.getFormattedSelection(documentId) ?? [];
     const marks: RedactRect[] = [];
@@ -4723,7 +4805,7 @@ export function Viewer({
         const sel = annoApi?.getSelectedAnnotations() ?? [];
         if (annoApi && sel.length) {
           e.preventDefault();
-          annoApi.deleteAnnotations(sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })));
+          deleteWithUndo(annoApi, sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), history ? () => history.undo() : undefined);
         }
       } else if (e.key.startsWith('Arrow')) {
         // Nudge the selection: arrows move by 1pt, Shift+arrow by 10pt.
@@ -4872,6 +4954,23 @@ export function Viewer({
   };
 
   const toggleRight = (p: Exclude<RightPanel, null>) => setRightPanel((cur) => (cur === p ? null : p));
+  // Chrome pattern: picking a styled tool (text / draw / markup) opens its
+  // options in the right panel; putting the tool down closes the panel again —
+  // only if the tool opened it (a panel the user opened stays).
+  const toolOpenedPanelRef = useRef(false);
+  useEffect(() => {
+    const styled = !!activeToolId && editing && (STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId) || MARKUP_TOOLS.has(activeToolId));
+    if (styled) {
+      setRightPanel((cur) => {
+        if (cur === 'props') return cur;
+        toolOpenedPanelRef.current = true;
+        return 'props';
+      });
+    } else if (toolOpenedPanelRef.current) {
+      toolOpenedPanelRef.current = false;
+      setRightPanel((cur) => (cur === 'props' ? null : cur));
+    }
+  }, [activeToolId, editing]);
   // Welcome-screen shortcuts: run the chosen job once, when the document is ready.
   const startedRef = useRef(false);
   useEffect(() => {
@@ -5008,6 +5107,9 @@ export function Viewer({
             headerEnd={headerEnd}
             presence={peers.length > 0 ? <PresenceStack peers={peers} /> : undefined}
             onToggleLeft={toggleLeft}
+            leftPanel={leftPanel}
+            scrollDir={scrollDir}
+            onScrollDir={setScrollDir}
             rightPanel={rightPanel}
             onToggleRight={toggleRight}
             hasAi={!!aiPanel}
@@ -5018,7 +5120,6 @@ export function Viewer({
           />
         )}
         <div className="cpdf__main">
-          {!presenting && <NavRail leftPanel={leftPanel} onToggleLeft={toggleLeft} />}
           {!presenting && leftPanel === 'thumbs' && <ThumbnailSidebar documentId={documentId} onClose={() => setLeftPanel(null)} />}
           {!presenting && leftPanel === 'outline' && <OutlineSidebar documentId={documentId} onClose={() => setLeftPanel(null)} />}
           {!presenting && leftPanel === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={() => setLeftPanel(null)} onSwitchToEdit={switchToWrite} editLabel={writeLabel} />}
@@ -5156,7 +5257,7 @@ export function Viewer({
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}
           <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomwrap">
-            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
+            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
@@ -5176,7 +5277,48 @@ export function Viewer({
                         text-markup tool is active (highlight/underline/… select text
                         to mark up). It must be OFF for Select/shape/ink tools, or it
                         captures drags and breaks annotation move / deselect. */}
-                    {textSelectable && <SelectionLayer documentId={documentId} pageIndex={pageIndex} />}
+                    {textSelectable && (
+                      <SelectionLayer
+                        documentId={documentId}
+                        pageIndex={pageIndex}
+                        // Native-parity quick actions: a small bar right at the end
+                        // of the selection, in EVERY mode — select text → one click
+                        // on a colour = highlighted (Firefox / Edge). Same floating
+                        // placement as the annotation object bar.
+                        selectionMenu={({ menuWrapperProps }) =>
+                          activeToolId !== null || searchOpen || presenting ? null : (
+                            <AnnotationObjectBar wrapperProps={menuWrapperProps} className="cpdf__objbar cpdf__selbar" label="Selection actions" testId="selbar">
+                              {writeMode !== null && (
+                                <>
+                                  {HIGHLIGHT_COLORS.map((h, i) => (
+                                    <button
+                                      key={h.c}
+                                      type="button"
+                                      className="cpdf__selbar-swatch"
+                                      style={{ background: h.c }}
+                                      aria-label={i === 0 ? 'Highlight' : `Highlight ${h.name}`}
+                                      title={`Highlight ${h.name}`}
+                                      onClick={() => applyMarkup('highlight', h.c)}
+                                    />
+                                  ))}
+                                  <span className="cpdf__tools-sep" aria-hidden="true" />
+                                  <IconButton icon="underline" label="Underline" onClick={() => applyMarkup('underline')} />
+                                  <IconButton icon="strikeout" label="Strikethrough" onClick={() => applyMarkup('strikeout')} />
+                                  <span className="cpdf__tools-sep" aria-hidden="true" />
+                                </>
+                              )}
+                              <IconButton icon="copy" label="Copy" onClick={copySelection} />
+                              {writeMode !== null && (
+                                <>
+                                  <IconButton icon="comments" label="Comment on selection" onClick={commentSelection} />
+                                  <IconButton icon="redact" label="Redact selected text" onClick={redactSelection} />
+                                </>
+                              )}
+                            </AnnotationObjectBar>
+                          )
+                        }
+                      />
+                    )}
                     <AnnotationLayer
                       documentId={documentId}
                       pageIndex={pageIndex}
@@ -5207,23 +5349,12 @@ export function Viewer({
                         }
                         // Edit / Suggest: ONE small bar for the selected object (Acrobat /
                         // Edge pattern) — quick colour, delete, and the full properties.
-                        const toolId = annoApi?.findToolForAnnotation(obj)?.id;
                         return (
                           <AnnotationObjectBar wrapperProps={menuWrapperProps}>
-                            {PALETTE.map((c) => (
-                              <button
-                                key={c}
-                                type="button"
-                                className="cpdf__objbar-swatch"
-                                style={{ background: c }}
-                                aria-label={`Colour ${c}`}
-                                title="Colour"
-                                onClick={() => annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(toolId, c) }])}
-                              />
-                            ))}
+                            <QuickStyle documentId={documentId} />
                             <span className="cpdf__tools-sep" aria-hidden="true" />
                             <IconButton icon="properties" label="More properties" onClick={() => setRightPanel('props')} />
-                            <IconButton icon="trash" label="Delete annotation" onClick={() => annoApi?.deleteAnnotations([{ pageIndex: obj.pageIndex, id: obj.id }])} />
+                            <IconButton icon="trash" label="Delete annotation" onClick={() => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history ? () => history.undo() : undefined)} />
                           </AnnotationObjectBar>
                         );
                       }}
@@ -5284,7 +5415,6 @@ export function Viewer({
           )}
 
         </div>
-        {!presenting && <BottomBar documentId={documentId} redacting={redacting} scrollDir={scrollDir} onScrollDir={setScrollDir} />}
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {searchOpen && (
           <SearchPanel
@@ -5294,29 +5424,6 @@ export function Viewer({
             canRedact={editing}
             onRedactMatches={redactSearchMatches}
           />
-        )}
-        {showSelTools && (
-          <div className="cpdf__seltools" role="toolbar" aria-label="Selection actions" onMouseDown={(e) => e.preventDefault()}>
-            <button type="button" className="cpdf-iconbtn" title="Highlight" aria-label="Highlight" onClick={() => applyMarkup('highlight')}>
-              <Icon name="marker" size={18} />
-            </button>
-            <button type="button" className="cpdf-iconbtn" title="Underline" aria-label="Underline" onClick={() => applyMarkup('underline')}>
-              <Icon name="underline" size={18} />
-            </button>
-            <button type="button" className="cpdf-iconbtn" title="Strikethrough" aria-label="Strikethrough" onClick={() => applyMarkup('strikeout')}>
-              <Icon name="strikeout" size={18} />
-            </button>
-            <span className="cpdf__sep" aria-hidden="true" />
-            <button type="button" className="cpdf-iconbtn" title="Copy" aria-label="Copy" onClick={copySelection}>
-              <Icon name="copy" size={18} />
-            </button>
-            <button type="button" className="cpdf-iconbtn" title="Comment on selection" aria-label="Comment on selection" onClick={commentSelection}>
-              <Icon name="comments" size={18} />
-            </button>
-            <button type="button" className="cpdf-iconbtn" title="Redact selected text" aria-label="Redact selected text" onClick={redactSelection}>
-              <Icon name="redact" size={18} />
-            </button>
-          </div>
         )}
         {organizing && (
           <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />

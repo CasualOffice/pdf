@@ -41,7 +41,7 @@ try {
   await page.goto('http://127.0.0.1:8174/?src=%2Fsample.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
 
-  await page.getByRole('button', { name: 'Protect' }).first().click(); await page.waitForTimeout(200);
+  await appMenu(page); await page.waitForTimeout(200);
   await page.getByRole('menuitem', { name: /Restrict permissions/ }).click(); await page.waitForTimeout(300);
   await page.locator('#restrict-owner').fill('owner-secret');
   // Default: print allowed, copy/modify/annotate denied → a set + unset flag to check.
@@ -61,6 +61,7 @@ try {
   try {
     py = execFileSync('python3', ['-c', `
 import fitz, sys
+import { tool, appMenu } from './ui-helpers.mjs';
 d = fitz.open(sys.argv[1])
 print('NEEDPASS', bool(d.needs_pass))
 print('PRINT', bool(d.permissions & fitz.PDF_PERM_PRINT))

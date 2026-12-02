@@ -7,6 +7,7 @@ import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { tool, appMenu } from './ui-helpers.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.pdf': 'application/pdf', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -45,7 +46,7 @@ try {
 
   // Text-edit a DIFFERENT run (the quick brown fox line) → in-session openDocumentBuffer.
   await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
-  await page.getByRole('button', { name: /^Quick text edits/ }).click();
+  await tool(page, /^Quick text edits/);
   const run = page.getByRole('button', { name: /Edit text: The quick brown fox/ });
   await run.waitFor({ state: 'visible', timeout: 30000 });
   await run.click();

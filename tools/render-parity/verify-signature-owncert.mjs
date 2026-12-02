@@ -14,6 +14,7 @@ import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -41,7 +42,7 @@ try {
   const p1 = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   await p1.goto('http://127.0.0.1:8172/?src=%2Fsample.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await p1.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
-  await p1.getByRole('button', { name: 'Protect' }).first().click(); await p1.waitForTimeout(200);
+  await appMenu(p1); await p1.waitForTimeout(200);
   await p1.getByRole('menuitem', { name: /Certify with digital ID/ }).click(); await p1.waitForTimeout(300);
 
   // Toggle own-cert → the file + passphrase inputs appear, primary button changes.

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -72,7 +73,7 @@ const readView = () => page.evaluate(() => {
     .map((el) => ({ i: Number(el.dataset.pageIndex), r: el.getBoundingClientRect() }))
     .sort((a, b) => a.i - b.i);
   // The page under the viewport's top-left reading point + how far into it.
-  const horizontal = !!document.querySelector('[aria-label="Vertical scrolling"]');
+  const horizontal = vp.dataset.scrollDir === 'horizontal';
   // (Pages are sorted; the LAST one starting at/above the reading point is it —
   // robust to rotated layouts where page boxes overlap their row.)
   const probe = [...pages].reverse().find((p) => (horizontal ? p.r.left <= vr.left + 4 : p.r.top <= vr.top + 4)) ?? pages[0];
@@ -87,11 +88,11 @@ const readView = () => page.evaluate(() => {
     topPage: probe ? probe.i + 1 : null,
     offset: Math.round(frac * 100) / 100,
     rotated: vp.dataset.viewRotation !== undefined && vp.dataset.viewRotation !== '0',
-    spread: pressed('Two-page spread'),
+    spread: sideBySide,
     sideBySide,
     horizontal,
     thumbs: pressed('Page thumbnails'),
-    props: pressed('Properties'),
+    props: document.querySelector('.cpdf__rightpanel [role=tab][aria-selected="true"]')?.textContent === 'Properties',
   };
 });
 const KEYS = ['zoom', 'fitWidth', 'topPage', 'offset', 'rotated', 'spread', 'horizontal', 'thumbs', 'props'];
@@ -145,10 +146,10 @@ try {
   // ── Pass 1: numeric zoom + rotation + spread + panels + in-page position ──
   await zoomTo(150);
   await page.getByRole('button', { name: 'Rotate', exact: true }).click();
-  await page.getByRole('button', { name: 'Two-page spread' }).click();
+  await tool(page, 'Two-page spread');
   await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Page thumbnails' }).click();
-  await page.getByRole('button', { name: 'Properties' }).click();
+  await tool(page, 'Properties');
   await page.waitForTimeout(600);
   await scrollToPage3();
   const base = await readView();
@@ -172,12 +173,12 @@ try {
 
   // Text edit: commit one edit then leave the tool (in-place openDocumentBuffer).
   await step('text edit commit + leave tool (in-place reload)', async () => {
-    await page.getByRole('button', { name: /^Quick text edits/ }).click();
+    await tool(page, /^Quick text edits/);
     await page.waitForTimeout(2500);
     await page.getByRole('radio', { name: 'View mode' }).click();
   }, { prepare: async () => {
     await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /^Quick text edits/ }).click();
+    await tool(page, /^Quick text edits/);
     const run = page.getByRole('button', { name: /Edit text: page 3 body line 1[0-9]? / }).first();
     await run.waitFor({ state: 'visible', timeout: 30000 });
     await run.click();
@@ -195,7 +196,7 @@ try {
   // Organize → Apply (in-place openDocumentBuffer, page order unchanged).
   await step('organize pages → apply (in-place reload)', async () => {
     await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /^Organize pages/ }).click();
+    await tool(page, 'Organize pages');
     const dialog = page.getByRole('dialog', { name: 'Organize pages' });
     await dialog.waitFor({ timeout: 10000 });
     const opts = dialog.getByRole('option');
@@ -213,7 +214,7 @@ try {
   await step('insert PDF (host remount)', async () => {
     const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
     chooser.catch(() => {});
-    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await appMenu(page);
     await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
     await (await chooser).setFiles(resolve(here, 'fixtures/sample.pdf'));
     await page.waitForTimeout(2500);
@@ -258,21 +259,21 @@ try {
   });
 
   await step('full screen enter + exit', async () => {
-    await page.getByRole('button', { name: 'Full screen' }).click(); await page.waitForTimeout(800);
+    await tool(page, 'Full screen'); await page.waitForTimeout(800);
     // Presentation hides the view bar; leave via the platform API (= Esc).
     await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
   }, { keys: ['zoom', 'fitWidth', 'topPage', 'spread', 'horizontal'] });
 
   // ── Pass 2: a zoom MODE stays a mode; horizontal scrolling survives ──
   await page.getByRole('button', { name: 'Fit width' }).click();
-  await page.getByRole('button', { name: 'Horizontal scrolling' }).click();
+  await tool(page, 'Horizontal scrolling');
   await page.waitForTimeout(800);
   const fw = await readView();
   assert(fw.fitWidth && fw.horizontal, 'pass 2 baseline: fit-width mode + horizontal scrolling');
   await step('insert PDF with fit-width + horizontal (host remount)', async () => {
     const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
     chooser.catch(() => {});
-    await page.getByRole('button', { name: 'Pages', exact: true }).click();
+    await appMenu(page);
     await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
     await (await chooser).setFiles(resolve(here, 'fixtures/sample.pdf'));
     await page.waitForTimeout(2500);
