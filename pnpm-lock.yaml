@@ -188,6 +188,9 @@ importers:
       '@signpdf/signpdf':
         specifier: ^3.3.0
         version: 3.3.0
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       lucide-react:
         specifier: ^0.469.0
         version: 0.469.0(react@18.3.1)

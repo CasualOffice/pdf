@@ -206,6 +206,7 @@ jobs:
             verify-search-after-textedit \
             verify-merge \
             verify-organize \
+            verify-tool-split \
             verify-ocr \
             verify-open-errors \
             verify-textedit-unicode \
