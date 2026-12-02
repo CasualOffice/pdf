@@ -26,6 +26,26 @@ in the cases that dominate real PDFs:
   a `residual` warning when a suppressed run was moved off-page and its glyphs
   remain extractable (→ use Redaction to remove).
 
+**Run grouping (fixed 2026-12-02).** Runs used to be "same baseline + gap
+< 10 × line height" (≈120 pt at 12 pt), so table cells, columns, a heading and
+its right-aligned page number, "Section 2 ⇥ Page 4", and a bullet + its item all
+became ONE run — and an edit rewrote the whole run at the first object's
+position, collapsing the separate phrases into one line. Grouping now lives in
+[`textedit-grouping.ts`](../packages/pdf-sdk/src/textedit-grouping.ts)
+(pure, unit-tested) and follows the reference extractors: lines cluster by
+**baseline** (text origin, not box bottom); a gap ≤ **0.6 em** is an in-flow
+word space (PDF.js `SPACE_IN_FLOW_MAX_FACTOR`); a wider gap splits only when it
+is an outlier for that line — `> clamp(2 × median word gap, 0.8 em, 2 em)`, or
+`> 1 em` with fewer than 3 word gaps (≈ pdfminer `char_margin = 2.0` × a ~0.5 em
+glyph) — so **justified** text (uniformly stretched gaps) stays one run; a
+**font-size jump > 25 %** splits; **symbol / icon / emoji** objects (Symbol,
+ZapfDingbats, Wingdings, icon fonts, private-use codepoints, bullets, dingbats,
+pictographs) become their own run and are **not offered for editing** (re-encoding
+them through a text font would corrupt them). Limit: grouping is per PDFium text
+**object** — a single `TJ` that itself contains a wide kern/space gap is still one
+run (editing keeps its text verbatim). Gated by `verify-textedit-grouping`
+(unit + E2E on `fixtures/grouping.pdf`).
+
 **Root cause (not bugs):** PDF stores *positioned glyphs, not text*, and
 embedded fonts are *subsets missing the glyphs you type*. Real editing therefore
 needs layout reconstruction + font re-subsetting — the layer PDF deliberately

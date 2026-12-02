@@ -615,7 +615,8 @@ function TextEditLayer({
       .then(({ listTextRuns }) => listTextRuns(bytes, pageIndex))
       .then((r) => {
         if (!cancelled) {
-          setRuns(r);
+          // Symbol / icon / emoji runs are left untouched (never rewritten).
+          setRuns(r.filter((x) => x.editable));
           if (!firstRunsDoneRef.current) {
             firstRunsDoneRef.current = true;
             onReady?.();
