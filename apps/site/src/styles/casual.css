@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 CasualOffice */
+
+/* Casual PDF's small additions to the family system (family.css): the brand lock-up, the
+ * split hero (OpenCalc's layout, the family's type), a screenshot with a verdict chip,
+ * the tools screenshot, and the footer's four columns. */
+
+/* Brand: the logo mark beside the name, as the family's wordmark logos read. */
+.brand { gap: 0.5rem; color: var(--os-text); text-decoration: none; }
+.brand img { width: 1.5rem; height: 1.5rem; }
+.brand__name { font-weight: 650; font-size: 1.0625rem; letter-spacing: -0.025em; white-space: nowrap; }
+.brand:hover { color: var(--os-text); }
+
+/* Split hero: copy left, the product story right (OpenCalc). Stacks below 64em. */
+.hero--split { padding-block: clamp(2.5rem, 1.25rem + 4vw, 5.5rem) clamp(3rem, 2rem + 3vw, 5rem); }
+.hero--split::after { top: 8rem; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: clamp(2rem, 1rem + 3.5vw, 4.5rem); align-items: center; }
+.hero--split .hero-copy { justify-items: start; text-align: left; margin: 0; max-width: 36rem; gap: 1.25rem; }
+.hero--split h1 { font-size: clamp(2.375rem, 1.6rem + 2.2vw, 3.75rem); }
+.hero--split .lede { margin: 0; }
+.hero--split .cta-row { justify-content: flex-start; margin-top: 0.25rem; }
+.hero--split .hero-note { margin-top: 0; }
+.hero--split .hero-meta { justify-content: flex-start; flex-direction: column; gap: 0.5rem; margin-top: 0; }
+@media (max-width: 64em) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero--split .hero-copy { justify-items: center; text-align: center; margin-inline: auto; max-width: 42rem; }
+  .hero--split .cta-row { justify-content: center; }
+  .hero--split .hero-meta { flex-direction: row; justify-content: center; }
+  .hero--split .lede, .hero--split .hero-note { margin-inline: auto; }
+}
+@media (max-width: 40em) {
+  .release-pill span { white-space: normal; }
+  .release-pill { white-space: normal; text-align: left; }
+  .hero-meta li { white-space: normal; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js .hero-grid > .story { animation: rise 1000ms var(--os-ease-out) 260ms both; }
+}
+
+/* A screenshot with the family's verdict chip over its corner. */
+.stage-shot { position: relative; padding: 0 0 2.25rem 2.25rem; }
+.stage-shot .float-chip { left: 0; bottom: 0; }
+@media (max-width: 40em) { .stage-shot { padding: 0 0 1.5rem 0.75rem; } .stage-shot .float-chip { left: 0; font-size: 0.75rem; } }
+
+.tools-shot { margin-top: clamp(2rem, 1.5rem + 2vw, 3rem); }
+
+/* Run: three stacked strips beside the code. */
+.engine-strip--stack { grid-template-columns: minmax(0, 1fr); }
+.engine-strip a { color: var(--os-accent); }
+.terminal pre { white-space: pre; }
+
+.closing img { width: 2.5rem; height: 2.5rem; }
+
+.foot-grid { grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr)); }
+@media (max-width: 60em) { .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.foot-brand .brand img { width: 1.5rem; }

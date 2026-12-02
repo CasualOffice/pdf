@@ -55,7 +55,7 @@ const jsonLd = {
       isAccessibleForFree: true,
       license: 'https://www.apache.org/licenses/LICENSE-2.0',
       codeRepository: seo.REPO_URL,
-      screenshot: ['editor', 'sign', 'redact', 'ocr', 'dark'].map((n) => abs(`shots/${n}.webp`)),
+      screenshot: ['editor', 'tools', 'sign', 'redact', 'ocr', 'dark'].map((n) => abs(`shots/${n}.webp`)),
       featureList: seo.FEATURES,
       keywords: seo.KEYWORDS.join(', '),
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -119,7 +119,7 @@ await writeFile(
     <lastmod>${today}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>1.0</priority>
-${['editor', 'sign', 'redact', 'ocr', 'dark'].map((n) => `    <image:image><image:loc>${abs(`shots/${n}.webp`)}</image:loc></image:image>`).join('\n')}
+${['editor', 'tools', 'sign', 'redact', 'ocr', 'dark'].map((n) => `    <image:image><image:loc>${abs(`shots/${n}.webp`)}</image:loc></image:image>`).join('\n')}
   </url>
 </urlset>
 `,
@@ -155,8 +155,10 @@ ${seo.FEATURES.map((f) => `- ${f}`).join('\n')}
 ## Limits (stated honestly)
 
 - Text editing is for quick in-place fixes of a line of text; it does not reflow paragraphs like a word processor.
-- Permission restrictions limit actions (print/copy/edit) in compliant readers; they do not add an open password.
+- "Restrict permissions" limits actions (print/copy/edit) in compliant readers; it does not stop someone opening the file. "Protect with password" (AES-256 open password) does.
 - Generated signing certificates are self-signed; the verifier says so. Use your own .p12/.pfx for a CA-issued identity.
+- No Word/Excel/PowerPoint conversion (that would need a server).
+- Ask AI is available in the desktop app (local model) or with a collaboration server, not in the public web editor.
 
 ## FAQ
 
@@ -174,7 +176,7 @@ await writeFile(
       description: seo.DESCRIPTION,
       start_url: './',
       display: 'browser',
-      background_color: '#f7f8fa',
+      background_color: '#f4f3f0',
       theme_color: '#2563eb',
       icons: [
         { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' },

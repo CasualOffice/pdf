@@ -13,22 +13,25 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#e4e8ee" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f3f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f0f11" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="preload" as="image" href="/shots/editor.webp" type="image/webp" fetchpriority="high" />
     <script>
-      // Apply the theme before first paint (no flash): saved choice, else the OS.
+      // Before first paint (the family's theme-init.js): the remembered theme, else the
+      // OS (tokens.css follows prefers-color-scheme); and the `js` class that lets the
+      // hero's entrance and scroll reveals run only when a script will show content.
       (function () {
-        var t = null;
-        try { t = localStorage.getItem('casual-pdf-site-theme'); } catch (e) {}
-        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        document.documentElement.dataset.theme = t;
+        var root = document.documentElement;
+        root.classList.add('js');
+        try {
+          var t = localStorage.getItem('casual-pdf-site-theme');
+          if (t === 'light' || t === 'dark') root.dataset.theme = t;
+        } catch (e) {}
       })();
     </script>
   </head>
   <body>
-    <div id="root"><!--app-html--></div>
+    <!--app-html-->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -2076,10 +2076,10 @@ function useViewEntries(
   const horizontal = scrollDir === 'horizontal';
   const nav = (fn: () => void) => () => { document.dispatchEvent(new Event('cpdf:navigate')); fn(); };
   return [
-    { kind: 'item', id: 'first', label: 'First page', icon: 'first-page', keys: 'Home', disabled: page <= 1, onSelect: nav(() => scrollApi?.scrollToPage({ pageNumber: 1 })) },
+    { kind: 'item', id: 'first', label: 'First page', icon: 'first-page', keys: 'Home', disabled: page <= 1, onSelect: nav(() => scrollApi?.scrollToPage({ pageNumber: 1, behavior: 'instant' })) },
     { kind: 'item', id: 'prev', label: 'Previous page', icon: 'chevron-left', disabled: page <= 1, onSelect: nav(() => scrollApi?.scrollToPreviousPage()) },
     { kind: 'item', id: 'next', label: 'Next page', icon: 'chevron-right', disabled: total > 0 && page >= total, onSelect: nav(() => scrollApi?.scrollToNextPage()) },
-    { kind: 'item', id: 'last', label: 'Last page', icon: 'last-page', keys: 'End', disabled: total > 0 && page >= total, onSelect: nav(() => scrollApi?.scrollToPage({ pageNumber: total || 1 })) },
+    { kind: 'item', id: 'last', label: 'Last page', icon: 'last-page', keys: 'End', disabled: total > 0 && page >= total, onSelect: nav(() => scrollApi?.scrollToPage({ pageNumber: total || 1, behavior: 'instant' })) },
     { kind: 'sep', id: 'v1' },
     { kind: 'item', id: 'fitpage', label: 'Fit page', icon: 'fit-page', checked: zoom?.zoomLevel === ZoomMode.FitPage, onSelect: () => zoomApi?.requestZoom(ZoomMode.FitPage) },
     { kind: 'item', id: 'spread', label: 'Two-page spread', icon: 'spread', checked: spreadMode !== SpreadMode.None, onSelect: () => spreadApi?.setSpreadMode(spreadMode === SpreadMode.None ? SpreadMode.Odd : SpreadMode.None) },
