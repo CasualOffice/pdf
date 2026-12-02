@@ -53,8 +53,8 @@ if (pagesBefore >= 1) pass('initial page count shown correctly'); else fail('pag
 
 // Trigger File → Insert PDF…: intercept the file chooser.
 const chooserPromise = page.waitForEvent('filechooser');
-await page.getByLabel('Menu').click();
-await page.getByText('Insert PDF…').click();
+await page.getByRole('button', { name: 'Pages', exact: true }).click();
+await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
 const chooser = await chooserPromise;
 
 // Supply the 3-page multi.pdf fixture.

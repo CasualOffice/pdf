@@ -38,9 +38,9 @@ const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}: ${m}`); if (!c) 
 try {
   await page.goto('http://127.0.0.1:8163/?src=%2Fxobjtext.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
-  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
+  await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.waitForTimeout(300);
-  await page.getByRole('tab', { name: 'Redact', exact: true }).click() /* task tab activates marking */;
+  await page.getByRole('button', { name: /^Redact \(permanently remove regions\)/ }).click();
   await page.waitForTimeout(300);
   // Box just "BBBB" (Arimo size 20 on a 400pt page → ~x 78–130, frac 0.2–0.325; y ~0.36–0.52).
   const el = page.locator('.cpdf__page').first();

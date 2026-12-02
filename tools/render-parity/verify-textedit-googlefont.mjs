@@ -49,8 +49,8 @@ let failed = false; const assert = (c,m) => { console.log(`${c?'PASS':'FAIL'}: $
 try {
   await page.goto('http://127.0.0.1:8175/?src=%2Froboto.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
-  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click()); await page.waitForTimeout(300);
-  await page.getByRole('tab', { name: 'Edit text', exact: true }).click() /* task tab activates the tool */;
+  await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /^Quick text edits/ }).click();
   const run = page.getByRole('button', { name: /Edit text: Roboto document text/ });
   await run.waitFor({ state: 'visible', timeout: 30000 });
   await page.getByRole('button', { name: /Overlay/ }).click();

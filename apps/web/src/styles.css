@@ -995,6 +995,7 @@ button.appbar__sigstatus:focus-visible {
   .appbar__logo, .appbar__sep { display: none; }
 }
 @container cpdf (max-width: 35rem) {
+  .appbar__logo,
   .appbar__title, .appbar__dirty, .appbar__sigstatus,
   .appbar__icon[aria-pressed], .appbar__avatar { display: none; }
 }
@@ -1024,19 +1025,6 @@ button.appbar__sigstatus:focus-visible {
   box-shadow: var(--shadow-4);
 }
 
-/* AI panel docks on the right, under the header and tool row. */
-.ai-dock {
-  position: absolute;
-  /* Below the editor's header + tool row — never over Share / Download. */
-  top: calc(var(--bar-h, 3rem) + var(--toolrow-h, 2.75rem) + 2px);
-  right: 0;
-  bottom: 0;
-  width: 22.5rem;
-  z-index: 19;
-  background: var(--color-surface);
-  border-left: 1px solid var(--color-border);
-  box-shadow: var(--shadow-3);
-}
 
 /* Transient busy toast for file-picker long ops (Insert/merge) — bordered, violet spinner. */
 .app-busy {
@@ -1103,3 +1091,15 @@ button.appbar__sigstatus:focus-visible {
 .welcome__task-label { font: 600 var(--text-md, 0.875rem)/1.3 var(--font-sans); color: var(--color-text); }
 .welcome__task-hint { font: 400 var(--text-xs, 0.75rem)/1.4 var(--font-sans); color: var(--color-text-secondary); }
 .dialog--wide .dialog__close { margin-top: var(--space-5, 1.25rem); }
+
+/* Menu bar: full (File · Edit · View …) when there's room, one "Menu" otherwise. */
+.appbar__menus { display: flex; flex: none; }
+.appbar__menus--compact { display: none; }
+@container cpdf (max-width: 68.75rem) {
+  .appbar__menus--full { display: none; }
+  .appbar__menus--compact { display: flex; }
+}
+@media (max-width: 68.75rem) {
+  .appbar .appbar__menus--full { display: none; }
+  .appbar .appbar__menus--compact { display: flex; }
+}

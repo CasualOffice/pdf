@@ -49,7 +49,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.waitForTimeout(2000);
 
-  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
+  await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.waitForTimeout(300);
 
   const pageEl = page.locator('.cpdf__page').first();
@@ -91,6 +91,9 @@ try {
   console.log('marquee visible mid-drag:', midMarquee);
 
   const marqueeSeen = await page.locator('.cpdf__marquee').count(); // 0 after up (cleared) — informational
+  // The inspector is a docked panel now — open Properties to read the selection count.
+  if (!(await page.locator('.cpdf__delete').count())) await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await page.waitForTimeout(200);
   const delText = (await page.locator('.cpdf__delete').textContent().catch(() => null)) ?? '(no delete button)';
   console.log('delete button text:', JSON.stringify(delText), '| marquee nodes now:', marqueeSeen);
   assert(/\(2\)/.test(delText), 'marquee selected both rectangle annotations (Delete (2))');
@@ -132,7 +135,7 @@ try {
     return total(await page.locator('.cpdf__search-count').textContent());
   };
 
-  await page.getByRole('button', { name: /^Mode:/ }).click().then(() => page.getByRole('menuitemradio', { name: 'Edit mode' }).click());
+  await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.waitForTimeout(300);
   if (await page.locator('.cpdf__panel[aria-label="Comments"]').isVisible().catch(() => false)) {
     await page.getByRole('button', { name: 'Comments & annotations' }).click();

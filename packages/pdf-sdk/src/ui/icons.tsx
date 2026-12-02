@@ -78,6 +78,9 @@ import {
   Stamp,
   FilePlus2,
   Sparkles,
+  SlidersHorizontal,
+  ChevronFirst,
+  ChevronLast,
   type LucideProps,
 } from 'lucide-react';
 
@@ -144,7 +147,10 @@ export type IconName =
   | 'shield'
   | 'stamp'
   | 'file-plus'
-  | 'sparkles';
+  | 'sparkles'
+  | 'properties'
+  | 'first-page'
+  | 'last-page';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -213,6 +219,9 @@ const MAP: Record<IconName, Glyph> = {
   stamp: Stamp,
   'file-plus': FilePlus2,
   sparkles: Sparkles,
+  properties: SlidersHorizontal,
+  'first-page': ChevronFirst,
+  'last-page': ChevronLast,
 };
 
 interface IconProps {
