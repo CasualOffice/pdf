@@ -150,7 +150,7 @@ try {
     await page.keyboard.press('Escape');
     // Theme stays reachable on a phone: Menu → Dark theme.
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    assert(await page.getByRole('menuitem', { name: /theme/ }).isVisible(), 'the theme toggle is reachable from the Menu at 390px');
+    assert(await page.getByRole('menuitem', { name: /theme/i }).or(page.getByRole('menuitemcheckbox', { name: /theme/i })).or(page.getByRole('menuitemradio', { name: /theme/i })).first().isVisible(), 'the theme toggle is reachable from the Menu at 390px');
     await page.keyboard.press('Escape');
     await ctx.close();
   }

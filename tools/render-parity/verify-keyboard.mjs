@@ -125,10 +125,14 @@ try {
   const tabbable = await page.locator('[role="radiogroup"][aria-label="Mode"] [role="radio"]').evaluateAll((els) => els.filter((e) => e.tabIndex === 0).length);
   assert(tabbable === 1, 'mode radiogroup is a single Tab stop');
   await page.getByRole('radio', { name: 'View mode' }).focus();
+  // Suggest needs a co-editing session, so solo it's disabled and → skips it.
+  const suggestOn = !(await page.getByRole('radio', { name: 'Suggest mode' }).isDisabled());
   await page.keyboard.press('ArrowRight');
-  assert((await page.getByRole('radio', { name: 'Suggest mode' }).getAttribute('aria-checked')) === 'true', '→ moves to Suggest');
-  await page.keyboard.press('ArrowRight');
-  assert((await page.getByRole('radio', { name: 'Edit mode' }).getAttribute('aria-checked')) === 'true', '→ moves to Edit');
+  if (suggestOn) {
+    assert((await page.getByRole('radio', { name: 'Suggest mode' }).getAttribute('aria-checked')) === 'true', '→ moves to Suggest');
+    await page.keyboard.press('ArrowRight');
+  }
+  assert((await page.getByRole('radio', { name: 'Edit mode' }).getAttribute('aria-checked')) === 'true', '→ moves to Edit (skipping modes that are unavailable)');
   assert((await focused()) === 'Edit mode', 'focus follows the checked mode');
 
   // ── ⌘F with find open: re-focus + select the query.
