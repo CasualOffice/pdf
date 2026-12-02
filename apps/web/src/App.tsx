@@ -11,6 +11,8 @@ import { MenuBar, type MenuDef } from './Menu';
 import { SignDialog } from './SignDialog';
 import { SignatureInfoDialog } from './SignatureInfoDialog';
 import { PageFurnitureDialog } from './PageFurnitureDialog';
+import { ToolsHub } from './tools/ToolsHub';
+import { TOOLS } from './tools/registry';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { RestrictDialog, type RestrictPermissions } from './RestrictDialog';
 import { ShareDialog } from './ShareDialog';
@@ -118,6 +120,8 @@ export function App() {
   const [signBusy, setSignBusy] = useState(false);
   const [pendingVisibleSignature, setPendingVisibleSignature] = useState(false);
   const [pageFurniture, setPageFurniture] = useState(false);
+  // Tools hub: null = closed, '' = the grid, '<id>' = that tool directly.
+  const [toolsHub, setToolsHub] = useState<string | null>(null);
   const [restricting, setRestricting] = useState(false);
   const [restrictBusy, setRestrictBusy] = useState(false);
   // Transient status for file-picker-triggered long ops that have no button to
@@ -732,6 +736,8 @@ export function App() {
     { task: 'pages', id: 'insert-pdf', label: 'Insert PDF…', icon: 'file-plus', title: 'Append pages from another PDF', onSelect: () => insertFileRef.current?.click() },
     { task: 'pages', id: 'furniture', label: 'Watermark & numbering…', icon: 'stamp', title: 'Watermark, header & footer, Bates numbers', onSelect: () => setPageFurniture(true) },
     { task: 'sign', id: 'certify', label: 'Certify…', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', onSelect: () => setCertSigning(true) },
+    { task: 'pages', group: 'Tools', id: 'all-tools', label: 'All tools…', icon: 'organize', title: 'Split, compress, convert and more — runs on this device', onSelect: () => setToolsHub('') },
+    ...TOOLS.map((t): TaskAction => ({ task: 'pages', group: 'Tools', id: `tool-${t.id}`, label: `${t.title}…`, icon: t.icon as TaskAction['icon'], title: t.description, onSelect: () => setToolsHub(t.id) })),
     { task: 'sign', id: 'restrict', label: 'Restrict…', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', onSelect: () => setRestricting(true) },
   ];
 
@@ -771,6 +777,8 @@ export function App() {
       items: [
         { label: 'Insert PDF…', disabled: !src, onSelect: () => insertFileRef.current?.click() },
         { label: 'Watermark & numbering…', disabled: !src, onSelect: () => setPageFurniture(true) },
+        { divider: true },
+        { label: 'All tools…', onSelect: () => setToolsHub('') },
       ],
     },
     {
@@ -1095,6 +1103,34 @@ export function App() {
           onStart={startSharing}
           onLeave={stopSharing}
           onClose={() => setSharing(false)}
+        />
+      )}
+      {toolsHub !== null && (
+        <ToolsHub
+          hasDocument={!!src}
+          initialTool={toolsHub || undefined}
+          onClose={() => setToolsHub(null)}
+          ctx={{
+            getBytes: async () => {
+              const b = await api.current?.getBytes();
+              if (!b) throw new Error('No document is open.');
+              return b;
+            },
+            baseName: (title || 'document').replace(/\.pdf$/i, ''),
+            pageCount: api.current?.pageCount() ?? 0,
+            currentPage: api.current?.getViewState()?.page ?? 1,
+            replaceDocument: (bytes) => onDocumentReplaced(bytes),
+            download: (data, fileName) => {
+              const blob = data instanceof Blob ? data : new Blob([data.slice().buffer as ArrayBuffer], { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = fileName;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 30_000);
+            },
+            close: () => setToolsHub(null),
+          }}
         />
       )}
       {pageFurniture && (

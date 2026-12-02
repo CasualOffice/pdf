@@ -1137,3 +1137,35 @@ button.appbar__sigstatus:focus-visible {
 @media (forced-colors: active) {
   .cpdf-tooltip { border: 1px solid CanvasText; }
 }
+
+/* ── Tools hub (iLovePDF-style tools inside the editor) ─────────────────────── */
+.tools-hub { width: min(56rem, calc(100vw - 2rem)); max-height: min(44rem, calc(100vh - 2rem)); display: flex; flex-direction: column; padding: 0; }
+.tools-hub__head { display: flex; align-items: center; gap: var(--space-2, 0.5rem); padding: var(--space-3, 0.75rem) var(--space-4, 1rem); border-bottom: 1px solid var(--color-border, #e2e5ea); }
+.tools-hub__head .dialog__title { margin: 0; flex: 1; }
+.tools-hub__back, .tools-hub__close { display: inline-flex; align-items: center; justify-content: center; width: var(--control-h, 2rem); height: var(--control-h, 2rem); border: 0; border-radius: var(--radius-md, 0.5rem); background: transparent; color: var(--color-text, #111827); cursor: pointer; }
+.tools-hub__back:hover, .tools-hub__close:hover { background: var(--color-surface-alt, #f2f4f7); }
+.tools-hub__local { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--text-sm, 0.8125rem); color: var(--color-text-muted, #4b5563); }
+.tools-hub__local svg { color: var(--color-success, #15803d); }
+.tools-hub__body, .tools-hub__panel { overflow: auto; padding: var(--space-4, 1rem); }
+.tools-hub__search { width: 100%; height: 2.5rem; padding: 0 var(--space-3, 0.75rem); border: 1px solid var(--color-border-strong, #858c99); border-radius: var(--radius-md, 0.5rem); background: var(--color-surface, #fff); color: var(--color-text, #111827); font: inherit; margin-bottom: var(--space-3, 0.75rem); }
+.tools-hub__cat { margin: var(--space-4, 1rem) 0 var(--space-2, 0.5rem); font-size: var(--text-sm, 0.8125rem); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--color-text-muted, #4b5563); }
+.tools-hub__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: var(--space-2, 0.5rem); }
+.tools-hub__card { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: var(--space-3, 0.75rem); row-gap: 0.125rem; align-items: start; text-align: left; padding: var(--space-3, 0.75rem); border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-lg, 0.75rem); background: var(--color-surface, #fff); color: var(--color-text, #111827); cursor: pointer; font: inherit; }
+.tools-hub__card:hover:not(:disabled) { border-color: var(--color-accent, #2563eb); background: var(--color-accent-soft, #eff6ff); }
+.tools-hub__card:disabled { opacity: 0.55; cursor: not-allowed; }
+.tools-hub__icon { grid-row: span 2; display: inline-flex; padding: 0.5rem; border-radius: var(--radius-md, 0.5rem); background: var(--color-surface-alt, #f2f4f7); color: var(--color-accent-ink, #1d4ed8); }
+.tools-hub__name { font-weight: 600; }
+.tools-hub__desc { font-size: var(--text-sm, 0.8125rem); color: var(--color-text-muted, #4b5563); }
+.tools-hub__empty { color: var(--color-text-muted, #4b5563); }
+/* Shared building blocks for tool panels */
+.tool-panel { display: flex; flex-direction: column; gap: var(--space-4, 1rem); }
+.tool-options { display: grid; gap: var(--space-2, 0.5rem); grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
+.tool-option { display: flex; flex-direction: column; gap: 0.25rem; padding: var(--space-3, 0.75rem); border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-lg, 0.75rem); cursor: pointer; }
+.tool-option:has(input:checked) { border-color: var(--color-accent, #2563eb); box-shadow: inset 0 0 0 1px var(--color-accent, #2563eb); }
+.tool-option__badge { align-self: flex-start; font-size: 0.6875rem; font-weight: 600; padding: 0.0625rem 0.375rem; border-radius: 999px; background: var(--color-accent-soft, #eff6ff); color: var(--color-accent-ink, #1d4ed8); }
+.tool-progress { display: flex; align-items: center; gap: var(--space-3, 0.75rem); }
+.tool-progress__track { flex: 1; height: 0.375rem; border-radius: 999px; background: var(--color-surface-alt, #f2f4f7); overflow: hidden; }
+.tool-progress__track > span { display: block; height: 100%; background: var(--color-accent, #2563eb); }
+.tool-result { padding: var(--space-3, 0.75rem); border-radius: var(--radius-lg, 0.75rem); background: var(--color-surface-alt, #f2f4f7); }
+.tool-error { padding: var(--space-3, 0.75rem); border-radius: var(--radius-lg, 0.75rem); color: var(--color-danger, #b91c1c); background: color-mix(in srgb, var(--color-danger, #b91c1c) 8%, transparent); }
+.tool-actions { display: flex; justify-content: flex-end; gap: var(--space-2, 0.5rem); }

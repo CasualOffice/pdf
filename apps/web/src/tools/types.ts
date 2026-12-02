@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Casual Office
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Tools hub contract (iLovePDF-style tools INSIDE the editor). Every tool is
+ * one file `apps/web/src/tools/<id>.tsx` exporting `tool: ToolDef`, listed in
+ * `registry.ts`. Heavy work lives in the SDK (`packages/pdf-sdk/src/tools/…`,
+ * pure + unit-tested, lazy-imported). Files never leave the device.
+ *
+ * Every Panel MUST provide (reliability-first):
+ *  - sensible defaults with the recommended option marked;
+ *  - progress for anything > ~300 ms, and Cancel (honour `signal`);
+ *  - plain-language errors (never a raw exception), with a way to retry;
+ *  - a clear result: what changed (sizes, page counts) + the next action;
+ *  - keyboard + screen-reader support (labels, focus on open, Esc handled by hub).
+ */
+import type { ComponentType } from 'react';
+
+export type ToolCategory = 'organize' | 'optimize' | 'convert' | 'edit' | 'security';
+
+export interface ToolContext {
+  /** Current document bytes (with unsaved annotations/edits baked). */
+  getBytes(): Promise<Uint8Array>;
+  /** File name without extension, for output names (e.g. `${base}-compressed.pdf`). */
+  baseName: string;
+  pageCount: number;
+  /** 1-based current page, for "current page only" options. */
+  currentPage: number;
+  /** Replace the open document (goes through version undo + autosave). */
+  replaceDocument(bytes: Uint8Array): void;
+  /** Save a file to the user's device (PDF, ZIP, image…). */
+  download(data: Uint8Array | Blob, fileName: string): void;
+  /** Close the hub. */
+  close(): void;
+}
+
+export interface ToolPanelProps {
+  ctx: ToolContext;
+  /** Aborted when the user closes the tool or presses Cancel in the hub. */
+  signal: AbortSignal;
+  /** Report busy state so the hub blocks closing mid-write (not mid-read). */
+  setBusy(busy: boolean): void;
+}
+
+export interface ToolDef {
+  id: string;
+  title: string;
+  /** One line shown on the hub card. */
+  description: string;
+  /** SDK Icon name. */
+  icon: string;
+  category: ToolCategory;
+  /** True if the tool can run with no document open (e.g. Images → PDF). */
+  noDocument?: boolean;
+  Panel: ComponentType<ToolPanelProps>;
+}
