@@ -5027,23 +5027,9 @@ export function Viewer({
   };
 
   const toggleRight = (p: Exclude<RightPanel, null>) => setRightPanel((cur) => (cur === p ? null : p));
-  // Chrome pattern: picking a styled tool (text / draw / markup) opens its
-  // options in the right panel; putting the tool down closes the panel again —
-  // only if the tool opened it (a panel the user opened stays).
-  const toolOpenedPanelRef = useRef(false);
-  useEffect(() => {
-    const styled = !phone && !!activeToolId && editing && (STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId) || MARKUP_TOOLS.has(activeToolId));
-    if (styled) {
-      setRightPanel((cur) => {
-        if (cur === 'props') return cur;
-        toolOpenedPanelRef.current = true;
-        return 'props';
-      });
-    } else if (toolOpenedPanelRef.current) {
-      toolOpenedPanelRef.current = false;
-      setRightPanel((cur) => (cur === 'props' ? null : cur));
-    }
-  }, [activeToolId, editing, phone]);
+  // Tool options live in the left tool panel (Acrobat) and the selected
+  // object's bar — picking a tool never opens/closes a side panel, so the page
+  // never jumps sideways under the pointer between two strokes.
   // Welcome-screen shortcuts: run the chosen job once, when the document is ready.
   const startedRef = useRef(false);
   useEffect(() => {
