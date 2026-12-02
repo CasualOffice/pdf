@@ -117,6 +117,11 @@ export interface CasualPdfApi {
    *  post-process — e.g. apply a certified digital signature. Null if export
    *  isn't ready. */
   getBytes(): Promise<Uint8Array | null>;
+  /** The user's current view (zoom, position, rotation, spread, scroll
+   *  direction, open panels). A host that remounts the viewer with new bytes
+   *  (version undo, merged/replaced document) passes it back as
+   *  `initialViewState` so the user doesn't lose their place. */
+  getViewState(): Partial<ViewState> | null;
 
   // ── Read / navigation surface (Phase A0 — the AI DocOps tool bridge) ────────
   /** Total page count, or 0 before the document is ready. */
@@ -162,7 +167,34 @@ export interface OutlineNode {
   children: OutlineNode[];
 }
 
+/** The user's view of a document — everything that should survive an edit
+ *  that reloads the document or a host remount. Positions are in page units
+ *  (PDF points, display orientation) so they re-apply at any zoom. */
+export interface ViewState {
+  /** A numeric zoom level (1 = 100%) or a zoom MODE that re-fits on resize. */
+  zoom: number | 'automatic' | 'fit-page' | 'fit-width';
+  /** 1-based page under the viewport's top-left reading point. */
+  page: number;
+  /** Offset of the reading point inside that page (page units). */
+  pageX: number;
+  pageY: number;
+  /** Where on screen that page's visible part starts (px) — non-zero when the
+   *  page's top/left edge is itself in view. */
+  viewportX: number;
+  viewportY: number;
+  /** View rotation in quarter turns (0–3). */
+  rotation: 0 | 1 | 2 | 3;
+  spread: 'none' | 'odd' | 'even';
+  scroll: 'vertical' | 'horizontal';
+  leftPanel: 'thumbs' | 'outline' | 'comments' | 'signatures' | null;
+  rightPanel: 'props' | 'comments' | 'ai' | null;
+}
+
 export interface CasualPdfProps {
+  /** Restore a view on the first document load — pass what
+   *  `CasualPdfApi.getViewState()` returned before remounting the viewer with
+   *  new bytes. Omit for a newly opened file (it gets the remembered zoom). */
+  initialViewState?: Partial<ViewState>;
   /** PDF source URL. (Byte-array sources land in Phase 1.) */
   src: string;
   /** Interaction mode. Defaults to `view`. */

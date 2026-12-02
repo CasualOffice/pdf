@@ -272,7 +272,7 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, collab, identity, role, actions, headerStart, headerEnd, initialTask, aiPanel, onRequestOpen, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine(ENGINE_CONFIG);
   // Clamp the requested mode to what the role permits (defense-in-depth — the
   // collab server is the real enforcer). A viewer asked to `edit` renders `view`.
@@ -366,7 +366,7 @@ export function CasualPdf({ src, mode = 'view', onModeChange, apiRef, onEdited, 
                       </div>
                     }
                   >
-                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerEnd={headerEnd} initialTask={initialTask} aiPanel={aiPanel} />
+                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerEnd={headerEnd} initialTask={initialTask} aiPanel={aiPanel} initialViewState={initialViewState} />
                   </ViewerHost>
                 )
               }
