@@ -10,6 +10,7 @@ import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { tool } from './ui-helpers.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : d; };
 const here = dirname(fileURLToPath(import.meta.url));
@@ -92,7 +93,7 @@ try {
 
   const marqueeSeen = await page.locator('.cpdf__marquee').count(); // 0 after up (cleared) — informational
   // The inspector is a docked panel now — open Properties to read the selection count.
-  if (!(await page.locator('.cpdf__delete').count())) await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  if (!(await page.locator('.cpdf__delete').count())) await tool(page, 'Properties');
   await page.waitForTimeout(200);
   const delText = (await page.locator('.cpdf__delete').textContent().catch(() => null)) ?? '(no delete button)';
   console.log('delete button text:', JSON.stringify(delText), '| marquee nodes now:', marqueeSeen);

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { PDFDocument } from 'pdf-lib';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -43,7 +44,7 @@ try {
   await page.waitForTimeout(800);
 
   await page.getByRole('radio', { name: 'Edit mode' }).click();
-    await page.getByRole('button', { name: /^Organize pages/ }).click();
+    await tool(page, 'Organize pages');
   const dialog = page.getByRole('dialog', { name: 'Organize pages' });
   await dialog.waitFor({ timeout: 10000 });
   const opts = dialog.getByRole('option');

@@ -2484,3 +2484,50 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 /* Document didn't open: keep the app chrome (header) so another file can be opened. */
 .cpdf--error { display: flex; flex-direction: column; height: 100%; }
 .cpdf--error > .cpdf__status { flex: 1; }
+
+/* ═══ Chrome-parity single bar (2026-12-02) ══════════════════════════════════
+   ONE slim top bar: sidebar toggle + document · page / zoom / fit / rotate ·
+   core annotate tools · undo/redo · find / comments / ⋮ More / mode / host.
+   Everything else lives in ⋮ More, the ☰ Menu and ⌘K. */
+.cpdf__bar { gap: var(--space-2, 0.5rem); height: 3rem; }
+.cpdf__bar .cpdf__header-start { flex: 1 1 0; min-width: 0; }
+.cpdf__bar .cpdf__header-end { flex: 1 1 0; min-width: max-content; gap: 0.125rem; }
+.cpdf__bar .cpdf__strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.cpdf__bar .cpdf__strip-tools { flex: 0 1 auto; }
+.cpdf__bar .cpdf__tool-label { display: none; }
+.cpdf__bar .cpdf__tool { padding: 0 0.375rem; }
+.cpdf__viewctl { display: flex; align-items: center; gap: 0.125rem; flex: none; }
+.cpdf__viewctl .cpdf__pagebox { display: inline-flex; align-items: center; gap: 0.25rem; }
+/* Mode: icon-only segmented control (labels in tooltip + accessible name). */
+.cpdf__bar .cpdf__modeswitch-btn > span { display: none; }
+.cpdf__bar .cpdf__modeswitch-btn { padding: 0 0.4375rem; }
+/* Host app menus collapse to the single ☰ Menu inside the editor. */
+.cpdf .appbar__menus--full { display: none; }
+.cpdf .appbar__menus--compact { display: flex; }
+@container cpdf (max-width: 56rem) {
+  .cpdf__bar .appbar__quick > span { display: none; }
+}
+
+/* Selection quick bar (select text → one click = highlighted). */
+.cpdf__selbar-swatch {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--color-surface, #fff);
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--color-border-strong, #858c99);
+  cursor: pointer;
+}
+.cpdf__selbar-swatch:hover { transform: scale(1.1); }
+.cpdf__selbar-swatch:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 2px; }
+.cpdf__objbar-swatch[data-active='true'] { box-shadow: 0 0 0 2px var(--color-accent, #2563eb); }
+.cpdf__wbtn--quick { width: 1.75rem; height: 1.75rem; }
+.cpdf__wbtn--quick span { width: 0.875rem; }
+.cpdf__opbtn--quick { flex: none; min-width: 1.75rem; height: 1.75rem; padding: 0 0.25rem; }

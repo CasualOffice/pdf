@@ -16,6 +16,8 @@
 import type { ComponentType } from 'react';
 import {
   Lock,
+  EllipsisVertical,
+  PanelLeft,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -91,6 +93,8 @@ import {
 
 export type IconName =
   | 'lock'
+  | 'more-vertical'
+  | 'sidebar'
   | 'chevron-left'
   | 'chevron-right'
   | 'zoom-in'
@@ -167,6 +171,8 @@ type Glyph = ComponentType<LucideProps>;
 /** One Lucide glyph per icon name (call sites are unchanged). */
 const MAP: Record<IconName, Glyph> = {
   lock: Lock,
+  'more-vertical': EllipsisVertical,
+  sidebar: PanelLeft,
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
   'chevron-down': ChevronDown,

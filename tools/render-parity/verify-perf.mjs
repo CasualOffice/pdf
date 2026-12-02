@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright-core';
 import { makeTextDoc, makeScanDoc, makeAnnotDoc } from './make-perf-fixtures.mjs';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -162,8 +163,7 @@ async function goFirst(page) {
   // land after the first jump).
   await page.waitForTimeout(500);
   for (let i = 0; i < 2; i++) {
-    const b = page.getByRole('button', { name: 'First page' });
-    if (await b.isEnabled()) await b.click({ timeout: 5000 });
+    await tool(page, 'First page').catch(() => {});
     await page.waitForTimeout(300);
   }
   // Right after a hard fling the page counter can lag behind the scroll (the
@@ -205,7 +205,7 @@ async function fling(page, keyPrefix, ms = 2500) {
 async function jumpLast(page, key, last, budgetMs) {
   await step(key, budgetMs * 3, async () => {
     const t0 = Date.now();
-    await page.getByRole('button', { name: 'Last page' }).click({ timeout: 5000 });
+    await tool(page, 'Last page');
     await waitImgLoaded(page, last, budgetMs * 3);
     return Date.now() - t0;
   });
@@ -281,7 +281,7 @@ async function textBlock() {
     await page.getByRole('radio', { name: 'Edit mode' }).click({ timeout: 5000 });
     await step('text.organize', BUDGET['text.organize'] * 3, async () => {
       const t0 = Date.now();
-      await page.getByRole('button', { name: /^Organize pages/ }).click({ timeout: 5000 });
+      await tool(page, 'Organize pages');
       await page.waitForFunction(() => {
         const img = document.querySelector('.cpdf__organize-grid img');
         return !!img && img.complete && img.naturalWidth > 0;
@@ -309,7 +309,7 @@ async function leakLoops(page, cdp, prefix) {
   const blobs0 = await page.evaluate(() => window.__perf.live.size);
   console.log(`INFO: heap before leak loops = ${heap0.toFixed(1)} MB, blobs = ${blobs0}, listeners = ${dom0.jsEventListeners}`);
 
-  await page.getByRole('button', { name: /^Quick text edits/ }).click({ timeout: 5000 });
+  await tool(page, /^Quick text edits/);
   const N = 20;
   const commits = [];
   for (let i = 0; i < N; i++) {
@@ -339,7 +339,7 @@ async function leakLoops(page, cdp, prefix) {
   // Leave text editing (single document reload).
   await step(`${prefix}.textEditExit`, 30000, async () => {
     const t0 = Date.now();
-    await page.getByRole('button', { name: /^Quick text edits/ }).click({ timeout: 5000 });
+    await tool(page, /^Quick text edits/);
     await page.waitForFunction(() => !document.querySelector('[data-testid=page-patch]'), null, { timeout: 25000, polling: 16 });
     await waitImgLoaded(page, 1, 25000);
     return Date.now() - t0;

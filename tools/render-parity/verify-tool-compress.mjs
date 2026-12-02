@@ -71,7 +71,7 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 30000 });
 
   // Pages → All tools → Compress PDF
-  await page.getByRole('menuitem', { name: 'Pages' }).or(page.getByRole('button', { name: 'Pages', exact: true })).first().click();
+  await appMenu(page);
   await page.getByRole('menuitem', { name: /All tools/ }).click();
   const hub = page.getByRole('dialog', { name: 'All tools' });
   await hub.waitFor({ timeout: 5000 });
@@ -104,6 +104,7 @@ try {
   await writeFile(src, fixture);
   const info = JSON.parse(execFileSync('python3', ['-c', `
 import fitz, sys, json
+import { tool, appMenu } from './ui-helpers.mjs';
 a, b = fitz.open(sys.argv[1]), fitz.open(sys.argv[2])
 print(json.dumps({'pages': [len(a), len(b)], 'same_text': all(a[i].get_text() == b[i].get_text() for i in range(len(a))), 'size': [len(a.tobytes()), 0]}))`, src, out]).toString());
   const outSize = (await readFile(out)).length;

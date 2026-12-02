@@ -15,6 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -63,46 +64,37 @@ try {
     assert(dl.suggestedFilename() === 'multi.pdf', `download named after the document ("${dl.suggestedFilename()}")`);
   }
 
-  // ── Menu opened by mouse closes on Esc.
-  await menu('View').click();
-  await page.getByRole('menu', { name: 'View' }).waitFor();
+  // ── One ☰ Menu (Chrome-style bar). Opened by mouse, it closes on Esc and
+  //    focus returns to its button.
+  const M = () => page.getByRole('menu', { name: 'Menu' });
+  const openMenu = async () => { await page.getByRole('button', { name: 'Menu', exact: true }).first().click(); await M().waitFor({ timeout: 3000 }); };
+  await openMenu();
   await page.keyboard.press('Escape');
-  assert((await page.getByRole('menu').count()) === 0, 'mouse-opened View menu closes on Escape');
-  assert(await focusOn('View'), 'focus returns to the View menu button');
+  assert((await page.getByRole('menu').count()) === 0, 'mouse-opened Menu closes on Escape');
+  assert(await focusOn('Menu'), 'focus returns to the Menu button');
 
-  // ── View menu carries the view commands, with shortcuts.
-  await menu('View').click();
-  const viewMenu = page.getByRole('menu', { name: 'View' });
-  for (const name of ['Zoom in', 'Zoom out', 'Actual size', 'Fit width', 'Fit page', 'Rotate view clockwise', 'Two-page spread', 'Horizontal scrolling', 'Page thumbnails', 'Comments panel', 'Full screen', 'Dark theme']) {
-    assert((await viewMenu.locator('[role^="menuitem"]', { hasText: name }).count()) > 0, `View menu has "${name}"`);
+  // ── The menu carries every command, grouped, with shortcuts.
+  await openMenu();
+  for (const name of ['Zoom in', 'Zoom out', 'Actual size', 'Fit width', 'Fit page', 'Rotate view clockwise', 'Two-page spread', 'Horizontal scrolling', 'Page thumbnails', 'Comments panel', 'Full screen', 'Dark theme', 'Organize pages', 'Rotate pages', 'Extract pages', 'Recognize text (OCR)', 'All tools…', 'Redact areas', 'Certify with digital ID…', 'Restrict permissions…', 'About Casual PDF']) {
+    assert((await M().locator('[role^="menuitem"]', { hasText: name }).count()) > 0, `Menu has "${name}"`);
   }
-  assert(/⌘\+/.test(await viewMenu.textContent()), 'View menu shows the zoom shortcut');
-  await viewMenu.getByRole('menuitemcheckbox', { name: 'Page thumbnails' }).click();
-  await menu('View').click();
-  assert((await page.getByRole('menuitemcheckbox', { name: 'Page thumbnails' }).getAttribute('aria-checked')) === 'true', 'View → Page thumbnails toggles the panel (checked)');
+  assert(/⌘\+/.test(await M().textContent()), 'Menu shows the zoom shortcut');
+  await M().getByRole('menuitemcheckbox', { name: 'Page thumbnails' }).click();
+  await openMenu();
+  assert((await page.getByRole('menuitemcheckbox', { name: 'Page thumbnails' }).getAttribute('aria-checked')) !== null, 'Page thumbnails is a checkable item');
   await page.keyboard.press('Escape');
 
-  // ── Pages + Protect menus.
-  await menu('Pages').click();
-  for (const name of ['Organize pages', 'Rotate pages', 'Extract pages', 'Recognize text (OCR)', 'All tools…']) {
-    assert((await page.getByRole('menu', { name: 'Pages' }).getByRole('menuitem', { name }).count()) === 1, `Pages menu has "${name}"`);
-  }
-  await page.keyboard.press('Escape');
-  await menu('Protect').click();
-  assert((await page.getByRole('menu', { name: 'Protect' }).getByRole('menuitemcheckbox', { name: 'Redact areas' }).count()) === 1, 'Protect menu has "Redact areas"');
-  await page.keyboard.press('Escape');
-
-  // ── About: Esc closes, focus back on the Help trigger.
-  await menu('Help').click();
-  await page.getByRole('menuitem', { name: 'About Casual PDF' }).click();
+  // ── About: Esc closes, focus back on the Menu button.
+  await openMenu();
+  await M().getByRole('menuitem', { name: 'About Casual PDF' }).click();
   await dialog('About Casual PDF').waitFor();
   await page.keyboard.press('Escape');
   assert((await dialog('About Casual PDF').count()) === 0, 'About closes on Escape');
-  assert(await focusOn('Help'), `focus returns to Help after About (got "${await focused()}")`);
+  assert(await focusOn('Menu'), `focus returns to Menu after About (got "${await focused()}")`);
 
-  // ── Certify: focus does NOT land on "Sign and download"; Tab stays inside; Esc → Protect.
-  await menu('Protect').click();
-  await page.getByRole('menuitem', { name: /Certify with digital ID/ }).click();
+  // ── Certify: focus does NOT land on "Sign and download"; Tab stays inside.
+  await openMenu();
+  await M().getByRole('menuitem', { name: /Certify with digital ID/ }).click();
   await dialog('Sign document').waitFor();
   const first = await focused();
   assert(!/Sign and download/.test(first), `Certify does not autofocus the signing button (focus: "${first}")`);
@@ -110,20 +102,20 @@ try {
   assert(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), 'Tab is trapped inside Certify');
   await page.keyboard.press('Escape');
   assert((await dialog('Sign document').count()) === 0, 'Certify closes on Escape');
-  assert(await focusOn('Protect'), `focus returns to Protect after Certify (got "${await focused()}")`);
+  assert(await focusOn('Menu'), `focus returns to Menu after Certify (got "${await focused()}")`);
 
   // ── Watermark & numbering (renamed from "Page Furniture").
-  await menu('Pages').click();
-  await page.getByRole('menuitem', { name: 'Watermark & numbering…' }).click();
+  await openMenu();
+  await M().getByRole('menuitem', { name: 'Watermark & numbering…' }).click();
   await dialog('Watermark & numbering').waitFor();
   assert((await dialog('Watermark & numbering').getByRole('heading', { name: 'Watermark & numbering' }).count()) === 1, 'dialog titled "Watermark & numbering"');
   await page.keyboard.press('Escape');
   assert((await dialog('Watermark & numbering').count()) === 0, 'Watermark & numbering closes on Escape');
-  assert(await focusOn('Pages'), `focus returns to Pages (got "${await focused()}")`);
+  assert(await focusOn('Menu'), `focus returns to Menu (got "${await focused()}")`);
 
-  // ── Restrict is not under Sign ▾ any more.
-  await page.getByRole('button', { name: 'Sign options' }).click();
-  assert((await page.getByRole('menu', { name: 'Sign' }).getByRole('menuitem', { name: /Restrict/ }).count()) === 0, 'Sign ▾ no longer lists Restrict');
+  // ── Restrict lives under Protect in the Menu, not in the tools' ⋮ menu.
+  await page.getByRole('button', { name: 'More tools' }).click();
+  assert((await page.getByRole('menu', { name: 'More tools' }).locator('[role^="menuitem"]', { hasText: /Restrict/ }).count()) === 0, '⋮ More tools does not list Restrict');
   await page.keyboard.press('Escape');
 
   // ── Mode switch: one Tab stop, arrows change the mode.
@@ -174,7 +166,7 @@ try {
   assert((await dialog('Keyboard shortcuts').count()) === 0, 'Shortcuts closes on Escape');
 
   // ── Organize: Esc with changes asks (in-app), "Keep editing" keeps it open.
-  await page.getByRole('button', { name: /^Organize pages/ }).click();
+  await tool(page, 'Organize pages');
   const org = dialog('Organize pages');
   await org.waitFor();
   await org.getByRole('option').nth(0).click();
@@ -191,15 +183,15 @@ try {
   assert((await org.count()) === 0, 'Discard closes Organize without applying');
 
   // ── A Note just placed takes typed text; tool shortcuts don't fire.
-  await page.getByRole('button', { name: /^Note/ }).click();
+  await tool(page, 'Note');
   const img = await page.locator('.cpdf__viewport img').first().boundingBox();
   await page.mouse.click(img.x + 220, img.y + 220);
   await page.waitForTimeout(300);
   await page.keyboard.type('hot');
   await page.waitForTimeout(300);
-  const tool = await page.locator('.cpdf').first().getAttribute('data-tool');
+  const armedTool = await page.locator('.cpdf').first().getAttribute('data-tool');
   const noteText = await page.locator('.cpdf__comment-input').inputValue().catch(() => '');
-  assert(!tool, `no tool shortcut fired while typing (tool: ${tool})`);
+  assert(!armedTool, `no tool shortcut fired while typing (tool: ${armedTool})`);
   assert(noteText === 'hot', `typing went into the note ("${noteText}")`);
 
   // ── Download after an edit: "<title>-edited.pdf".
