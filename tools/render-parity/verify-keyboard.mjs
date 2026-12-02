@@ -114,8 +114,8 @@ try {
   assert(await focusOn('Menu'), `focus returns to Menu (got "${await focused()}")`);
 
   // ── Restrict lives under Protect in the Menu, not in the tools' ⋮ menu.
-  await page.getByRole('button', { name: 'More tools' }).click();
-  assert((await page.getByRole('menu', { name: 'More tools' }).locator('[role^="menuitem"]', { hasText: /Restrict/ }).count()) === 0, '⋮ More tools does not list Restrict');
+  await page.getByRole('button', { name: 'More tools options' }).click();
+  assert((await page.getByRole('menu', { name: 'More tools options' }).locator('[role^="menuitem"]', { hasText: /Restrict/ }).count()) === 0, 'the quick-tools ⋯ menu does not list Restrict');
   await page.keyboard.press('Escape');
 
   // ── Mode switch: one Tab stop, arrows change the mode.

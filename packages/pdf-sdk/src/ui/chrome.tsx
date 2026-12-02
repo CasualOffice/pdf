@@ -14,7 +14,7 @@
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { useFloating, windowBox, type Box } from './floating';
+import { useFloating, windowBox, placeFloating, type Box } from './floating';
 import { Viewport } from '@embedpdf/plugin-viewport/react';
 import { Scroller } from '@embedpdf/plugin-scroll/react';
 import { RenderLayer } from '@embedpdf/plugin-render/react';
@@ -879,7 +879,7 @@ function AnnotationObjectBar({
 
 /* ── Menu entries (flyouts, rail menus, palette) ─────────────────────────── */
 type MenuEntry =
-  | { kind: 'item'; id: string; label: string; icon?: IconName; keys?: string; checked?: boolean; disabled?: boolean; onSelect: () => void }
+  | { kind: 'item'; id: string; label: string; icon?: IconName; swatch?: string; keys?: string; checked?: boolean; disabled?: boolean; onSelect: () => void }
   | { kind: 'sep'; id: string }
   | { kind: 'heading'; id: string; label: string };
 
@@ -902,7 +902,7 @@ function MenuEntries({ entries, onPicked }: { entries: MenuEntry[]; onPicked: ()
             disabled={en.disabled}
             onClick={() => { onPicked(); en.onSelect(); }}
           >
-            <span className="cpdf__menu-icon">{en.icon && <Icon name={en.icon} size={16} />}{en.checked && !en.icon && <Icon name="check" size={16} />}</span>
+            <span className="cpdf__menu-icon">{en.swatch ? <span className="cpdf__menu-swatch" style={{ background: en.swatch }} /> : en.icon && <Icon name={en.icon} size={16} />}{en.checked && !en.icon && !en.swatch && <Icon name="check" size={16} />}</span>
             <span className="cpdf__menu-label">{en.label}</span>
             {en.keys && <kbd className="cpdf__menu-keys">{en.keys}</kbd>}
           </button>
@@ -2062,9 +2062,12 @@ function SearchPanel({
   canRedact,
   onRedactMatches,
   focusTick = 0,
+  seed,
 }: {
   documentId: string;
   onClose: () => void;
+  /** Query to run (context menu "Search for …"); re-applied when `n` changes. */
+  seed?: { q: string; n: number } | null;
   /** Bumped on every ⌘F / "Find": focus + select the query again. */
   focusTick?: number;
   canRedact?: boolean;
@@ -2072,7 +2075,8 @@ function SearchPanel({
 }) {
   const { state, provides } = useSearch(documentId);
   const { provides: scrollApi } = useScroll(documentId);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(seed?.q ?? '');
+  useEffect(() => { if (seed) setQ(seed.q); }, [seed]);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef(state?.results);
   resultsRef.current = state?.results;
@@ -2153,7 +2157,7 @@ function SearchPanel({
 }
 
 /* ── Left drawer: thumbnails / outline ────────────────────────────────────── */
-function ThumbnailSidebar({ documentId, onClose }: { documentId: string; onClose: () => void }) {
+function ThumbnailSidebar({ documentId, onClose, onPageMenu }: { documentId: string; onClose: () => void; onPageMenu?: (pageIndex: number, x: number, y: number, el: HTMLElement | null) => void }) {
   const { state, provides } = useScroll(documentId);
   const current = state?.currentPage ?? 1;
   return (
@@ -2174,6 +2178,8 @@ function ThumbnailSidebar({ documentId, onClose }: { documentId: string; onClose
               aria-current={current === m.pageIndex + 1 ? 'page' : undefined}
               style={{ position: 'absolute', top: m.top, left: 0, right: 0, height: m.wrapperHeight }}
               onClick={() => provides?.scrollToPage({ pageNumber: m.pageIndex + 1 })}
+              onContextMenu={onPageMenu ? (e) => { e.preventDefault(); onPageMenu(m.pageIndex, e.clientX, e.clientY, e.currentTarget); } : undefined}
+              onKeyDown={onPageMenu ? (e) => { if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onPageMenu(m.pageIndex, r.left + r.width / 2, r.top + r.height / 2, e.currentTarget); } } : undefined}
             >
               <ThumbImg documentId={documentId} meta={m} style={{ width: m.width, height: m.height }} />
               <span className="cpdf__thumb-n">{m.pageIndex + 1}</span>
@@ -2969,6 +2975,101 @@ function RedactConfirm({
 
 /* ── Organize Pages: reorder/delete pages, then rebuild the doc (engine
    mergePages) and reload it (openDocumentBuffer). ─────────────────────────── */
+/* ── Context menu (right-click · long-press · Shift+F10 / Menu key) ─────────
+   Acrobat-style menus for selected text, an annotation, the page and a page
+   thumbnail. Same menu items as everywhere else (MenuEntries), placed with the
+   shared floating mechanism at the pointer, always inside the window. */
+type CtxMenuState = { x: number; y: number; label: string; entries: MenuEntry[]; returnFocus?: HTMLElement | null };
+function ContextMenu({ menu, onClose }: { menu: CtxMenuState; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    placeFloating(el, { left: menu.x, top: menu.y, width: 0, height: 0 }, windowBox(), { prefer: 'below', align: 'start', gap: 2 });
+    el.style.visibility = 'visible';
+    el.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
+  }, [menu]);
+  useEffect(() => {
+    const close = () => onClose();
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); menu.returnFocus?.focus(); }
+      else if (e.key === 'Tab') { e.preventDefault(); onClose(); menu.returnFocus?.focus(); }
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, [onClose, menu]);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? []);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const to = e.key === 'ArrowDown' ? (i + 1) % items.length : e.key === 'ArrowUp' ? (i - 1 + items.length) % items.length : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    items[to]?.focus();
+  };
+  return createPortal(
+    <div
+      ref={ref}
+      className="cpdf__menu cpdf__ctxmenu"
+      role="menu"
+      aria-label={menu.label}
+      data-testid="context-menu"
+      onKeyDown={onMenuKey}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ position: 'fixed', left: menu.x, top: menu.y, visibility: 'hidden' }}
+    >
+      <MenuEntries entries={menu.entries} onPicked={() => { onClose(); setFocusReturn(menu.returnFocus ?? null); }} />
+    </div>,
+    document.body,
+  );
+}
+
+/** Long-press (touch) → context menu at the finger, cancelled by a move. */
+function useLongPress(open: (x: number, y: number, target: EventTarget | null) => void) {
+  const timer = useRef<number | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const cancel = () => { if (timer.current != null) window.clearTimeout(timer.current); timer.current = null; start.current = null; };
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      cancel();
+      start.current = { x: e.clientX, y: e.clientY };
+      const target = e.target;
+      timer.current = window.setTimeout(() => { if (start.current) open(start.current.x, start.current.y, target); cancel(); }, 550);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+  };
+}
+
+/** Bytes for an ordered page subset, with extra rotation applied on top of each
+ *  page's own /Rotate (Organize + the thumbnail context menu). */
+async function buildPageSet(engine: NonNullable<MergeEngine>, documentId: string, list: { src: number; rot: number }[]): Promise<Uint8Array> {
+  const file = await engine.mergePages([{ docId: documentId, pageIndices: list.map((it) => it.src) }]).toPromise();
+  let bytes: Uint8Array = new Uint8Array(file.content);
+  if (list.some((it) => it.rot)) {
+    const { PDFDocument, degrees } = await import('pdf-lib');
+    const pdf = await PDFDocument.load(bytes);
+    pdf.getPages().forEach((pg, i) => {
+      const r = list[i].rot;
+      if (r) pg.setRotation(degrees((pg.getRotation().angle + r) % 360));
+    });
+    bytes = await pdf.save();
+  }
+  return bytes;
+}
+
 type MergeEngine = {
   mergePages: (configs: { docId: string; pageIndices: number[] }[]) => { toPromise: () => Promise<{ content: ArrayBuffer }> };
 } | null | undefined;
@@ -3056,18 +3157,7 @@ function OrganizeOverlay({
   // page's own /Rotate.
   const build = async (list: Item[]): Promise<Uint8Array> => {
     if (!engine) throw new Error('engine not ready');
-    const file = await engine.mergePages([{ docId: documentId, pageIndices: list.map((it) => it.src) }]).toPromise();
-    let bytes: Uint8Array = new Uint8Array(file.content);
-    if (list.some((it) => it.rot)) {
-      const { PDFDocument, degrees } = await import('pdf-lib');
-      const pdf = await PDFDocument.load(bytes);
-      pdf.getPages().forEach((pg, i) => {
-        const r = list[i].rot;
-        if (r) pg.setRotation(degrees((pg.getRotation().angle + r) % 360));
-      });
-      bytes = await pdf.save();
-    }
-    return bytes;
+    return buildPageSet(engine, documentId, list);
   };
   const apply = async () => {
     if (!engine || !docCap || !items.length) return;
@@ -5234,6 +5324,193 @@ export function Viewer({
   const DOCK_TITLE: Record<string, string> = { thumbs: 'Page thumbnails', outline: 'Bookmarks', signatures: 'Request signatures', props: 'Properties', comments: 'Comments', ai: 'Ask AI' };
   const closeDock = () => { setCommentAnchor(null); setRightPanel(null); setLeftPanel(null); };
   const viewEntries = useViewEntries(documentId, scrollDir, setScrollDir);
+  // ── Context menus ─────────────────────────────────────────────────────────
+  const [ctxMenu, setCtxMenu] = useState<CtxMenuState | null>(null);
+  // Offset copy with a fresh id (same as ⌘D / paste).
+  const cloneAnn = (obj: Parameters<NonNullable<typeof annoCap>["transformAnnotation"]>[0], dx: number, dy: number) => {
+    const r = obj.rect;
+    if (!r) return { ...obj, id: genId() } as typeof obj;
+    const rect = { origin: { x: r.origin.x + dx, y: r.origin.y + dy }, size: r.size };
+    const patch = annoCap?.transformAnnotation(obj, { type: "move", changes: { rect } }) ?? {};
+    return { ...obj, ...patch, id: genId() } as typeof obj;
+  };
+  const [searchSeed, setSearchSeed] = useState<{ q: string; n: number } | null>(null);
+  const closeCtx = useCallback(() => setCtxMenu(null), []);
+  const viewOnlyWhy = blocked ? ' — your access is view-only' : '';
+  const writeItem = (id: string, label: string, icon: IconName, onSelect: () => void, extra: Partial<Extract<MenuEntry, { kind: 'item' }>> = {}): MenuEntry =>
+    ({ kind: 'item', id, label: blocked ? `${label}${viewOnlyWhy}` : label, icon, disabled: blocked, onSelect, ...extra });
+  /** The page under a screen point, with the point in page units (view rotation 0). */
+  const pageAt = (x: number, y: number): { pageIndex: number; pt: { x: number; y: number } | null } | null => {
+    const el = document.elementsFromPoint(x, y).find((e) => (e as HTMLElement).matches?.('.cpdf__page[data-page-index]')) as HTMLElement | undefined;
+    if (!el) return null;
+    const pageIndex = Number(el.dataset.pageIndex);
+    const r = el.getBoundingClientRect();
+    const size = docCap?.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
+    if (!size || viewRotation !== Rotation.Degree0) return { pageIndex, pt: null };
+    return { pageIndex, pt: { x: ((x - r.left) / r.width) * size.width, y: ((y - r.top) / r.height) * size.height } };
+  };
+  const textMenu = (x: number, y: number, text: string, returnFocus: HTMLElement | null): CtxMenuState => {
+    const short = text.trim().replace(/\s+/g, ' ');
+    const q = short.length > 24 ? `${short.slice(0, 24)}…` : short;
+    return {
+      x, y, returnFocus, label: 'Selected text',
+      entries: [
+        { kind: 'item', id: 'copy', label: 'Copy', icon: 'copy', keys: '⌘C', onSelect: copySelection },
+        { kind: 'sep', id: 's0' },
+        ...HIGHLIGHT_COLORS.map((h, i): MenuEntry => ({ kind: 'item', id: `hl-${h.name}`, label: i === 0 ? 'Highlight' : `Highlight ${h.name}`, swatch: h.c, disabled: writeMode === null, onSelect: () => applyMarkup('highlight', h.c) })),
+        { kind: 'item', id: 'ul', label: 'Underline', icon: 'underline', disabled: writeMode === null, onSelect: () => applyMarkup('underline') },
+        { kind: 'item', id: 'st', label: 'Strikethrough', icon: 'strikeout', disabled: writeMode === null, onSelect: () => applyMarkup('strikeout') },
+        { kind: 'sep', id: 's1' },
+        { kind: 'item', id: 'comment', label: 'Add comment', icon: 'comments', disabled: writeMode === null, onSelect: commentSelection },
+        { kind: 'item', id: 'redact', label: 'Redact', icon: 'redact', disabled: writeMode === null, onSelect: redactSelection },
+        ...(q ? [{ kind: 'sep', id: 's2' } as MenuEntry, { kind: 'item', id: 'search', label: `Search for “${q}”`, icon: 'search', onSelect: () => { selectionCap?.clear(documentId); setSearchSeed({ q: short.slice(0, 200), n: Date.now() }); openFind(); } } as MenuEntry] : []),
+      ],
+    };
+  };
+  const annoMenu = (x: number, y: number, a: { object: { pageIndex: number; id: string } }, returnFocus: HTMLElement | null): CtxMenuState => {
+    const obj = a.object as { pageIndex: number; id: string; type?: number };
+    const isImage = obj.type === 13;
+    const canEdit = editing;
+    return {
+      x, y, returnFocus, label: 'Annotation',
+      entries: [
+        { kind: 'item', id: 'props', label: 'Properties…', icon: 'properties', onSelect: () => openDock('props') },
+        { kind: 'heading', id: 'h-colour', label: 'Colour' },
+        ...PALETTE.map((c): MenuEntry => ({ kind: 'item', id: `c-${c}`, label: `Colour ${c}`, swatch: c, disabled: !canEdit, onSelect: () => { const kind = annoApi?.findToolForAnnotation(obj as never)?.id ?? ''; annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(kind, c) }]); } })),
+        { kind: 'sep', id: 's1' },
+        { kind: 'item', id: 'copy', label: 'Copy', icon: 'copy', keys: '⌘C', disabled: isImage, onSelect: () => { clipboardRef.current = [obj as never]; } },
+        { kind: 'item', id: 'dup', label: 'Duplicate', icon: 'file-plus', keys: '⌘D', disabled: !canEdit || isImage, onSelect: () => { const c = cloneAnn(obj as never, 12, 12); annoApi?.createAnnotation(c.pageIndex, c); } },
+        { kind: 'item', id: 'reply', label: 'Add comment', icon: 'comments', disabled: writeMode === null, onSelect: () => { ensureWrite(); openDock('comments'); } },
+        { kind: 'sep', id: 's2' },
+        { kind: 'item', id: 'delete', label: 'Delete', icon: 'trash', keys: 'Del', disabled: !canEdit, onSelect: () => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history ? () => history.undo() : undefined) },
+      ],
+    };
+  };
+  const pageMenu = (x: number, y: number, hit: ReturnType<typeof pageAt>, returnFocus: HTMLElement | null): CtxMenuState => {
+    const here = hit?.pt ? { pageIndex: hit.pageIndex, ...hit.pt } : null;
+    const placeAt = (tool: 'textComment' | 'freeText') => {
+      if (!here || !annoApi) return;
+      ensureWrite();
+      const isNote = tool === 'textComment';
+      const w = isNote ? 24 : 160;
+      const h = isNote ? 24 : 28;
+      const defaults = (annoCap?.getTool(tool)?.defaults ?? {}) as Record<string, unknown>;
+      annoApi.createAnnotation(here.pageIndex, {
+        ...defaults,
+        type: isNote ? 1 : 3,
+        id: genId(),
+        pageIndex: here.pageIndex,
+        rect: { origin: { x: here.x, y: here.y }, size: { width: w, height: h } },
+        ...(isNote ? {} : { contents: 'Text' }),
+      } as Parameters<NonNullable<typeof annoApi>['createAnnotation']>[1]);
+    };
+    return {
+      x, y, returnFocus, label: 'Page',
+      entries: [
+        { kind: 'item', id: 'select', label: 'Select tool', icon: 'cursor', keys: 'V', checked: selectActive, onSelect: pickSelect },
+        { kind: 'item', id: 'pan', label: 'Pan tool', icon: 'hand', checked: isPanning, onSelect: () => { if (!isPanning) { annoApi?.setActiveTool(null); panApi?.togglePan(); } } },
+        { kind: 'sep', id: 's1' },
+        writeItem('note', 'Add comment here', 'note', () => placeAt('textComment'), { disabled: blocked || !here }),
+        writeItem('text', 'Add text here', 'text-tool', () => placeAt('freeText'), { disabled: blocked || !here }),
+        { kind: 'item', id: 'paste', label: 'Paste', icon: 'copy', keys: '⌘V', disabled: !clipboardRef.current.length || blocked, onSelect: () => { ensureWrite(); const clones = clipboardRef.current.map((o) => cloneAnn(o, 16, 16)); clones.forEach((c) => annoApi?.createAnnotation(c.pageIndex, c)); clipboardRef.current = clones; } },
+        { kind: 'sep', id: 's2' },
+        { kind: 'item', id: 'zin', label: 'Zoom in', icon: 'zoom-in', keys: '⌘+', onSelect: () => zoomApi?.zoomIn() },
+        { kind: 'item', id: 'zout', label: 'Zoom out', icon: 'zoom-out', keys: '⌘−', onSelect: () => zoomApi?.zoomOut() },
+        { kind: 'item', id: 'fitw', label: 'Fit width', icon: 'fit-width', onSelect: () => zoomApi?.requestZoom(ZoomMode.FitWidth) },
+        { kind: 'item', id: 'fitp', label: 'Fit page', icon: 'fit-page', onSelect: () => zoomApi?.requestZoom(ZoomMode.FitPage) },
+        { kind: 'item', id: 'rot', label: 'Rotate view clockwise', icon: 'rotate', disabled: redacting, onSelect: () => rotateApi?.rotateForward() },
+        { kind: 'sep', id: 's3' },
+        { kind: 'item', id: 'thumbs', label: 'Page thumbnails', icon: 'thumbnails', checked: dock === 'thumbs', onSelect: () => openDock('thumbs') },
+        ...actions.filter((a) => a.id === 'print' || a.id === 'download').map((a): MenuEntry => ({ kind: 'item', id: `host-${a.id}`, label: a.label, icon: (a.icon ?? 'download') as IconName, keys: a.keys, disabled: a.disabled, onSelect: a.onSelect })),
+      ],
+    };
+  };
+  // Page operations from a thumbnail (write mode; reload in place).
+  const pageOp = async (kind: 'rotate' | 'delete' | 'extract', pageIndex: number) => {
+    if (!engine) return;
+    const all = Array.from({ length: totalPages }, (_, i) => ({ src: i, rot: 0 }));
+    try {
+      if (kind === 'extract') {
+        const bytes = await buildPageSet(engine, documentId, [{ src: pageIndex, rot: 0 }]);
+        const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `page-${pageIndex + 1}.pdf`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        notify(`Page ${pageIndex + 1} extracted to a new PDF.`);
+        return;
+      }
+      ensureWrite();
+      const list = kind === 'rotate' ? all.map((p) => (p.src === pageIndex ? { ...p, rot: 90 } : p)) : all.filter((p) => p.src !== pageIndex);
+      const bytes = await buildPageSet(engine, documentId, list);
+      if (onDocumentReplaced) onDocumentReplaced(bytes);
+      else await docCap?.openDocumentBuffer({ buffer: bytes.buffer as ArrayBuffer, name: 'organized.pdf', autoActivate: true }).toPromise();
+      onEdited?.();
+      notify(kind === 'rotate' ? `Page ${pageIndex + 1} rotated.` : `Page ${pageIndex + 1} deleted.`);
+    } catch {
+      notify(`Couldn't ${kind} that page.`, { kind: 'error' } as never);
+    }
+  };
+  const thumbMenu = (x: number, y: number, pageIndex: number, returnFocus: HTMLElement | null): CtxMenuState => {
+    const insert = actions.find((a) => a.id === 'insert-pdf');
+    const why = blocked ? ' — your access is view-only' : '';
+    return {
+      x, y, returnFocus, label: `Page ${pageIndex + 1}`,
+      entries: [
+        { kind: 'heading', id: 'h', label: `Page ${pageIndex + 1}` },
+        ...(insert ? [{ kind: 'item', id: 'insert', label: `Insert pages…${why}`, icon: 'file-plus', disabled: blocked || insert.disabled, onSelect: () => { ensureWrite(); insert.onSelect(); } } as MenuEntry] : []),
+        { kind: 'item', id: 'rotate', label: `Rotate page${why}`, icon: 'rotate', disabled: blocked, onSelect: () => void pageOp('rotate', pageIndex) },
+        { kind: 'item', id: 'delete', label: totalPages <= 1 ? 'Delete page — a PDF needs at least one page' : `Delete page${why}`, icon: 'trash', disabled: blocked || totalPages <= 1, onSelect: () => void pageOp('delete', pageIndex) },
+        { kind: 'item', id: 'extract', label: 'Extract page to a new PDF', icon: 'export', onSelect: () => void pageOp('extract', pageIndex) },
+        { kind: 'sep', id: 's' },
+        { kind: 'item', id: 'organize', label: `Organize pages…${why}`, icon: 'organize', disabled: blocked, onSelect: openOrganize },
+      ],
+    };
+  };
+  /** Decide which menu a point gets: selected text › annotation › page. */
+  const openContextAt = async (x: number, y: number, returnFocus: HTMLElement | null) => {
+    if (presenting) return;
+    const hit = pageAt(x, y);
+    const sel = selectionCap?.getFormattedSelection(documentId) ?? [];
+    if (sel.length) {
+      let text = '';
+      try { text = ((await selectionCap?.getSelectedText(documentId)?.toPromise()) ?? []).join(' '); } catch { /* no text */ }
+      setCtxMenu(textMenu(x, y, text, returnFocus));
+      return;
+    }
+    if (hit?.pt && annoApi) {
+      const p = hit.pt;
+      const under = (annoApi.getAnnotations() ?? []).filter((a) => a.object.pageIndex === hit.pageIndex && ptInRect(p, a.object.rect as AnnoRect));
+      const top = under[under.length - 1];
+      if (top) {
+        if (mode !== 'view') annoApi.selectAnnotation(hit.pageIndex, top.object.id);
+        setCtxMenu(annoMenu(x, y, top, returnFocus));
+        return;
+      }
+    }
+    setCtxMenu(pageMenu(x, y, hit, returnFocus));
+  };
+  const onViewportContextMenu = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return; // native menu for typing
+    e.preventDefault();
+    void openContextAt(e.clientX, e.clientY, e.currentTarget as HTMLElement);
+  };
+  const longPress = useLongPress((x, y) => void openContextAt(x, y, null));
+  // Keyboard: Shift+F10 / the Menu key opens the menu for what has focus.
+  const onViewportKeyDown = (e: React.KeyboardEvent) => {
+    if (!((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) return;
+    e.preventDefault();
+    const vp = e.currentTarget as HTMLElement;
+    const bar = document.querySelector<HTMLElement>('[data-testid="objbar"], [data-testid="selbar"]');
+    const r = (bar ?? vp).getBoundingClientRect();
+    const x = bar ? r.left : r.left + r.width / 2;
+    const y = bar ? r.top : r.top + r.height / 3;
+    const selected = annoApi?.getSelectedAnnotations() ?? [];
+    if (!bar || !selected.length || (selectionCap?.getFormattedSelection(documentId) ?? []).length) { void openContextAt(x, y, vp); return; }
+    setCtxMenu(annoMenu(x, y, selected[0], vp));
+  };
+  const onThumbContextMenu = (pageIndex: number, x: number, y: number, el: HTMLElement | null) => setCtxMenu(thumbMenu(x, y, pageIndex, el));
   // ── Phone (≤ 40rem editor): Acrobat-mobile layout — fit-width page, a
   // bottom toolbar instead of the floating bar, panels as bottom sheets.
   const fitDoneRef = useRef(false);
@@ -5439,7 +5716,7 @@ export function Viewer({
             {/* Floats over the canvas beside the page, below any task bar. */}
             {!presenting && !phone && <QuickTools tools={quickTools} after={historyTools} />}
             {!presenting && phone && <PagePill documentId={documentId} />}
-            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll">
+            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll. Shift+F10 opens the context menu" onContextMenu={onViewportContextMenu} onKeyDown={onViewportKeyDown} {...longPress} onPointerDownCapture={(e: React.PointerEvent) => { if (e.button === 2) e.stopPropagation(); }} onMouseDownCapture={(e: React.MouseEvent) => { if (e.button === 2) e.stopPropagation(); }}>
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
@@ -5468,7 +5745,7 @@ export function Viewer({
                         // on a colour = highlighted (Firefox / Edge). Same floating
                         // placement as the annotation object bar.
                         selectionMenu={({ menuWrapperProps }) =>
-                          activeToolId !== null || searchOpen || presenting ? null : (
+                          activeToolId !== null || searchOpen || presenting || !!ctxMenu ? null : (
                             <AnnotationObjectBar wrapperProps={menuWrapperProps} className="cpdf__objbar cpdf__selbar" label="Selection actions" testId="selbar">
                               {writeMode !== null && (
                                 <>
@@ -5590,7 +5867,7 @@ export function Viewer({
                 {dock === 'props' && <PropertiesPanel documentId={documentId} docked editing={editing && !signaturePlacement} onSwitchToEdit={mode === 'view' ? switchToWrite : undefined} editLabel={writeLabel} />}
                 {dock === 'comments' && <CommentsSidebar documentId={documentId} comments={comments} currentPage={currentPage ?? 1} canEdit={mode !== 'view'} anchor={commentAnchor} onAnchorUsed={() => setCommentAnchor(null)} focusThreadId={commentFocus} onFocusHandled={() => setCommentFocus(null)} onClose={closeDock} />}
                 {dock === 'ai' && aiPanel}
-                {dock === 'thumbs' && <ThumbnailSidebar documentId={documentId} onClose={closeDock} />}
+                {dock === 'thumbs' && <ThumbnailSidebar documentId={documentId} onClose={closeDock} onPageMenu={onThumbContextMenu} />}
                 {dock === 'outline' && <OutlineSidebar documentId={documentId} onClose={closeDock} />}
                 {dock === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={closeDock} onSwitchToEdit={switchToWrite} editLabel={writeLabel} />}
               </div>
@@ -5600,12 +5877,14 @@ export function Viewer({
 
         </div>
         {!presenting && phone && <QuickTools tools={quickTools} after={historyTools} phone phoneMore={phoneMore} />}
+        {ctxMenu && <ContextMenu menu={ctxMenu} onClose={closeCtx} />}
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {searchOpen && (
           <SearchPanel
             documentId={documentId}
             onClose={() => setSearchOpen(false)}
             focusTick={searchFocusTick}
+            seed={searchSeed}
             canRedact={editing}
             onRedactMatches={redactSearchMatches}
           />

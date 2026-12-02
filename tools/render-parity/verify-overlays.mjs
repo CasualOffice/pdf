@@ -120,12 +120,12 @@ try {
   assert(bar && bar.y >= vp.y && bar.y + bar.height <= vp.y + vp.height, `bar inside the page area, not under the status bar (bar ${bar && Math.round(bar.y + bar.height)} ≤ ${Math.round(vp.y + vp.height)})`);
   await page.keyboard.press('Escape');
 
-  // ── A. Split menu opens below its trigger ───────────────────────────────
+  // ── A. Quick-tool flyout opens beside its trigger (Acrobat), inside the window ─
   const chev = page.getByRole('button', { name: 'Draw and shapes options' });
   await chev.click();
   const menu = await page.locator('.cpdf__menu').boundingBox();
   const trig = await chev.boundingBox();
-  assert(menu && menu.y >= trig.y + trig.height - 1, `split menu opens below its trigger (menu top ${menu && Math.round(menu.y)} ≥ ${Math.round(trig.y + trig.height)})`);
+  assert(menu && menu.x >= trig.x + trig.width - 1 && menu.y + menu.height <= 900.5, `flyout opens to the right of its trigger, on screen (menu x ${menu && Math.round(menu.x)} ≥ ${Math.round(trig.x + trig.width)})`);
   await page.keyboard.press('Escape');
 
   // ── A. Find lands the match with margin ─────────────────────────────────

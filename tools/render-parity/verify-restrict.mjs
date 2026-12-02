@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -61,7 +62,6 @@ try {
   try {
     py = execFileSync('python3', ['-c', `
 import fitz, sys
-import { tool, appMenu } from './ui-helpers.mjs';
 d = fitz.open(sys.argv[1])
 print('NEEDPASS', bool(d.needs_pass))
 print('PRINT', bool(d.permissions & fitz.PDF_PERM_PRINT))

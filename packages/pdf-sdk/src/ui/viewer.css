@@ -2910,3 +2910,16 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 .cpdf[data-phone='true'] .cpdf__head .cpdf__modeswitch-btn { padding: 0 0.5rem; min-width: 2.125rem; justify-content: center; }
 .cpdf[data-phone='true'] .cpdf__head .cpdf__modeswitch-btn span { display: none; }
 .cpdf[data-phone='true'] .cpdf__head-title { justify-content: flex-start; }
+
+/* ── Context menus (right-click · long-press · Shift+F10) ─────────────────── */
+.cpdf__ctxmenu { z-index: 140; max-height: calc(100vh - 1rem); overflow-y: auto; min-width: 13.5rem; }
+.cpdf__menu-swatch {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--color-border-strong, #8f8f8f);
+}
+@media (pointer: coarse) {
+  .cpdf__ctxmenu .cpdf__menu-item { min-height: 2.75rem; }
+}

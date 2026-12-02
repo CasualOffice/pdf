@@ -63,9 +63,10 @@ const open = async (viewport, url, opts = {}) => {
 const waitDoc = (page) => page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 30000 });
 const total = async (page) => Number(((await page.locator('.cpdf__pagetotal').textContent()) || '').replace(/\D/g, '')) || 0;
 const field = (page) => page.locator('.cpdf__page input[type="text"], .cpdf__page input:not([type]), .cpdf__page textarea').first();
-const menuItem = async (page, menu, item) => {
-  await page.getByRole('button', { name: menu, exact: true }).click();
-  return page.getByRole('menuitem', { name: item });
+// The app's commands live under the single ☰ Menu (grouped by File / Edit / …).
+const menuItem = async (page, _group, item) => {
+  await page.getByRole('button', { name: 'Menu', exact: true }).first().click();
+  return page.getByRole('menu', { name: 'Menu' }).getByRole('menuitem', { name: item }).first();
 };
 
 try {
@@ -119,35 +120,45 @@ try {
     await ctx.close();
   }
 
-  // ── 3: 390 px — nothing clipped, overflow reachable via More ─────────────
+  // ── 3: 390 px phone — Acrobat-mobile layout: nothing clipped, page full
+  //    width, tools in a bottom toolbar, everything reachable from ⋯ ─────────
   {
     const { ctx, page } = await open({ width: 390, height: 844 }, '/?src=%2Fsample.pdf');
     await waitDoc(page);
     await page.getByRole('radio', { name: 'Edit mode' }).click();
     await page.waitForTimeout(400);
     const clipped = await page.evaluate(() =>
-      [...document.querySelectorAll('.cpdf__header button, .cpdf__header input, .cpdf__strip button, .cpdf__bottom button, .cpdf__bottom input')]
+      [...document.querySelectorAll('.cpdf__head button, .cpdf__head input')]
         .filter((b) => b.getClientRects().length)
         .filter((b) => { const r = b.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; })
         .map((b) => b.getAttribute('aria-label') || b.textContent.trim()),
     );
-    assert(clipped.length === 0, `no control is cut off at 390px${clipped.length ? ` (${clipped.join(', ')})` : ''}`);
-    for (const name of ['Undo (⌘Z)', 'Redo (⌘⇧Z)', 'Comments & annotations']) {
-      assert(await page.getByRole('button', { name, exact: true }).isVisible(), `“${name}” stays on the strip`);
+    assert(clipped.length === 0, `no top-bar control is cut off at 390px${clipped.length ? ` (${clipped.join(', ')})` : ''}`);
+    assert((await page.locator('.cpdf__rrail').isVisible()) === false, 'no side rail on a phone');
+    const bar = page.getByRole('toolbar', { name: 'Quick tools' });
+    const bb = await bar.boundingBox();
+    assert(!!bb && bb.y + bb.height >= 843 && bb.width >= 389, 'the quick tools are a full-width bottom toolbar');
+    for (const name of ['Undo (⌘Z)', 'Redo (⌘⇧Z)']) {
+      assert((await bar.getByRole('button', { name, exact: true }).count()) === 1, `“${name}” is in the bottom toolbar`);
     }
+    const pg = await page.locator('.cpdf__page').first().boundingBox();
+    assert(!!pg && pg.width >= 340, `the page fills the width (${Math.round(pg?.width ?? 0)}px)`);
     assert(await page.getByLabel('Document name').isVisible(), 'the document name stays visible in the header');
-    const more = page.getByRole('button', { name: 'More tools' });
-    assert(await more.isVisible(), '“More ▾” appears when tools don’t fit');
-    await more.click();
-    const menu = page.getByRole('menu', { name: 'More tools' });
+    await bar.getByRole('button', { name: 'More tools and panels' }).click();
+    const menu = page.getByRole('menu', { name: 'More tools and panels' });
     await menu.waitFor({ state: 'visible', timeout: 3000 });
     const items = await menu.getByRole('menuitem').or(menu.getByRole('menuitemradio')).allTextContents();
-    for (const want of ['Edit text', 'Organize pages', 'Add my signature', 'Mark areas']) {
-      assert(items.some((t) => t.includes(want)), `“${want}” is reachable from More`);
+    for (const want of ['Edit text', 'Organize pages', 'Add my signature', 'Redact', 'Comments & annotations', 'Page thumbnails', 'All tools']) {
+      assert(items.some((t) => t.includes(want)), `“${want}” is reachable from ⋯`);
     }
     const mb = await menu.boundingBox();
-    assert(mb && mb.x >= 0 && mb.x + mb.width <= 390.5, 'the More menu opens inside the screen');
-    await page.keyboard.press('Escape');
+    assert(mb && mb.x >= 0 && mb.x + mb.width <= 390.5, 'the ⋯ menu opens inside the screen');
+    await menu.getByRole('menuitemradio', { name: /Comments & annotations/ }).or(menu.getByRole('menuitem', { name: /Comments & annotations/ })).first().click();
+    const sheet = page.locator('.cpdf__rightpanel[data-panel="comments"]');
+    await sheet.waitFor({ state: 'visible', timeout: 3000 });
+    const sb = await sheet.boundingBox();
+    assert(!!sb && sb.x <= 0.5 && sb.width >= 389, 'panels open as a full-width bottom sheet');
+    await page.getByRole('button', { name: 'Close side panel' }).click();
     // Theme stays reachable on a phone: Menu → Dark theme.
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     assert(await page.getByRole('menuitem', { name: /theme/i }).or(page.getByRole('menuitemcheckbox', { name: /theme/i })).or(page.getByRole('menuitemradio', { name: /theme/i })).first().isVisible(), 'the theme toggle is reachable from the Menu at 390px');

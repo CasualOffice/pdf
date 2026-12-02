@@ -67,7 +67,7 @@ const results = [];
 // Everything the user would call "my view", read from the DOM.
 const readView = () => page.evaluate(() => {
   const vp = document.querySelector('.cpdf__viewport');
-  const pressed = (label) => document.querySelector(`[aria-label="${label}"]`)?.getAttribute('aria-pressed') === 'true';
+  const pressed = (label) => document.querySelector(`button[aria-label="${label}"]`)?.getAttribute('aria-pressed') === 'true';
   const vr = vp.getBoundingClientRect();
   const pages = [...document.querySelectorAll('.cpdf__page[data-page-index]')]
     .map((el) => ({ i: Number(el.dataset.pageIndex), r: el.getBoundingClientRect() }))
@@ -92,7 +92,8 @@ const readView = () => page.evaluate(() => {
     sideBySide,
     horizontal,
     thumbs: pressed('Page thumbnails'),
-    props: document.querySelector('.cpdf__rightpanel [role=tab][aria-selected="true"]')?.textContent === 'Properties',
+    // The one docked panel beside the right rail (Acrobat layout).
+    props: document.querySelector('.cpdf__rightpanel')?.getAttribute('data-panel') ?? null,
   };
 });
 const KEYS = ['zoom', 'fitWidth', 'topPage', 'offset', 'rotated', 'spread', 'horizontal', 'thumbs', 'props'];
@@ -149,12 +150,11 @@ try {
   await tool(page, 'Two-page spread');
   await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Page thumbnails' }).click();
-  await tool(page, 'Properties');
   await page.waitForTimeout(600);
   await scrollToPage3();
   const base = await readView();
   console.log('baseline view:', JSON.stringify(base));
-  assert(base.zoom === '150%' && base.rotated && base.spread && base.thumbs && base.props && base.topPage >= 3, 'baseline: 150%, rotated, spread, panels open, at page 3+');
+  assert(base.zoom === '150%' && base.rotated && base.spread && base.thumbs && base.props === 'thumbs' && base.topPage >= 3, 'baseline: 150%, rotated, spread, thumbnails panel open, at page 3+');
 
   const viewOnly = ['zoom', 'fitWidth', 'topPage', 'offset', 'rotated', 'spread', 'horizontal'];
   await step('window resize', async () => { await page.setViewportSize({ width: 1100, height: 860 }); await page.waitForTimeout(500); await page.setViewportSize({ width: 1280, height: 900 }); });
@@ -162,9 +162,9 @@ try {
     await page.getByRole('radio', { name: 'Edit mode' }).click(); await page.waitForTimeout(400);
     await page.getByRole('radio', { name: 'View mode' }).click();
   });
-  await step('right panel Properties→Comments→Properties', async () => {
-    await page.getByRole('tab', { name: 'Comments' }).click(); await page.waitForTimeout(300);
-    await page.getByRole('tab', { name: 'Properties' }).click();
+  await step('side panel Thumbnails→Comments→Thumbnails', async () => {
+    await page.getByRole('button', { name: 'Comments & annotations' }).click(); await page.waitForTimeout(300);
+    await page.getByRole('button', { name: 'Page thumbnails' }).click();
   });
   await step('close + reopen left panel', async () => {
     await page.getByRole('button', { name: 'Page thumbnails' }).click(); await page.waitForTimeout(300);
@@ -191,7 +191,7 @@ try {
 
   // useScroll only refreshed on page-change events, so after an in-place
   // reload the status bar read "/ 0" (and Organize opened with no pages).
-  assert(/\/\s*6/.test(await page.locator('.cpdf__pagetotal').textContent()), 'page count is known right after an in-place reload (not "/ 0")');
+  assert(/(^|\/)\s*6\s*$/.test(await page.locator('.cpdf__pagetotal').textContent()), 'page count is known right after an in-place reload (not "/ 0")');
 
   // Organize → Apply (in-place openDocumentBuffer, page order unchanged).
   await step('organize pages → apply (in-place reload)', async () => {
@@ -279,7 +279,7 @@ try {
     await page.waitForTimeout(2500);
   }, { keys: ['fitWidth', 'horizontal', 'spread', 'rotated'] });
   const z1 = (await readView()).zoom;
-  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.setViewportSize({ width: 800, height: 900 });
   await page.waitForTimeout(1200);
   const z2 = (await readView()).zoom;
   assert(z1 !== z2 && (await readView()).fitWidth, `fit-width is kept as a MODE (re-fits on resize: ${z1} → ${z2})`);

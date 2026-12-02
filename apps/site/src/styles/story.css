@@ -207,3 +207,45 @@
   .story *, .story *::before, .story *::after { transition: none !important; animation: none !important; }
 }
 @media print { .story-bar { display: none !important; } }
+
+/* ── Editor layout as shipped (Acrobat-style): top bar with tool-set tabs,
+   a floating vertical quick-tools card beside the page, a docked comments
+   panel and a slim right rail with page number + zoom. ───────────────────── */
+.sp-title { gap: 0.7em; font-size: 0.98em; }
+.sp-tabs { display: inline-flex; gap: 0.2em; padding-left: 0.6em; border-left: 1px solid var(--il-line); flex: none; }
+.sp-tab { position: relative; padding: 0.25em 0.45em; font-weight: 450; font-size: 0.85em; color: var(--os-text-2); white-space: nowrap; }
+.sp-tab.is-on { color: var(--os-text); font-weight: 650; }
+.sp-tab.is-on::after { content: ""; position: absolute; left: 0.45em; right: 0.45em; bottom: -0.62em; height: 2px; border-radius: 2px; background: var(--os-text); }
+.sp-doc { text-align: center; font-size: 0.92em; }
+.sp-title .t { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.35em 0.8em; border-radius: 99em; font-size: 0.82em; white-space: nowrap; position: relative; }
+.sp-title .t .i { width: 1.15em; height: 1.15em; }
+.sp-title .t b { font-weight: 650; }
+.sp-title .t-primary { background: var(--os-accent-fill); color: var(--os-on-accent); }
+.sp-title .t::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 0.2em color-mix(in srgb, var(--os-accent) 30%, transparent); opacity: 0; }
+
+.sp-body { grid-template-columns: auto minmax(0, 1fr) 12.5em 2.4em; }
+.sp-tools {
+  align-self: start; flex-direction: column; gap: 0.2em; margin: 1.1em 0 0 0.7em; padding: 0.25em; border: 1px solid var(--il-line);
+  border-bottom: 1px solid var(--il-line); border-radius: 0.5em; background: var(--il-paper); box-shadow: 0 0.15em 0.5em rgba(24, 24, 27, 0.12);
+}
+.sp-tools .t { padding: 0.4em; justify-content: center; }
+.sp-tools .t b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.sp-tools .t::before { background: var(--os-accent-fill); box-shadow: none; }
+.story[data-step="0"] .sp-tools .t0, .story[data-step="1"] .sp-tools .t1, .story[data-step="2"] .sp-tools .t2,
+.story[data-step="3"] .sp-tools .t3, .story[data-step="4"] .sp-tools .t4 { color: var(--os-on-accent); }
+.sp-page { margin-left: 0.9em; }
+.sp-rail { display: flex; flex-direction: column; align-items: center; gap: 0.55em; padding: 0.8em 0; border-left: 1px solid var(--il-line); background: var(--il-paper); color: var(--os-text-2); }
+.sp-rail .i { width: 1.05em; height: 1.05em; }
+.sp-rail > span { display: grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 0.35em; }
+.sp-rail .is-on { background: var(--os-accent-soft); color: var(--os-accent); }
+.sp-rail .grow { flex: 1; }
+.sp-rail .sp-pg { width: 1.5em; height: 1.5em; border: 1px solid var(--il-line); font-size: 0.75em; color: var(--os-text); }
+@container (max-width: 34rem) {
+  .sp-tabs .sp-tab:not(.is-on), .sp-badge { display: none; }
+  .sp-body { grid-template-columns: auto minmax(0, 1fr) 10.5em 2.2em; }
+}
+@container (max-width: 26rem) {
+  .sp-title .t b { display: none; }
+  .sp-body { grid-template-columns: auto minmax(0, 1fr) 2.2em; }
+  .sp-side { display: none; }
+}

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { appMenu } from './ui-helpers.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 const MIME = { '.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.pdf':'application/pdf','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.json':'application/json' };
@@ -27,7 +28,7 @@ try {
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:8185/?src=%2Fsample.pdf', { waitUntil:'networkidle', timeout:60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state:'visible', timeout:60000 });
-  await page.getByRole('button',{name:'Protect'}).first().click(); await page.waitForTimeout(200);
+  await appMenu(page); await page.waitForTimeout(200);
   await page.getByRole('menuitem',{name:/Certify with digital ID/}).click(); await page.waitForTimeout(300);
   const [dl] = await Promise.all([ page.waitForEvent('download',{timeout:30000}), page.getByRole('button',{name:/Sign and download/}).click() ]);
   await dl.saveAs('/tmp/sig-ossl.pdf');
