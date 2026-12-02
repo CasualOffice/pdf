@@ -6,6 +6,8 @@
     "dev": "pnpm --filter @casual-pdf/web dev",
     "build": "pnpm -r build",
     "build:web": "pnpm --filter @casual-pdf/web build",
+    "build:site": "pnpm --filter @casual-pdf/site build",
+    "dev:site": "pnpm --filter @casual-pdf/site dev",
     "typecheck": "pnpm -r typecheck",
     "mcp": "node --experimental-transform-types --no-warnings packages/pdf-sdk/src/mcp/server.ts",
     "test:unit": "node --experimental-transform-types --test tools/render-parity/*.test.ts"
