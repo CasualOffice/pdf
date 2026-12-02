@@ -97,6 +97,9 @@ const TOOLS: { id: string; icon: IconName; label: string; key: string }[] = [
 ];
 
 const PALETTE = ['#1f2430', '#e8453c', '#f5a623', '#2bb673', '#2d8cff', '#8b5cf6'];
+/** Human names for palette swatches (menus + screen readers never read hex). */
+const COLOR_NAME: Record<string, string> = { '#1f2430': 'Black', '#e8453c': 'Red', '#f5a623': 'Orange', '#2bb673': 'Green', '#2d8cff': 'Blue', '#8b5cf6': 'Purple' };
+const colorName = (c: string) => COLOR_NAME[c.toLowerCase()] ?? 'Custom colour';
 const STROKE_WIDTHS = [1, 2, 4, 6];
 const OPACITIES = [1, 0.75, 0.5, 0.25];
 const FONT_SIZES = [12, 16, 24, 32];
@@ -1623,7 +1626,7 @@ function QuickStyle({ documentId, toolId }: { documentId: string; toolId?: strin
           className="cpdf__objbar-swatch"
           style={{ background: c }}
           data-active={norm(c) === color ? 'true' : undefined}
-          aria-label={`Colour ${c}`}
+          aria-label={colorName(c)}
           aria-pressed={norm(c) === color}
           title="Colour"
           onClick={() => apply(patchFor(kind, c))}
@@ -5376,7 +5379,7 @@ export function Viewer({
       entries: [
         { kind: 'item', id: 'props', label: 'Properties…', icon: 'properties', onSelect: () => openDock('props') },
         { kind: 'heading', id: 'h-colour', label: 'Colour' },
-        ...PALETTE.map((c): MenuEntry => ({ kind: 'item', id: `c-${c}`, label: `Colour ${c}`, swatch: c, disabled: !canEdit, onSelect: () => { const kind = annoApi?.findToolForAnnotation(obj as never)?.id ?? ''; annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(kind, c) }]); } })),
+        ...PALETTE.map((c): MenuEntry => ({ kind: 'item', id: `c-${c}`, label: colorName(c), swatch: c, disabled: !canEdit, onSelect: () => { const kind = annoApi?.findToolForAnnotation(obj as never)?.id ?? ''; annoApi?.updateAnnotations([{ pageIndex: obj.pageIndex, id: obj.id, patch: patchFor(kind, c) }]); } })),
         { kind: 'sep', id: 's1' },
         { kind: 'item', id: 'copy', label: 'Copy', icon: 'copy', keys: '⌘C', disabled: isImage, onSelect: () => { clipboardRef.current = [obj as never]; } },
         { kind: 'item', id: 'dup', label: 'Duplicate', icon: 'file-plus', keys: '⌘D', disabled: !canEdit || isImage, onSelect: () => { const c = cloneAnn(obj as never, 12, 12); annoApi?.createAnnotation(c.pageIndex, c); } },
