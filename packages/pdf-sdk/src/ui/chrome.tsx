@@ -1048,6 +1048,8 @@ function ToolStrip({
   onToggleRight,
   hasAi,
   onOpenPalette,
+  onRunOcr,
+  ocrBusy,
 }: {
   documentId: string;
   writable: boolean;
@@ -1080,6 +1082,8 @@ function ToolStrip({
   onToggleRight: (p: Exclude<RightPanel, null>) => void;
   hasAi: boolean;
   onOpenPalette: () => void;
+  onRunOcr: () => void;
+  ocrBusy: boolean;
 }) {
   const { state: anno, provides: annoApi } = useAnnotation(documentId);
   const { provides: history } = useHistoryCapability();
@@ -1162,6 +1166,7 @@ function ToolStrip({
         <div className="cpdf__strip-group" role="group" aria-label="Change the document">
           <ToolBtn icon="text-edit" label="Edit text" title={blocked ? roleTip : 'Quick text edits — click a line to change its words'} active={textEditing} disabled={blocked} onClick={() => { ensureWrite(); onToggleTextEdit(); }} labelled />
           <ToolBtn icon="organize" label="Organize" title={blocked ? roleTip : 'Organize pages — reorder, rotate, delete, extract'} disabled={blocked} onClick={() => { ensureWrite(); onOrganize(); }} labelled />
+          <ToolBtn icon="scan" label="Recognize text" title={blocked ? roleTip : 'Recognize text (OCR) — make a scanned PDF searchable and selectable'} active={ocrBusy} disabled={blocked || ocrBusy} onClick={() => { ensureWrite(); onRunOcr(); }} labelled />
         </div>
         <span className="cpdf__tools-sep" aria-hidden="true" />
         <div className="cpdf__strip-group" role="group" aria-label="Sign and protect">
@@ -4164,6 +4169,86 @@ export function Viewer({
   const ensureWrite = () => {
     if (mode === 'view' && writeMode) onModeChange?.(writeMode);
   };
+  // ── OCR (PaddleOCR PP-OCRv5 in a worker) ──────────────────────────────────
+  type OcrUi =
+    | { phase: 'idle' }
+    | { phase: 'offer' }
+    | { phase: 'running'; label: string; pct: number }
+    | { phase: 'done'; pages: number; lines: number }
+    | { phase: 'error'; message: string };
+  const [ocr, setOcr] = useState<OcrUi>({ phase: 'idle' });
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrDismissedRef = useRef(false);
+  // Notice scanned documents on open and OFFER to make them searchable — no
+  // hunting for an OCR menu (checks the first pages' text layer once per doc).
+  useEffect(() => {
+    if (!exportCap || ocrDismissedRef.current || ocr.phase === 'running') return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const ab = await exportCap.saveAsCopy().toPromise();
+        if (!ab || cancelled) return;
+        const bytes = new Uint8Array(ab);
+        const n = Math.min(3, docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0);
+        if (!n) return;
+        const { extractPageText } = await import('../extract');
+        const { looksScanned } = await import('../ocr');
+        const texts = [];
+        for (let i = 0; i < n; i++) texts.push(await extractPageText(bytes, i));
+        if (!cancelled && looksScanned(texts)) setOcr((cur) => (cur.phase === 'idle' ? { phase: 'offer' } : cur));
+      } catch { /* detection is best-effort */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, exportCap]);
+  const runOcr = async () => {
+    if (!exportCap || !renderCap || !docCap || ocr.phase === 'running') return;
+    closeInlineEditors();
+    const ac = new AbortController();
+    ocrAbortRef.current = ac;
+    const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
+    try {
+      setOcr({ phase: 'running', label: 'Preparing…', pct: 0 });
+      const ab = await exportCap.saveAsCopy().toPromise();
+      if (!ab) throw new Error('Could not read the document.');
+      const bytes = new Uint8Array(ab);
+      const n = docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0;
+      const { recognizePages, addTextLayer } = await import('../ocr');
+      const pages = await recognizePages(
+        Array.from({ length: n }, (_, i) => i),
+        async (i) => (await renderCap.forDocument(documentId).renderPage({ pageIndex: i, options: { scaleFactor: 2 } }).toPromise()) as Blob,
+        {
+          signal: ac.signal,
+          onProgress: (p) =>
+            setOcr({
+              phase: 'running',
+              label: p.stage === 'download'
+                ? `Downloading the text-recognition model (first time only) — ${mb(p.done)}${p.total ? ` of ${mb(p.total)}` : ''}`
+                : `Recognizing text — page ${Math.min(p.done + 1, p.total)} of ${p.total}`,
+              pct: p.total ? p.done / p.total : 0,
+            }),
+        },
+      );
+      setOcr({ phase: 'running', label: 'Adding the searchable text layer…', pct: 1 });
+      const out = await addTextLayer(bytes, pages);
+      const lines = pages.reduce((a, p) => a + p.lines.length, 0);
+      // Apply in place (no remount): same page, the scan looks identical, but its
+      // words are now searchable, selectable and readable by the AI + screen readers.
+      restorePageRef.current = docScroll?.currentPage ?? null;
+      await docCap.openDocumentBuffer({ buffer: out.slice().buffer as ArrayBuffer, name: 'ocr.pdf', autoActivate: true }).toPromise();
+      if (onDocumentUpdatedRef.current) onDocumentUpdatedRef.current(out);
+      else onDocumentReplacedRef.current?.(out);
+      onEdited?.();
+      ocrDismissedRef.current = true;
+      setOcr({ phase: 'done', pages: pages.length, lines });
+    } catch (e) {
+      if (ac.signal.aborted) setOcr({ phase: 'idle' });
+      else setOcr({ phase: 'error', message: e instanceof Error ? e.message : 'Text recognition failed.' });
+    } finally {
+      ocrAbortRef.current = null;
+    }
+  };
+
   const toggleRight = (p: Exclude<RightPanel, null>) => setRightPanel((cur) => (cur === p ? null : p));
   // Welcome-screen shortcuts: run the chosen job once, when the document is ready.
   const startedRef = useRef(false);
@@ -4197,6 +4282,7 @@ export function Viewer({
     ...['ink', 'square', 'circle', 'lineArrow'].map((id) => tool(id, 'Draw')),
     { id: 'image', label: 'Insert image', group: 'Draw', icon: 'image', disabled: !canWrite, run: () => { ensureWrite(); imageInputRef.current?.click(); } },
     { id: 'edittext', label: 'Edit text', group: 'Edit', icon: 'text-edit', disabled: !canWrite, run: () => { ensureWrite(); if (!textEditing) void toggleTextEdit(); } },
+    { id: 'ocr', label: 'Recognize text (OCR)', group: 'Edit', icon: 'scan', disabled: !canWrite, run: () => { ensureWrite(); void runOcr(); } },
     { id: 'organize', label: 'Organize pages', group: 'Pages', icon: 'organize', disabled: !canWrite, run: () => { ensureWrite(); closeInlineEditors(); setOrganizing(true); } },
     { id: 'sign', label: 'Add my signature', group: 'Sign & protect', icon: 'sign', disabled: !canWrite, run: () => { ensureWrite(); closeInlineEditors(); setSigning(true); } },
     { id: 'request', label: 'Request signatures', group: 'Sign & protect', icon: 'send', run: () => setLeftPanel('signatures') },
@@ -4251,6 +4337,8 @@ export function Viewer({
             onToggleRight={toggleRight}
             hasAi={!!aiPanel}
             onOpenPalette={() => setPaletteOpen(true)}
+            onRunOcr={() => void runOcr()}
+            ocrBusy={ocr.phase === 'running'}
           />
         )}
         <div className="cpdf__main">
@@ -4260,6 +4348,38 @@ export function Viewer({
           {!presenting && leftPanel === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={() => setLeftPanel(null)} />}
           {/* Ctrl/⌘ + wheel and pinch-to-zoom over the document. */}
           <div className="cpdf__stage">
+            {ocr.phase !== 'idle' && (
+              <div className="cpdf__ocrbar" role={ocr.phase === 'error' ? 'alert' : 'status'} aria-live="polite" data-phase={ocr.phase}>
+                <Icon name="scan" size={20} />
+                {ocr.phase === 'offer' && (
+                  <>
+                    <span className="cpdf__ocrbar-text"><b>This PDF looks scanned.</b> Its text can’t be searched, selected or read by AI yet.</span>
+                    <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={() => { ensureWrite(); void runOcr(); }}>Make searchable</button>
+                    <button type="button" className="cpdf__btn" onClick={() => { ocrDismissedRef.current = true; setOcr({ phase: 'idle' }); }}>Not now</button>
+                  </>
+                )}
+                {ocr.phase === 'running' && (
+                  <>
+                    <span className="cpdf__ocrbar-text">{ocr.label}</span>
+                    <span className="cpdf__ocrbar-track" aria-hidden="true"><span style={{ width: `${Math.round(ocr.pct * 100)}%` }} /></span>
+                    <button type="button" className="cpdf__btn" onClick={() => ocrAbortRef.current?.abort()}>Cancel</button>
+                  </>
+                )}
+                {ocr.phase === 'done' && (
+                  <>
+                    <span className="cpdf__ocrbar-text" data-testid="ocr-done"><b>Text recognized</b> — {ocr.lines} lines on {ocr.pages} page{ocr.pages === 1 ? '' : 's'}. Search, select and Ask AI now work.</span>
+                    <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Done</button>
+                  </>
+                )}
+                {ocr.phase === 'error' && (
+                  <>
+                    <span className="cpdf__ocrbar-text">{ocr.message}</span>
+                    <button type="button" className="cpdf__btn" onClick={() => void runOcr()}>Try again</button>
+                    <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Dismiss</button>
+                  </>
+                )}
+              </div>
+            )}
             {suggestions.length > 0 && (
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}

@@ -193,6 +193,12 @@ export async function fetchFontBytes(url: string): Promise<Uint8Array> {
 // Sans SC for CJK. Both OFL-1.1, fetched on demand (NOTICE covers this).
 const NOTO_SANS = gf('ofl/notosans/NotoSans[wdth,wght].ttf');
 const NOTO_SANS_SC = gf('ofl/notosanssc/NotoSansSC[wght].ttf');
+
+/** Noto Sans (Latin/Cyrillic/Greek…) or Noto Sans SC (CJK) bytes — broad
+ *  coverage for text the app generates itself (e.g. the OCR text layer). */
+export function fetchNotoFont(cjk: boolean): Promise<Uint8Array> {
+  return fetchFontBytes(cjk ? NOTO_SANS_SC : NOTO_SANS);
+}
 // CJK unified ideographs + Hiragana/Katakana + Hangul + CJK symbols/fullwidth.
 const CJK_RE = /[　-ヿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]/;
 

@@ -2,7 +2,7 @@
   "name": "@casualoffice/pdf",
   "version": "0.0.0",
   "type": "module",
-  "description": "Casual PDF embeddable SDK — viewer/editor with view/edit/suggest modes and optional collab.",
+  "description": "Casual PDF embeddable SDK \u2014 viewer/editor with view/edit/suggest modes and optional collab.",
   "license": "Apache-2.0",
   "main": "./src/index.ts",
   "module": "./src/index.ts",
@@ -43,6 +43,10 @@
     "./ai": {
       "types": "./src/ai/index.ts",
       "import": "./src/ai/index.ts"
+    },
+    "./ocr": {
+      "types": "./src/ocr/index.ts",
+      "import": "./src/ocr/index.ts"
     }
   },
   "scripts": {
@@ -95,6 +99,7 @@
     "@signpdf/signpdf": "^3.3.0",
     "lucide-react": "^0.469.0",
     "node-forge": "^1.4.0",
+    "onnxruntime-web": "1.23.2",
     "pdf-lib": "^1.17.1"
   },
   "devDependencies": {

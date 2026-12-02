@@ -2111,6 +2111,39 @@
   user-select: none;
 }
 
+/* OCR banner: offer / progress / done — top-centre of the page area. */
+.cpdf__ocrbar {
+  position: absolute;
+  top: var(--space-3, 0.75rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-4, 1rem);
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e2e5ea);
+  border-radius: var(--radius-lg, 0.75rem);
+  box-shadow: var(--shadow-3);
+  color: var(--color-text, #111827);
+  font: 400 var(--text-md, 0.875rem)/1.4 var(--font-sans, system-ui, sans-serif);
+}
+.cpdf__ocrbar > svg { color: var(--color-accent-ink, #1d4ed8); }
+.cpdf__ocrbar[data-phase='error'] > svg { color: var(--color-danger, #b91c1c); }
+.cpdf__ocrbar-text { flex: 1; min-width: 0; }
+.cpdf__ocrbar-track {
+  flex: none;
+  width: 8rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--color-surface-alt, #f2f4f7);
+  overflow: hidden;
+}
+.cpdf__ocrbar-track > span { display: block; height: 100%; background: var(--color-accent, #2563eb); transition: width var(--dur, 150ms) linear; }
+
 /* The page area: holds the scroller and the floating view bar. */
 .cpdf__stage {
   position: relative;
