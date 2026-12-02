@@ -5,11 +5,19 @@ import type { ToolDef } from './types';
 import { tool as split } from './split';
 import { tool as pdfToImages } from './pdf-to-images';
 import { tool as imagesToPdf } from './images-to-pdf';
+import { tool as rotate } from './rotate';
+import { tool as crop } from './crop';
+import { tool as flatten } from './flatten';
+import { tool as properties } from './properties';
 
 export const TOOLS: ToolDef[] = [
   split,
   pdfToImages,
   imagesToPdf,
+  rotate,
+  crop,
+  flatten,
+  properties,
 ];
 
 export const CATEGORY_LABEL: Record<ToolDef['category'], string> = {

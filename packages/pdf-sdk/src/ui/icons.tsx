@@ -83,6 +83,7 @@ import {
   ChevronLast,
   ScanText,
   Scissors,
+  Crop,
   type LucideProps,
 } from 'lucide-react';
 
@@ -155,6 +156,7 @@ export type IconName =
   | 'last-page'
   | 'scan'
   | 'scissors';
+  | 'crop';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -228,6 +230,7 @@ const MAP: Record<IconName, Glyph> = {
   'last-page': ChevronLast,
   scan: ScanText,
   scissors: Scissors,
+  crop: Crop,
 };
 
 interface IconProps {

@@ -722,11 +722,32 @@ export async function redactTextInRegion(
  * annotation layer draws those on top), on white.
  */
 export async function renderPageImage(src: Uint8Array, pageIndex: number, targetWidthPx: number, opts: { withAnnotations?: boolean } = {}): Promise<Blob> {
-  const { width, height, rgba } = await withPage(src, pageIndex, (p, _doc, page) => {
+  const { width, height, rgba } = await renderPageRgba(src, pageIndex, targetWidthPx, opts);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.putImageData(new ImageData(rgba, width, height), 0, 0);
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page image.'))), 'image/png'));
+}
+
+/**
+ * Render ONE page of in-memory bytes to raw RGBA pixels on white. Default is
+ * NATIVE orientation (the in-app viewer's convention); `visual: true` renders
+ * the page as spec-compliant readers DISPLAY it (/Rotate applied) — used by the
+ * page tools (crop preview + auto-trim), whose geometry is in visual space.
+ * Either way the area rendered is the page's CropBox.
+ */
+export async function renderPageRgba(
+  src: Uint8Array,
+  pageIndex: number,
+  targetWidthPx: number,
+  opts: { withAnnotations?: boolean; visual?: boolean } = {},
+): Promise<{ width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> }> {
+  return withPage(src, pageIndex, (p, _doc, page) => {
     const rot = ((p.FPDFPage_GetRotation(page) % 4) + 4) % 4;
     const dispW = p.FPDF_GetPageWidthF(page);
     const dispH = p.FPDF_GetPageHeightF(page);
-    const [nativeW, nativeH] = rot % 2 ? [dispH, dispW] : [dispW, dispH];
+    const [nativeW, nativeH] = rot % 2 && !opts.visual ? [dispH, dispW] : [dispW, dispH];
     const w = Math.max(1, Math.round(targetWidthPx));
     const h = Math.max(1, Math.round((targetWidthPx * nativeH) / nativeW));
     const bmp = p.FPDFBitmap_Create(w, h, 0);
@@ -735,11 +756,11 @@ export async function renderPageImage(src: Uint8Array, pageIndex: number, target
       p.FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xffffffff);
       // rotate = undo the page's own /Rotate → native orientation; FPDF_ANNOT (0x01)
       // only when the caller bakes the page (the viewer draws annotations itself).
-      p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, (4 - rot) % 4, opts.withAnnotations ? 0x01 : 0);
+      p.FPDF_RenderPageBitmap(bmp, page, 0, 0, w, h, opts.visual ? 0 : (4 - rot) % 4, opts.withAnnotations ? 0x01 : 0);
       const stride = p.FPDFBitmap_GetStride(bmp);
       const ptr = p.FPDFBitmap_GetBuffer(bmp);
       const heap = p.pdfium.HEAPU8;
-      const out = new Uint8ClampedArray(w * h * 4);
+      const out = new Uint8ClampedArray(new ArrayBuffer(w * h * 4));
       for (let y = 0; y < h; y++) {
         const row = ptr + y * stride;
         for (let x = 0; x < w; x++) {
@@ -756,11 +777,6 @@ export async function renderPageImage(src: Uint8Array, pageIndex: number, target
       p.FPDFBitmap_Destroy(bmp);
     }
   });
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext('2d')!.putImageData(new ImageData(rgba, width, height), 0, 0);
-  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the page image.'))), 'image/png'));
 }
 
 /** A PDFium document held open for rendering many pages in sequence (PDF →
