@@ -101,6 +101,15 @@ const SHORTCUTS: { title: string; items: [string, string][] }[] = [
 export function App() {
   const [mode, setMode] = useState<Mode>('view');
   const [src, setSrc] = useState<string | null>(initialSrc);
+  // What the VIEWER is mounted from. Normally follows `src`; an in-place update
+  // (the editor already shows the new bytes — e.g. leaving text editing) moves
+  // `src` for history/recovery/signature checks but must not remount the viewer.
+  const [viewerSrc, setViewerSrc] = useState<string | null>(initialSrc);
+  const inPlaceRef = useRef(false);
+  useEffect(() => {
+    if (inPlaceRef.current) { inPlaceRef.current = false; return; }
+    setViewerSrc(src);
+  }, [src]);
   const [title, setTitle] = useState(() => titleFromSrc(initialSrc()));
   const [dark, setDark] = useState(false);
   const [about, setAbout] = useState(false);
@@ -305,6 +314,17 @@ export function App() {
     const blob = new Blob([buffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     objectUrl.current = url;
+    setSrc(url);
+    markEdited();
+  };
+
+  const onDocumentUpdated = (bytes: Uint8Array) => {
+    if (srcRef.current) pushVersion(undoStack, srcRef.current);
+    clearStack(redoStack);
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
+    objectUrl.current = url;
+    inPlaceRef.current = true;
     setSrc(url);
     markEdited();
   };
@@ -964,13 +984,14 @@ export function App() {
               </div>
             )}
             <CasualPdf
-              key={src}
-              src={src}
+              key={viewerSrc ?? src}
+              src={viewerSrc ?? src}
               mode={mode}
               onModeChange={setMode}
               apiRef={api}
               onEdited={markEdited}
               onDocumentReplaced={onDocumentReplaced}
+              onDocumentUpdated={onDocumentUpdated}
               onUndo={() => { if (api.current?.canUndo()) api.current.undo(); else versionUndo(); }}
               onRedo={() => { if (api.current?.canRedo()) api.current.redo(); else versionRedo(); }}
               collab={collab}

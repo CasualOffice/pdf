@@ -193,6 +193,13 @@ export interface CasualPdfProps {
    * seamless editing experience; `onDocumentReplaced` fires once on tool deactivation.
    */
   onDocumentReplaced?: (bytes: Uint8Array) => void;
+  /**
+   * Fired when the editor has ALREADY loaded new bytes in place (e.g. leaving
+   * text editing) — record them (history, autosave, dirty) but do NOT reload the
+   * viewer: it keeps its scroll position and nothing re-renders. When omitted,
+   * the editor falls back to `onDocumentReplaced`.
+   */
+  onDocumentUpdated?: (bytes: Uint8Array) => void;
   /** Called when the undo button or Ctrl+Z is triggered from within the viewer
    *  chrome. Lets the host inject two-level undo (annotation-history first, then
    *  document-version undo). When omitted, the rail button calls annotation undo. */

@@ -18,7 +18,11 @@ try{
   await run.waitFor({state:'visible',timeout:30000});
   await run.click();
   let input=page.locator('.cpdf__textedit-input');await input.waitFor({state:'visible',timeout:5000});
+  const rootBefore = await page.locator('.cpdf').elementHandle();
   await input.fill('first edit done');await input.press('Enter');
+  // Optimistic: the new words are on the page immediately (before the repaint).
+  const pendingNow = await page.locator('[data-testid=textedit-pending]').count();
+  assert(pendingNow >= 1 && /first edit done/.test(await page.locator('[data-testid=textedit-pending]').first().textContent()), 'edit shows instantly (optimistic overlay) while it is written to the file');
   await page.waitForTimeout(4000);
   // Mode must still be active: the "Edit text:" run buttons re-appear WITHOUT re-clicking the tool.
   const runsAfter = await page.getByRole('button',{name:/Edit text:/}).count();
@@ -33,6 +37,11 @@ try{
   await page.waitForTimeout(4000);
   const has2 = await page.getByRole('button',{name:/Edit text: second edit done/}).count();
   assert(has2 > 0, 'a second consecutive edit applied without re-activating the tool');
+  // Leaving text editing swaps the document IN PLACE — no viewer remount.
+  await page.getByRole('button', { name: /^Quick text edits/ }).click();
+  await page.waitForTimeout(2500);
+  assert(await rootBefore.evaluate((el) => el.isConnected), 'leaving text editing does not remount the viewer (same editor element)');
+  assert(await page.locator('[data-testid=page-patch]').count() === 0, 'page patches are cleared once the edited document is loaded');
   assert(errors.length===0,`no page errors (${errors.length})`);
 }catch(e){console.log('DRIVER ERROR:',e.message);failed=true;}
 finally{await browser.close();server.close();}

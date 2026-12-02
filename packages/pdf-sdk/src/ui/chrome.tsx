@@ -585,6 +585,20 @@ function TextEditLayer({
   // Stable ref so the useEffect never captures a stale onCommit closure.
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
+  // Optimistic display: committed-but-not-yet-repainted edits are drawn in place
+  // (matched font/size/colour over a page-coloured box) the instant the user
+  // presses Enter, until the page repaint lands — the old text never flashes.
+  const [pending, setPending] = useState<Record<number, string>>({});
+  const sawBusyRef = useRef(false);
+  useEffect(() => {
+    if (editBusy) { sawBusyRef.current = true; return; }
+    if (sawBusyRef.current) { sawBusyRef.current = false; setPending({}); }
+  }, [editBusy]);
+  const commitNow = (index: number, indices: number[], text: string) => {
+    setPending((cur) => ({ ...cur, [index]: text }));
+    if (editBusy) pendingCommitRef.current = [pageIndex, index, indices, text];
+    else onCommit(pageIndex, index, indices, text);
+  };
   useEffect(() => {
     if (!editBusy && pendingCommitRef.current) {
       const args = pendingCommitRef.current;
@@ -661,13 +675,7 @@ function TextEditLayer({
     nextRun: PdfTextRun | null,
   ) => {
     suppressBlurRef.current = true;
-    if (text !== original) {
-      if (editBusy) {
-        pendingCommitRef.current = [pageIndex, index, indices, text];
-      } else {
-        onCommit(pageIndex, index, indices, text);
-      }
-    }
+    if (text !== original) commitNow(index, indices, text);
     setActive(nextRun ? { index: nextRun.index, indices: nextRun.indices, text: nextRun.text } : null);
   };
 
@@ -679,6 +687,11 @@ function TextEditLayer({
 
   return (
     <div ref={layerRef} className="cpdf__textedit">
+      {runs.filter((r) => pending[r.index] !== undefined && active?.index !== r.index).map((r) => (
+        <div key={`pending-${r.index}`} className="cpdf__textedit-pending" style={{ ...inputStyle(r), color: r.color }} aria-hidden="true" data-testid="textedit-pending">
+          {pending[r.index]}
+        </div>
+      ))}
       {runs.map((r) =>
         active?.index === r.index ? (
           <input
@@ -716,16 +729,9 @@ function TextEditLayer({
               // Always commit on blur (whether moving to another run or clicking outside).
               // When clicking another run, onBlur fires first; that button's onClick will
               // activate it — so we just need to commit and NOT call setActive(null).
-              if (active.text !== r.text) {
-                if (editBusy) {
-                  // A commit is already in-flight — queue this one so it's not
-                  // silently dropped. pendingCommitRef is flushed by the useEffect
-                  // above once editBusy becomes false.
-                  pendingCommitRef.current = [pageIndex, r.index, r.indices, active.text];
-                } else {
-                  onCommit(pageIndex, r.index, r.indices, active.text);
-                }
-              }
+              // In-flight commits are queued inside commitNow (pendingCommitRef,
+              // flushed once editBusy clears) so nothing is silently dropped.
+              if (active.text !== r.text) commitNow(r.index, r.indices, active.text);
               if (!clickingOtherRun) setActive(null);
               // If clicking another run: keep active momentarily; that run's onClick fires
               // immediately after and sets the new active. No setActive(null) = no flicker.
@@ -3025,6 +3031,7 @@ export function Viewer({
   apiRef,
   onEdited,
   onDocumentReplaced,
+  onDocumentUpdated,
   onUndo,
   onRedo,
   collab,
@@ -3044,6 +3051,7 @@ export function Viewer({
   apiRef?: MutableRefObject<CasualPdfApi | null>;
   onEdited?: () => void;
   onDocumentReplaced?: (bytes: Uint8Array) => void;
+  onDocumentUpdated?: (bytes: Uint8Array) => void;
   onUndo?: () => void;
   onRedo?: () => void;
   collab?: CollabConfig;
@@ -3106,6 +3114,11 @@ export function Viewer({
   const editDirtyRef = useRef(false);
   const onDocumentReplacedRef = useRef(onDocumentReplaced);
   onDocumentReplacedRef.current = onDocumentReplaced;
+  const onDocumentUpdatedRef = useRef(onDocumentUpdated);
+  onDocumentUpdatedRef.current = onDocumentUpdated;
+  // In-place reloads (openDocumentBuffer) mint a new document — come back to the
+  // page the user was on instead of jumping to page 1.
+  const restorePageRef = useRef<number | null>(null);
   // Monotonically increasing id for redaction marks — stable identity for React
   // keys and filter-by-id (avoids reference-equality issues after state updates).
   const redactIdCounter = useRef(0);
@@ -3503,12 +3516,22 @@ export function Viewer({
   const deactivateTextEdit = () => {
     if (!textEditing) return;
     if (editDirtyRef.current && editBytesRef.current) {
-      // The ONE document reload of an editing session. Page patches stay up
-      // until the reloaded document replaces them (no flash of old text).
-      if (onDocumentReplacedRef.current) onDocumentReplacedRef.current(editBytesRef.current);
-      else {
-        const b = editBytesRef.current;
-        void docCap?.openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true }).toPromise().then(clearPatches);
+      const b = editBytesRef.current;
+      if (onDocumentUpdatedRef.current || !onDocumentReplacedRef.current) {
+        // Swap the document IN PLACE (no viewer remount): patches stay up until
+        // the new pages render, the page position is restored, then the host
+        // records the bytes. Nothing visibly re-renders.
+        restorePageRef.current = docScroll?.currentPage ?? null;
+        const done = onDocumentUpdatedRef.current;
+        if (syncedBytesRef.current === b) { clearPatches(); done?.(b); }
+        else {
+          syncedBytesRef.current = b;
+          void docCap?.openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true })
+            .toPromise()
+            .then(() => { setTimeout(clearPatches, 250); done?.(b); });
+        }
+      } else {
+        onDocumentReplacedRef.current(b); // host remounts with the new bytes
       }
     } else {
       clearPatches();
@@ -3683,6 +3706,12 @@ export function Viewer({
       return { ...cur, [pageIndex]: url };
     });
   };
+  useEffect(() => {
+    const pg = restorePageRef.current;
+    if (!pg || !scrollProvides || pg <= 1) return;
+    restorePageRef.current = null;
+    scrollProvides.scrollToPage({ pageNumber: pg });
+  }, [documentId, scrollProvides]);
   // Search runs against the viewer's loaded document, which doesn't include text
   // edits yet (they're repainted per page). Opening Find syncs ONCE: load the
   // edited bytes, then drop the patches (the reloaded pages show the edits).
@@ -3692,6 +3721,7 @@ export function Viewer({
     const b = editBytesRef.current;
     if (!b || syncedBytesRef.current === b || !docCapRef.current) return;
     syncedBytesRef.current = b;
+    restorePageRef.current = docScroll?.currentPage ?? null;
     void docCapRef.current
       .openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true })
       .toPromise()

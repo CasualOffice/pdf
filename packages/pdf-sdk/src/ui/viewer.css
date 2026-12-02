@@ -2086,6 +2086,20 @@
 }
 
 
+/* The instant, optimistic view of a just-committed text edit (until the page
+   repaint lands): page-coloured box + the new words in the run's own style. */
+.cpdf__textedit-pending {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  white-space: pre;
+  overflow: visible;
+  background: #fff;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 3;
+}
+
 /* A text-edited page, repainted from the in-memory bytes, sits exactly over the
    viewer's page bitmap until the single reload when text editing ends. */
 .cpdf__pagepatch {
