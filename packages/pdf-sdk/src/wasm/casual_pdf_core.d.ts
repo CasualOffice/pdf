@@ -36,6 +36,18 @@ export function list_text_runs_wasm(pdf: Uint8Array, page_index: number): string
 export function move_text_run_wasm(pdf: Uint8Array, page_index: number, run_id: number, dx: number, dy: number): Uint8Array;
 
 /**
+ * 0 = not encrypted, 1 = restrictions only (opens freely), 2 = needs a password.
+ */
+export function pdf_security_status_wasm(pdf: Uint8Array): number;
+
+/**
+ * Password-protect a PDF with AES-256: `user_password` (open password,
+ * required) + optional `owner_password` (empty → same as the open password)
+ * + `perms` bitmask as for `restrict_pdf_wasm`.
+ */
+export function protect_pdf_wasm(pdf: Uint8Array, user_password: string, owner_password: string, perms: number): Uint8Array;
+
+/**
  * Surgically redact `pdf` (true byte removal, surrounding text preserved),
  * returning the new PDF bytes + any pages that need flattening. `spec` is the
  * flat array from `parse_spec`.
@@ -53,6 +65,12 @@ export function restrict_pdf_wasm(pdf: Uint8Array, owner_password: string, perms
  */
 export function sign_pdf_wasm(pdf: Uint8Array, signer_name: string, reason: string, location?: string | null, contact_info?: string | null): Uint8Array;
 
+/**
+ * Remove encryption. Errors are the codes `PASSWORD_REQUIRED`,
+ * `WRONG_PASSWORD`, `NOT_ENCRYPTED`, or a parse message.
+ */
+export function unlock_pdf_wasm(pdf: Uint8Array, password: string): Uint8Array;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -62,11 +80,14 @@ export interface InitOutput {
     readonly edit_text_run_wasm: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly list_text_runs_wasm: (a: number, b: number, c: number) => [number, number, number, number];
     readonly move_text_run_wasm: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+    readonly pdf_security_status_wasm: (a: number, b: number) => [number, number, number];
+    readonly protect_pdf_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
     readonly redact_pdf_wasm: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly redactresult_bytes: (a: number) => [number, number];
     readonly redactresult_low_confidence_pages: (a: number) => [number, number];
     readonly restrict_pdf_wasm: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly sign_pdf_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
+    readonly unlock_pdf_wasm: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

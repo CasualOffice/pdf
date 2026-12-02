@@ -82,6 +82,8 @@ import {
   ChevronFirst,
   ChevronLast,
   ScanText,
+  LockOpen,
+  FileDiff,
   type LucideProps,
 } from 'lucide-react';
 
@@ -152,7 +154,9 @@ export type IconName =
   | 'properties'
   | 'first-page'
   | 'last-page'
-  | 'scan';
+  | 'scan'
+  | 'unlock'
+  | 'compare';
 
 type Glyph = ComponentType<LucideProps>;
 
@@ -225,6 +229,8 @@ const MAP: Record<IconName, Glyph> = {
   'first-page': ChevronFirst,
   'last-page': ChevronLast,
   scan: ScanText,
+  unlock: LockOpen,
+  compare: FileDiff,
 };
 
 interface IconProps {

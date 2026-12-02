@@ -1,21 +1,27 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-//! PDF permission restriction via AES-256 encryption (lopdf, PDF 2.0 / R6).
+//! PDF security via AES-256 encryption (lopdf, PDF 2.0 / R6): permission
+//! restriction, open-password protection, and unlocking.
 //!
-//! We encrypt with an **empty user (open) password** — so the file opens without a
-//! prompt — and an **owner password** that gates the permission flags (print /
-//! copy / modify / annotate). Compliant readers (Acrobat, Preview, Chrome) enforce
-//! the flags; changing them requires the owner password. Because there's no open
-//! password, the content is NOT confidential — this restricts *actions*, not
-//! *access*. (Decision #4: lopdf is MIT; AES-256 is the in-policy strong cipher.)
+//! - [`restrict_pdf`]: an **empty user (open) password** — the file opens without
+//!   a prompt — and an **owner password** that gates the permission flags (print /
+//!   copy / modify / annotate). Compliant readers (Acrobat, Preview, Chrome)
+//!   enforce the flags. The content is NOT confidential — this restricts
+//!   *actions*, not *access*.
+//! - [`protect_pdf`]: a non-empty **open password** — nobody can read the content
+//!   without it — plus optional owner password / permissions.
+//! - [`unlock_pdf`]: removes encryption (no password needed for restrictions-only
+//!   files; the user or owner password for files with an open password).
+//!
+//! (Decision #4: lopdf is MIT; AES-256 is the in-policy strong cipher.)
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
 use lopdf::encryption::{EncryptionState, EncryptionVersion, Permissions};
-use lopdf::{Document, Object, StringFormat};
+use lopdf::{Document, Object, Reader, StringFormat};
 
 /// What the user is allowed to do with the restricted PDF. Anything left `false`
 /// is denied (compliant readers grey out the action).
@@ -27,13 +33,194 @@ pub struct RestrictSpec {
     pub allow_annotate: bool,
 }
 
+/// Load a PDF, decrypting it with the empty password when possible (lopdf does
+/// that itself in the simple case). Real-world shapes lopdf 0.36 trips on are
+/// normalised first so they're classified and decrypted like any other:
+/// - an `/Encrypt` dictionary INLINE in the trailer (lopdf only follows a
+///   reference) → moved into an indirect object;
+/// - `/Length 256` on a V5 (AES-256) dictionary — what qpdf and others write —
+///   which lopdf rejects (it only accepts 40–128). For V ≥ 4 the key length is
+///   fixed by the crypt filter, so `/Length` is informational and is dropped;
+/// - `/Perms` (R ≥ 5): lopdf 0.36's Algorithm 13 decrypts a temporary copy of
+///   the block (`decrypt_block_mut(&mut bytes.into())`), so it checks the RAW
+///   bytes and rejects every correctly-encrypted `/Perms` whenever the user
+///   password differs from the owner password. `/Perms` is only an integrity
+///   check of `/P` (the password itself is verified against `/U`/`/O`, and the
+///   file key comes from `/UE`/`/OE`), so we replace it with the plaintext block
+///   that buggy check expects. The dictionary is dropped on decryption anyway.
+///   `unlocks_the_locked_fixture` fails if a lopdf upgrade changes this.
+/// - a trailer `/Encrypt` reference to an object that doesn't exist, while the
+///   security dictionary sits under another number — what PDFium's save writes
+///   for a document whose `/Encrypt` was inline (streams still encrypted). Left
+///   alone that file looks unencrypted and every stream is garbage; we point the
+///   trailer at the one standard security dictionary in the file instead.
+///
+/// The indirect-dictionary fixes run in a read filter, i.e. BEFORE lopdf's own
+/// empty-password auto-decrypt (which otherwise fails the whole load).
+fn load(bytes: &[u8]) -> Result<Document, String> {
+    let mut doc = Reader {
+        buffer: bytes,
+        document: Document::new(),
+    }
+    .read(Some(normalize_filter))
+    .map_err(|e| e.to_string())?;
+    let mut fixed = false;
+    match doc.trailer.get(b"Encrypt") {
+        Ok(Object::Dictionary(dict)) => {
+            let mut dict = dict.clone();
+            normalize_encrypt_dict(&mut dict);
+            let id = doc.add_object(Object::Dictionary(dict));
+            doc.trailer.set("Encrypt", Object::Reference(id));
+            fixed = true;
+        }
+        Ok(Object::Reference(id)) if doc.get_object(*id).is_err() => {
+            let found: Vec<_> = doc
+                .objects
+                .iter()
+                .filter(|(_, o)| o.as_dict().is_ok_and(is_security_dict))
+                .map(|(id, _)| *id)
+                .collect();
+            if let [only] = found[..] {
+                doc.trailer.set("Encrypt", Object::Reference(only));
+                fixed = true;
+            }
+        }
+        _ => {}
+    }
+    if fixed && doc.authenticate_password("").is_ok() {
+        doc.decrypt("").map_err(|e| e.to_string())?;
+    }
+    Ok(doc)
+}
+
+fn is_security_dict(dict: &lopdf::Dictionary) -> bool {
+    dict.get(b"Filter").and_then(Object::as_name).ok() == Some(b"Standard")
+        && dict.has(b"O")
+        && dict.has(b"U")
+}
+
+/// lopdf read filter: normalise any standard-security-handler dictionary.
+/// (Top-level objects are taken from the `&mut` in place; the returned copy is
+/// used only for objects inside object streams, which are never streams.)
+fn normalize_filter(id: (u32, u16), obj: &mut Object) -> Option<((u32, u16), Object)> {
+    if let Object::Dictionary(dict) = obj {
+        if is_security_dict(dict) {
+            normalize_encrypt_dict(dict);
+        }
+    }
+    match obj {
+        Object::Stream(_) => Some((id, Object::Null)),
+        other => Some((id, other.clone())),
+    }
+}
+
+fn normalize_encrypt_dict(dict: &mut lopdf::Dictionary) {
+    let v = dict.get(b"V").and_then(Object::as_i64).unwrap_or(0);
+    let r = dict.get(b"R").and_then(Object::as_i64).unwrap_or(0);
+    let len = dict.get(b"Length").and_then(Object::as_i64).unwrap_or(0);
+    if v >= 4 && len > 128 {
+        dict.remove(b"Length");
+    }
+    if r >= 5 {
+        let p = dict.get(b"P").and_then(Object::as_i64).unwrap_or(-1);
+        let meta = dict
+            .get(b"EncryptMetadata")
+            .and_then(Object::as_bool)
+            .unwrap_or(true);
+        dict.set(
+            "Perms",
+            Object::String(perms_block(p, meta).to_vec(), StringFormat::Hexadecimal),
+        );
+    }
+}
+
+/// The plaintext Algorithm-10 `/Perms` block for permission value `p`.
+fn perms_block(p: i64, encrypt_metadata: bool) -> [u8; 16] {
+    let mut b = [0u8; 16];
+    // Bytes 0–7: P (with reserved bits set, upper 32 bits all 1s), low byte first —
+    // computed exactly as lopdf's check computes it.
+    let p64 = Permissions::from_bits_truncate(p as u64).p_value();
+    b[..8].copy_from_slice(&p64.to_le_bytes());
+    b[8] = if encrypt_metadata { b'T' } else { b'F' };
+    b[9..12].copy_from_slice(b"adb");
+    b
+}
+
+/// lopdf 0.36 writes `/Perms` UNencrypted (same temporary-copy bug as above).
+/// Encrypt it with the file key, as ISO 32000-2 Algorithm 10 requires, so strict
+/// readers (which validate `/Perms` against `/P`) accept the permissions.
+fn fix_perms(doc: &mut Document, file_key: &[u8; 32]) -> Result<(), String> {
+    use aes::cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit};
+    let id = doc
+        .trailer
+        .get(b"Encrypt")
+        .and_then(Object::as_reference)
+        .map_err(|e| e.to_string())?;
+    let dict = doc.get_dictionary_mut(id).map_err(|e| e.to_string())?;
+    let plain = dict
+        .get(b"Perms")
+        .and_then(Object::as_str)
+        .map_err(|e| e.to_string())?
+        .to_vec();
+    if plain.len() != 16 || &plain[9..12] != b"adb" {
+        return Ok(()); // already encrypted (a fixed lopdf) — leave it alone
+    }
+    let cipher = aes::Aes256::new(GenericArray::from_slice(file_key));
+    let mut block = GenericArray::clone_from_slice(&plain);
+    cipher.encrypt_block(&mut block);
+    dict.set(
+        "Perms",
+        Object::String(block.to_vec(), StringFormat::Hexadecimal),
+    );
+    Ok(())
+}
+
 /// Encrypt `bytes` with AES-256, an empty open password, and the given owner
 /// password + permission flags. Returns the restricted PDF bytes.
 pub fn restrict_pdf(bytes: &[u8], spec: &RestrictSpec) -> Result<Vec<u8>, String> {
     if spec.owner_password.is_empty() {
         return Err("an owner password is required".to_string());
     }
-    let mut doc = Document::load_mem(bytes).map_err(|e| e.to_string())?;
+    protect_pdf(
+        bytes,
+        &ProtectSpec {
+            user_password: String::new(),
+            owner_password: spec.owner_password.clone(),
+            allow_print: spec.allow_print,
+            allow_copy: spec.allow_copy,
+            allow_modify: spec.allow_modify,
+            allow_annotate: spec.allow_annotate,
+        },
+    )
+}
+
+/// Full password protection: an OPEN (user) password — the file can't be opened
+/// without it — plus an owner password gating the permission flags. An empty
+/// `user_password` gives permissions-only restriction (see [`restrict_pdf`]); an
+/// empty `owner_password` reuses the user password (whoever can open the file can
+/// also change its permissions — the honest default when nothing is restricted).
+pub struct ProtectSpec {
+    pub user_password: String,
+    pub owner_password: String,
+    pub allow_print: bool,
+    pub allow_copy: bool,
+    pub allow_modify: bool,
+    pub allow_annotate: bool,
+}
+
+/// Encrypt `bytes` with AES-256 (V5/R6) using `spec`'s passwords + permissions.
+pub fn protect_pdf(bytes: &[u8], spec: &ProtectSpec) -> Result<Vec<u8>, String> {
+    let owner = if spec.owner_password.is_empty() {
+        spec.user_password.as_str()
+    } else {
+        spec.owner_password.as_str()
+    };
+    if owner.is_empty() {
+        return Err("a password is required".to_string());
+    }
+    // load_mem transparently decrypts files whose open password is empty
+    // (permissions-only), so this only rejects files that still need a password.
+    let mut doc = load(bytes)?;
     if doc.is_encrypted() {
         return Err("the document is already encrypted".to_string());
     }
@@ -62,8 +249,7 @@ pub fn restrict_pdf(bytes: &[u8], spec: &RestrictSpec) -> Result<Vec<u8>, String
         perms |= Permissions::ANNOTABLE | Permissions::FILLABLE;
     }
 
-    // AES-256 (V5 / R6). Random 32-byte file key; empty user password → opens
-    // freely; owner password controls permission changes.
+    // AES-256 (V5 / R6). Random 32-byte file key.
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| e.to_string())?;
     let mut crypt_filters: BTreeMap<Vec<u8>, Arc<dyn CryptFilter>> = BTreeMap::new();
@@ -75,13 +261,65 @@ pub fn restrict_pdf(bytes: &[u8], spec: &RestrictSpec) -> Result<Vec<u8>, String
         file_encryption_key: &key,
         stream_filter: b"StdCF".to_vec(),
         string_filter: b"StdCF".to_vec(),
-        owner_password: &spec.owner_password,
-        user_password: "",
+        owner_password: owner,
+        user_password: &spec.user_password,
         permissions: perms,
     };
     let state = EncryptionState::try_from(version).map_err(|e| e.to_string())?;
     doc.encrypt(&state).map_err(|e| e.to_string())?;
+    fix_perms(&mut doc, &key)?;
 
+    let mut out = Vec::new();
+    doc.save_to(&mut out).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// How a PDF is secured. `Restricted` = encrypted with an EMPTY open password
+/// (anyone can open it; permission flags apply). `PasswordRequired` = it has an
+/// open password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecurityStatus {
+    None = 0,
+    Restricted = 1,
+    PasswordRequired = 2,
+}
+
+/// Classify `bytes` without a password.
+pub fn security_status(bytes: &[u8]) -> Result<SecurityStatus, String> {
+    let doc = load(bytes)?;
+    Ok(if doc.is_encrypted() {
+        SecurityStatus::PasswordRequired
+    } else if doc.encryption_state.is_some() {
+        // load_mem decrypted it with the empty password → it was encrypted.
+        SecurityStatus::Restricted
+    } else {
+        SecurityStatus::None
+    })
+}
+
+/// Error codes `unlock_pdf` returns so the UI can say something useful.
+pub const ERR_PASSWORD_REQUIRED: &str = "PASSWORD_REQUIRED";
+pub const ERR_WRONG_PASSWORD: &str = "WRONG_PASSWORD";
+pub const ERR_NOT_ENCRYPTED: &str = "NOT_ENCRYPTED";
+
+/// Remove all encryption from `bytes`. Permissions-only files need no password;
+/// files with an open password need either the user or the owner password.
+/// Returns an unencrypted PDF (content unchanged; only the security is removed).
+pub fn unlock_pdf(bytes: &[u8], password: &str) -> Result<Vec<u8>, String> {
+    let mut doc = load(bytes)?;
+    if doc.is_encrypted() {
+        if password.is_empty() {
+            return Err(ERR_PASSWORD_REQUIRED.to_string());
+        }
+        if doc.authenticate_password(password).is_err() {
+            return Err(ERR_WRONG_PASSWORD.to_string());
+        }
+        doc.decrypt(password).map_err(|e| e.to_string())?;
+    } else if doc.encryption_state.is_none() {
+        return Err(ERR_NOT_ENCRYPTED.to_string());
+    }
+    // Decrypted in memory (the /Encrypt dict is gone) → save plainly.
+    doc.encryption_state = None;
     let mut out = Vec::new();
     doc.save_to(&mut out).map_err(|e| e.to_string())?;
     Ok(out)
@@ -145,8 +383,10 @@ mod tests {
         // It opens with the EMPTY user password — no prompt needed. (load_mem
         // auto-decrypts, so re-loading + decrypting("") must succeed and the page
         // structure survives.)
-        let mut d2 = Document::load_mem(&out).unwrap();
-        let _ = d2.decrypt(""); // no-op if load auto-decrypted; must not error
+        // (`load` = lopdf + our /Perms workaround: /Perms is now correctly
+        // encrypted, which stock lopdf 0.36 can't validate — see `load`.)
+        let d2 = load(&out).unwrap();
+        assert!(!d2.is_encrypted(), "decrypted with the empty password");
         assert_eq!(d2.get_pages().len(), 1, "the one page survives restriction");
     }
 
@@ -163,5 +403,194 @@ mod tests {
             },
         );
         assert!(err.is_err(), "empty owner password is rejected");
+    }
+
+    fn protect(user: &str, owner: &str) -> Vec<u8> {
+        protect_pdf(
+            &tiny_pdf(),
+            &ProtectSpec {
+                user_password: user.into(),
+                owner_password: owner.into(),
+                allow_print: true,
+                allow_copy: true,
+                allow_modify: true,
+                allow_annotate: true,
+            },
+        )
+        .expect("protect")
+    }
+
+    #[test]
+    fn open_password_round_trip() {
+        let out = protect("open-sesame", "");
+        assert!(out.windows(5).any(|w| w == b"AESV3"), "AES-256");
+        assert_eq!(
+            security_status(&out).unwrap(),
+            SecurityStatus::PasswordRequired
+        );
+        // Without the password the content can't be read.
+        let locked = Document::load_mem(&out).unwrap();
+        assert!(locked.is_encrypted(), "still encrypted without a password");
+        assert_eq!(
+            unlock_pdf(&out, "").unwrap_err(),
+            ERR_PASSWORD_REQUIRED,
+            "no password → asks for one"
+        );
+        assert_eq!(unlock_pdf(&out, "nope").unwrap_err(), ERR_WRONG_PASSWORD);
+        let plain = unlock_pdf(&out, "open-sesame").expect("unlock");
+        assert!(!plain.windows(8).any(|w| w == b"/Encrypt"), "decrypted");
+        assert_eq!(security_status(&plain).unwrap(), SecurityStatus::None);
+        let d = Document::load_mem(&plain).unwrap();
+        assert_eq!(d.get_pages().len(), 1);
+        assert!(
+            plain.windows(5).any(|w| w == b"BT ET"),
+            "content stream is plaintext again"
+        );
+    }
+
+    #[test]
+    fn owner_password_also_unlocks() {
+        let out = protect("user-pw", "owner-pw");
+        assert!(unlock_pdf(&out, "owner-pw").is_ok());
+        assert!(unlock_pdf(&out, "user-pw").is_ok());
+    }
+
+    #[test]
+    fn restrictions_unlock_without_a_password() {
+        let out = restrict_pdf(
+            &tiny_pdf(),
+            &RestrictSpec {
+                owner_password: "secret".into(),
+                allow_print: false,
+                allow_copy: false,
+                allow_modify: false,
+                allow_annotate: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(security_status(&out).unwrap(), SecurityStatus::Restricted);
+        let plain = unlock_pdf(&out, "").expect("no password needed");
+        assert_eq!(security_status(&plain).unwrap(), SecurityStatus::None);
+        assert_eq!(
+            unlock_pdf(&plain, "").unwrap_err(),
+            ERR_NOT_ENCRYPTED,
+            "plain file → nothing to unlock"
+        );
+    }
+
+    #[test]
+    fn protect_rejects_an_already_locked_file() {
+        let out = protect("a", "");
+        let again = protect_pdf(
+            &out,
+            &ProtectSpec {
+                user_password: "b".into(),
+                owner_password: String::new(),
+                allow_print: true,
+                allow_copy: true,
+                allow_modify: true,
+                allow_annotate: true,
+            },
+        );
+        assert!(again.is_err());
+    }
+
+    /// /Perms must be ENCRYPTED with the file key (ISO 32000-2 Algorithm 10) so
+    /// strict readers accept the permission flags — lopdf 0.36 alone leaves it
+    /// plaintext (see `fix_perms`).
+    #[test]
+    fn perms_entry_is_encrypted_and_matches_p() {
+        use aes::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit};
+        let out = protect_pdf(
+            &tiny_pdf(),
+            &ProtectSpec {
+                user_password: "user".into(),
+                owner_password: "owner".into(),
+                allow_print: true,
+                allow_copy: false,
+                allow_modify: false,
+                allow_annotate: false,
+            },
+        )
+        .unwrap();
+        let doc = Document::load_mem(&out).unwrap(); // stays encrypted (needs a password)
+        let dict = doc.get_encrypted().unwrap();
+        let perms = dict.get(b"Perms").unwrap().as_str().unwrap().to_vec();
+        assert_ne!(&perms[9..12], b"adb", "stored /Perms is not plaintext");
+        // Owner path derives the file key without touching /Perms.
+        let state = EncryptionState::decode(&doc, "owner").unwrap();
+        let cipher = aes::Aes256::new(GenericArray::from_slice(state.file_encryption_key()));
+        let mut block = GenericArray::clone_from_slice(&perms);
+        cipher.decrypt_block(&mut block);
+        assert_eq!(&block[9..12], b"adb", "decrypts to a valid Perms block");
+        let p = dict.get(b"P").unwrap().as_i64().unwrap() as i32;
+        assert_eq!(&block[..4], &p.to_le_bytes(), "Perms matches /P");
+    }
+
+    /// Independent reader check: MuPDF (PyMuPDF) must demand the password, accept
+    /// it, and see the page. Skipped when python3/PyMuPDF isn't installed.
+    #[test]
+    fn pymupdf_requires_the_open_password() {
+        let out = protect("open-sesame", "");
+        let path = std::env::temp_dir().join(format!("cpdf-protect-{}.pdf", std::process::id()));
+        std::fs::write(&path, &out).unwrap();
+        let script = "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('NEEDS', bool(d.needs_pass))\nprint('WRONG', d.authenticate('nope'))\nprint('AUTH', d.authenticate('open-sesame'))\nprint('PAGES', d.page_count)";
+        let res = std::process::Command::new("python3")
+            .args(["-c", script])
+            .arg(&path)
+            .output();
+        let _ = std::fs::remove_file(&path);
+        let Ok(res) = res else { return };
+        let text = String::from_utf8_lossy(&res.stdout);
+        if !res.status.success() {
+            eprintln!("skipping: PyMuPDF unavailable");
+            return;
+        }
+        assert!(text.contains("NEEDS True"), "{text}");
+        assert!(text.contains("WRONG 0"), "{text}");
+        assert!(!text.contains("AUTH 0"), "{text}");
+        assert!(text.contains("PAGES 1"), "{text}");
+    }
+
+    /// What PDFium's save (EmbedPDF export) wrote for locked.pdf after it was opened
+    /// with its password: trailer `/Encrypt 13 0 R` → missing object, the security
+    /// dict saved as object 11, streams still encrypted. Must still decrypt.
+    #[test]
+    fn repairs_a_dangling_encrypt_reference() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/render-parity/fixtures/locked-pdfium-export.pdf"
+        );
+        let bytes = std::fs::read(path).expect("fixture");
+        assert_eq!(
+            security_status(&bytes).unwrap(),
+            SecurityStatus::PasswordRequired
+        );
+        let plain = unlock_pdf(&bytes, "secret").expect("unlock");
+        let mut d = Document::load_mem(&plain).unwrap();
+        assert!(!d.is_encrypted());
+        assert_eq!(d.get_pages().len(), 3);
+        // Content streams decode (they were garbage while still encrypted).
+        d.decompress();
+        let first = *d.get_pages().values().next().unwrap();
+        assert!(d.get_page_content(first).is_ok_and(|c| !c.is_empty()));
+    }
+
+    /// The repo fixture (pdf-lib + AES-256, user password "secret").
+    #[test]
+    fn unlocks_the_locked_fixture() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/render-parity/fixtures/locked.pdf"
+        );
+        let bytes = std::fs::read(path).expect("fixture");
+        assert_eq!(
+            security_status(&bytes).unwrap(),
+            SecurityStatus::PasswordRequired
+        );
+        let plain = unlock_pdf(&bytes, "secret").expect("unlock fixture");
+        let d = Document::load_mem(&plain).unwrap();
+        assert!(!d.is_encrypted());
+        assert_eq!(d.get_pages().len(), 3);
     }
 }

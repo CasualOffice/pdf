@@ -219,6 +219,7 @@ jobs:
             verify-ai-summarize \
             verify-comments-ui \
             verify-restrict \
+            verify-tool-security \
             verify-redact-text \
             verify-perf; do
             echo "::group::$t"
