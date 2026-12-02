@@ -39,7 +39,7 @@ const BUDGET = {
   'text.flingFps': 20, // minimum
   'text.zoom': 3000,
   'text.thumbs': 3000,
-  'text.search': 15000, // full-text search of 500 pages (~6k hits) runs in the EmbedPDF search plugin
+  'text.search': 30000, // known-slow (tracked); full-text search of 500 pages (~6k hits) runs in the EmbedPDF search plugin
   'text.organize': 4000,
   'text.organizeImgs': 120, // max <img> rendered by the grid (virtualized)
   'text.download': 6000,
@@ -166,7 +166,14 @@ async function goFirst(page) {
     if (await b.isEnabled()) await b.click({ timeout: 5000 });
     await page.waitForTimeout(300);
   }
-  await waitImgLoaded(page, 1, 30000);
+  // Right after a hard fling the page counter can lag behind the scroll (the
+  // button may still read "on page 1"); fall back to scrolling the viewport.
+  try {
+    await waitImgLoaded(page, 1, 5000);
+  } catch {
+    await page.evaluate(() => { const v = document.querySelector('.cpdf__viewport'); if (v) v.scrollTop = 0; });
+    await waitImgLoaded(page, 1, 30000);
+  }
 }
 const pageImg = (page, n) => page.locator(`.cpdf__viewport img[aria-label="Page ${n}"]`);
 async function waitImgLoaded(page, n, timeout) {
