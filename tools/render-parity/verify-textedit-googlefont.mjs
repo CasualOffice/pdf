@@ -15,7 +15,7 @@ import { tool, appMenu } from './ui-helpers.mjs';
 // Every PDF object dictionary, decompressed (PyMuPDF) — so font-name checks work
 // whatever the writer's serialization (object streams hide names in raw bytes).
 function pdfObjects(file) {
-  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nprint('\\n'.join(d.xref_object(i) for i in range(1, d.xref_length())))", file], { maxBuffer: 64 * 1024 * 1024 }));
+  return Buffer.from(execFileSync('python3', ['-c', "import fitz,sys\nd=fitz.open(sys.argv[1])\nout=[]\nfor i in range(1, d.xref_length()):\n  try: out.append(d.xref_object(i))\n  except Exception: pass  # a free (deleted) object\nprint('\\n'.join(out))", file], { maxBuffer: 64 * 1024 * 1024 }));
 }
 
 const here = dirname(fileURLToPath(import.meta.url));

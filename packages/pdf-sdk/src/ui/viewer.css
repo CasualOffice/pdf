@@ -1645,26 +1645,93 @@
 [data-theme='dark'] .cpdf__textedit-run:hover {
   background: rgba(45, 140, 255, 0.18);
 }
-/* Active input: white background covers the PDF glyphs so the user sees their
-   own edits cleanly. Font properties (family/size/weight/color) come from inline
-   style, matched to the PDF run by PDFium metadata. */
-.cpdf__textedit-input {
+/* The WYSIWYG inline editor. The page under the run is covered by an ERASED
+   copy of itself (.cpdf__textedit-cover — the old glyphs removed, paper and
+   colour kept), and the line (.cpdf__textedit-line) sits on the run's exact
+   baseline with each span in its own face / size / weight / colour (inline
+   styles). The page is paper in both themes, so no dark-mode recolouring here. */
+.cpdf__textedit-cover {
+  position: absolute;
+  display: block;
+  margin: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+}
+.cpdf__textedit-line {
   position: absolute;
   margin: 0;
-  padding: 0 2px;
-  border: none;
-  border-radius: 2px;
-  background: #fff;
-  line-height: 1.2;
-  pointer-events: auto;
-  outline: none;
-  box-shadow: 0 0 0 1.5px rgba(45, 140, 255, 0.55), 0 2px 8px rgba(0,0,0,0.12);
-  caret-color: #2d8cff;
+  padding: 0;
+  white-space: pre;
+  line-height: normal;
+  letter-spacing: 0;
+  font-kerning: normal;
   z-index: 2;
 }
-[data-theme='dark'] .cpdf__textedit-input {
-  background: #23272e;
-  color: #f0f0f0;
+.cpdf__textedit-line--static { pointer-events: none; z-index: 3; }
+.cpdf__textedit-probe {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: baseline;
+}
+.cpdf__textedit-input {
+  outline: none;
+  pointer-events: auto;
+  caret-color: #2d8cff;
+  border-radius: 1px;
+  /* A focus ring OUTSIDE the glyphs (never shifts them). */
+  box-shadow: 0 0 0 2px rgba(45, 140, 255, 0.45);
+  cursor: text;
+}
+.cpdf__textedit-input::selection,
+.cpdf__textedit-input *::selection {
+  background: rgba(45, 140, 255, 0.28);
+}
+/* Bold / Italic toggles for the active line: a small bar just past its end
+   (above or below it would sit on the neighbouring lines you're reading). */
+.cpdf__textedit-fmt {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, rgba(0, 0, 0, 0.14));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  font: 600 0.8125rem/1 system-ui, sans-serif;
+  color: var(--color-text, #1a1a1a);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.cpdf__textedit-fmtbtn {
+  min-width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-family: Georgia, serif;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.cpdf__textedit-fmtbtn[aria-pressed='true'] {
+  background: var(--color-accent-soft, rgba(45, 140, 255, 0.16));
+  color: var(--color-accent, #2d8cff);
+}
+.cpdf__textedit-fmtbtn:disabled { opacity: 0.4; cursor: not-allowed; }
+.cpdf__textedit-fmtbtn:focus-visible { outline: 2px solid var(--color-accent, #2d8cff); outline-offset: 1px; }
+.cpdf__textedit-fmtnote { padding: 0 6px; font-weight: 500; font-family: system-ui, sans-serif; }
+/* While a run's look is being read from the page (a beat, on first click). */
+.cpdf__textedit-reading {
+  position: absolute;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px rgba(45, 140, 255, 0.35);
+  pointer-events: none;
 }
 .cpdf__placebanner--redact {
   background: var(--color-danger, #e5484d);
@@ -2221,20 +2288,6 @@
   flex: none;
 }
 
-
-/* The instant, optimistic view of a just-committed text edit (until the page
-   repaint lands): page-coloured box + the new words in the run's own style. */
-.cpdf__textedit-pending {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  white-space: pre;
-  overflow: visible;
-  background: #fff;
-  line-height: 1;
-  pointer-events: none;
-  z-index: 3;
-}
 
 /* A text-edited page, repainted from the in-memory bytes, sits exactly over the
    viewer's page bitmap until the single reload when text editing ends. */

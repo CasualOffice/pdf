@@ -67,6 +67,9 @@ import type { FormCapabilityLike } from '../form-binding';
 import { initials, type Peer } from '../presence';
 import type { AnnotationData } from '../model';
 import type { PdfTextRun } from '../textedit-pdfium';
+import type { RunAnalysis } from '../textedit-analyze';
+import { isBold, normalizeSpans, sameStyle, spansText, toEditSpans, type EditSpan, type SpanStyle } from '../textedit-spans';
+import { cssFace, faceAvailable } from '../textedit-fontface';
 import { useScrollState, useViewStateContinuity } from './view-state';
 import { notify } from './toast';
 import './viewer.css';
@@ -481,22 +484,6 @@ function sampleBg(
   return [med(rs), med(gs), med(bs)];
 }
 
-/** Render a page Blob to a scratch canvas and sample the background around `box`. */
-async function sampleBgFromBlob(blob: Blob, box: { x: number; y: number; w: number; h: number }): Promise<[number, number, number] | null> {
-  const img = await createImageBitmap(blob);
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0);
-    return sampleBg(ctx, box, canvas.width, canvas.height);
-  } finally {
-    img.close();
-  }
-}
-
 /** Bake an overlay edit onto a rendered page: paint an opaque cover box over the
  *  old run, then draw the new text on top, and return PNG bytes. Used by the
  *  overlay "Secure (flatten)" path — the flattened page (built by buildRedactedPdf)
@@ -506,14 +493,11 @@ async function flattenPageWithOverlay(
   blob: Blob,
   edit: {
     x: number; y: number; w: number; h: number; // cover box (fractional, top-left)
+    originX: number; // first span's left (fractional)
     baselineY: number; // text baseline y (fractional, top-left)
-    fontSizeFrac: number; // font size / page height
-    text: string;
-    fontFamily: string; // CSS family stack
-    fontWeight: number;
-    fontItalic: boolean;
-    color: string; // CSS color
-    bg: string; // CSS cover-box color
+    pageHeightPt: number;
+    spans: EditSpan[];
+    bg: string; // CSS cover-box color (fallback when sampling fails)
   },
 ): Promise<Uint8Array> {
   const img = await createImageBitmap(blob);
@@ -534,23 +518,481 @@ async function flattenPageWithOverlay(
   const sampled = sampleBg(ctx, edit, W, H);
   ctx.fillStyle = sampled ? `rgb(${sampled[0]}, ${sampled[1]}, ${sampled[2]})` : edit.bg;
   ctx.fillRect(edit.x * W, edit.y * H, edit.w * W, edit.h * H);
-  if (edit.text.length > 0) {
-    const px = edit.fontSizeFrac * H;
-    ctx.font = `${edit.fontItalic ? 'italic ' : ''}${edit.fontWeight >= 600 ? 'bold ' : ''}${px}px ${edit.fontFamily}`;
-    ctx.fillStyle = edit.color;
+  // Each span in its own face (the same one the inline editor showed).
+  const k = H / edit.pageHeightPt;
+  let x = edit.originX * W;
+  for (const s of edit.spans) {
+    const f = cssFace(s.style);
+    await f.ready;
+    ctx.font = `${s.style.fontItalic ? 'italic ' : ''}${isBold(s.style) ? 'bold ' : ''}${s.style.fontSizePt * k}px ${f.family}`;
+    ctx.fillStyle = s.style.color;
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(edit.text, edit.x * W, edit.baselineY * H);
+    ctx.fillText(s.text, x, edit.baselineY * H);
+    x += ctx.measureText(s.text).width;
   }
   const out: Blob | null = await new Promise((res) => canvas.toBlob((b) => res(b), 'image/png'));
   if (!out) throw new Error('overlay: canvas encode failed (page too large?)');
   return new Uint8Array(await out.arrayBuffer());
 }
 
-/** Tier-2 text editing overlay (one per page). Lists the page's text runs from
- *  the current document bytes (PDFium), draws a clickable box over each, and on
- *  click opens an inline input that auto-commits on blur (click-outside = save).
- *  Run bounds are PDFium user space (bottom-left origin), mapped to the page
- *  overlay with a y-flip. Font-size is computed from the run's height in CSS px. */
+/** One analysed run being edited: its (possibly restyled) run + the page read-back. */
+interface ActiveRun {
+  run: PdfTextRun;
+  analysis: RunAnalysis | null;
+  /** Client point of the click that opened it (caret goes there). */
+  point?: { x: number; y: number };
+  /** True once the editor may show (analysis landed, or timed out). */
+  ready: boolean;
+}
+
+/** Text nodes of `root`, in order. */
+function textNodesOf(root: Node): Text[] {
+  const out: Text[] = [];
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n as Text);
+  return out;
+}
+/** Character offsets of the current selection inside `root`, or null. */
+function selectionOffsets(root: HTMLElement): [number, number] | null {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if (!root.contains(r.startContainer) || !root.contains(r.endContainer)) return null;
+  const at = (node: Node, off: number) => {
+    const q = document.createRange();
+    q.setStart(root, 0);
+    q.setEnd(node, off);
+    return q.toString().length;
+  };
+  return [at(r.startContainer, r.startOffset), at(r.endContainer, r.endOffset)];
+}
+function setSelectionOffsets(root: HTMLElement, a: number, b: number) {
+  const nodes = textNodesOf(root);
+  const find = (n: number): [Node, number] => {
+    let acc = 0;
+    for (const t of nodes) {
+      const len = t.data.length;
+      if (n <= acc + len) return [t, n - acc];
+      acc += len;
+    }
+    const last = nodes[nodes.length - 1];
+    return last ? [last, last.data.length] : [root, 0];
+  };
+  const [sn, so] = find(a);
+  const [en, eo] = find(b);
+  const r = document.createRange();
+  r.setStart(sn, so);
+  r.setEnd(en, eo);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(r);
+}
+
+/** A segment of the editor's content: text in one style (index into the style table). */
+interface Seg { text: string; si: number }
+
+/**
+ * The WYSIWYG inline editor for one run: a contenteditable line whose spans
+ * render in the run's own styles (same face the commit embeds, size = PDF size ×
+ * zoom, weight, italic, colour), sitting exactly on the run's baseline, over an
+ * ERASED copy of the page behind it — so the old words never show through and
+ * nothing jumps on commit. Typed characters inherit the span at the caret; ⌘B /
+ * ⌘I toggle bold / italic on the selection (or the next typed text) when the
+ * face exists. `readOnly` renders the same thing statically (the optimistic
+ * view of a just-committed edit until the page repaint lands).
+ */
+function RunEditor({
+  run,
+  analysis,
+  spans,
+  scale,
+  page,
+  point,
+  readOnly,
+  onCommit,
+  onCancel,
+  onTab,
+  onBlurCommit,
+}: {
+  run: PdfTextRun;
+  analysis: RunAnalysis | null;
+  /** Content to show (defaults to the run's own spans). */
+  spans?: EditSpan[];
+  /** CSS px per PDF point. */
+  scale: number;
+  page: { width: number; height: number };
+  point?: { x: number; y: number };
+  readOnly?: boolean;
+  onCommit?: (spans: EditSpan[]) => void;
+  onCancel?: () => void;
+  onTab?: (spans: EditSpan[], back: boolean) => void;
+  onBlurCommit?: (spans: EditSpan[], related: HTMLElement | null) => void;
+}) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const editRef = useRef<HTMLSpanElement>(null);
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const initial = spans ?? toEditSpans(run.spans);
+  const stylesRef = useRef<SpanStyle[]>([]);
+  const pendingStyleRef = useRef<number | null>(null);
+  const [top, setTop] = useState<number | null>(null);
+  const [fmt, setFmt] = useState<{ bold: boolean; italic: boolean; canBold: boolean; canItalic: boolean }>({ bold: false, italic: false, canBold: true, canItalic: true });
+  const [fmtNote, setFmtNote] = useState<string | null>(null);
+  const doneRef = useRef(false);
+
+  const styleIndex = (s: SpanStyle) => {
+    const i = stylesRef.current.findIndex((x) => sameStyle(x, s));
+    if (i >= 0) return i;
+    stylesRef.current.push(s);
+    return stylesRef.current.length - 1;
+  };
+  const cssOf = (s: SpanStyle) => {
+    const f = cssFace(s);
+    return {
+      family: f.family,
+      ready: f.ready,
+      css: `font-family:${f.family.replace(/"/g, "'")};font-weight:${isBold(s) ? 700 : 400};font-style:${s.fontItalic ? 'italic' : 'normal'};font-size:${(s.fontSizePt * scale).toFixed(2)}px;color:${s.color};`,
+    };
+  };
+  const render = (segs: Seg[]) => {
+    const el = editRef.current;
+    if (!el) return [] as Promise<boolean>[];
+    el.textContent = '';
+    const readies: Promise<boolean>[] = [];
+    for (const g of segs) {
+      if (!g.text) continue;
+      const sp = document.createElement('span');
+      sp.dataset.si = String(g.si);
+      const c = cssOf(stylesRef.current[g.si]);
+      sp.setAttribute('style', c.css);
+      readies.push(c.ready);
+      sp.textContent = g.text;
+      el.appendChild(sp);
+    }
+    return readies;
+  };
+  /** DOM → segments (style from the nearest span; a browser-inserted <b>/<i>
+   *  or style span is folded into that style). */
+  const serialize = (): Seg[] => {
+    const el = editRef.current;
+    if (!el) return [];
+    const segs: Seg[] = [];
+    let lastSi = 0;
+    for (const t of textNodesOf(el)) {
+      if (!t.data) continue;
+      const host = t.parentElement?.closest('[data-si]') as HTMLElement | null;
+      let si = host && el.contains(host) ? Number(host.dataset.si) : lastSi;
+      const base = stylesRef.current[si];
+      const cs = t.parentElement ? getComputedStyle(t.parentElement) : null;
+      if (base && cs) {
+        const b = Number(cs.fontWeight) >= 600;
+        const it = cs.fontStyle === 'italic' || cs.fontStyle === 'oblique';
+        if (b !== isBold(base) || it !== base.fontItalic) si = styleIndex({ ...base, fontWeight: b ? 700 : 400, fontItalic: it });
+      }
+      lastSi = si;
+      const prev = segs[segs.length - 1];
+      if (prev && prev.si === si) prev.text += t.data;
+      else segs.push({ text: t.data.replace(/\n/g, ' '), si });
+    }
+    return segs;
+  };
+  const toSpans = (segs: Seg[]): EditSpan[] => normalizeSpans(segs.map((g) => ({ text: g.text, style: stylesRef.current[g.si] })));
+
+  // Baseline: the zero-size inline-block probe sits on the line's baseline; put
+  // that exactly on the run's baseline (y-flipped PDF → CSS px).
+  const place = useCallback(() => {
+    const probe = probeRef.current;
+    if (!probe) return;
+    const baselinePx = (page.height - run.baseline) * scale;
+    setTop(baselinePx - probe.offsetTop);
+  }, [page.height, run.baseline, scale]);
+
+  // Zoom changed: re-size the spans in place (keeps what's been typed + the caret).
+  const firstScaleRef = useRef(scale);
+  useLayoutEffect(() => {
+    if (firstScaleRef.current === scale) return;
+    firstScaleRef.current = scale;
+    editRef.current?.querySelectorAll<HTMLElement>('[data-si]').forEach((sp) => {
+      const st = stylesRef.current[Number(sp.dataset.si)];
+      if (st) sp.style.fontSize = `${(st.fontSizePt * scale).toFixed(2)}px`;
+    });
+    place();
+  }, [scale, place]);
+
+  useLayoutEffect(() => {
+    stylesRef.current = [];
+    const segs = initial.map((s) => ({ text: s.text, si: styleIndex(s.style) }));
+    const readies = render(segs);
+    place();
+    let alive = true;
+    void Promise.all(readies).then(() => { if (alive) place(); });
+    if (!readOnly) {
+      const el = editRef.current!;
+      el.focus({ preventScroll: true });
+      let placed = false;
+      if (point) {
+        // Caret at the character boundary nearest the click (like a word processor).
+        let best = -1, bestD = Infinity, pos = 0;
+        const q = document.createRange();
+        for (const t of textNodesOf(el)) {
+          for (let i = 0; i <= t.data.length; i++) {
+            q.setStart(t, Math.max(0, i - (i === t.data.length ? 1 : 0)));
+            q.setEnd(t, Math.min(t.data.length, Math.max(1, i + (i === t.data.length ? 0 : 1))));
+            const rc = q.getBoundingClientRect();
+            const x = i === t.data.length ? rc.right : rc.left;
+            const d = Math.abs(x - point.x) + (point.y < rc.top || point.y > rc.bottom ? 1000 : 0);
+            if (d < bestD) { bestD = d; best = pos + i; }
+          }
+          pos += t.data.length;
+        }
+        if (best >= 0) { setSelectionOffsets(el, best, best); placed = true; }
+      }
+      if (!placed) {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(r);
+      }
+      syncFmt();
+    }
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, readOnly, spans]);
+
+  /** Style at the caret / selection start (what typing would use). */
+  const caretStyle = (): SpanStyle | null => {
+    if (pendingStyleRef.current != null) return stylesRef.current[pendingStyleRef.current];
+    const el = editRef.current;
+    if (!el) return null;
+    const segs = serialize();
+    const off = selectionOffsets(el);
+    if (!segs.length) return stylesRef.current[0] ?? null;
+    let acc = 0;
+    const at = off ? off[0] : 0;
+    for (const g of segs) {
+      if (at < acc + g.text.length || (at === acc + g.text.length && g === segs[segs.length - 1])) return stylesRef.current[g.si];
+      acc += g.text.length;
+    }
+    return stylesRef.current[segs[segs.length - 1].si];
+  };
+  const syncFmt = () => {
+    const s = caretStyle();
+    if (!s) return;
+    setFmt({
+      bold: isBold(s),
+      italic: s.fontItalic,
+      canBold: faceAvailable(s, { bold: !isBold(s), italic: s.fontItalic }),
+      canItalic: faceAvailable(s, { bold: isBold(s), italic: !s.fontItalic }),
+    });
+  };
+  useEffect(() => {
+    if (readOnly) return;
+    const on = () => { if (editRef.current && document.activeElement === editRef.current) syncFmt(); };
+    document.addEventListener('selectionchange', on);
+    return () => document.removeEventListener('selectionchange', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly]);
+
+  const toggle = (kind: 'bold' | 'italic') => {
+    const el = editRef.current;
+    if (!el) return;
+    const off = selectionOffsets(el) ?? [0, 0];
+    const segs = serialize();
+    const flip = (s: SpanStyle, on: boolean): SpanStyle => (kind === 'bold' ? { ...s, fontWeight: on ? 700 : 400 } : { ...s, fontItalic: on });
+    const has = (s: SpanStyle) => (kind === 'bold' ? isBold(s) : s.fontItalic);
+    if (off[0] === off[1]) {
+      // No selection: the NEXT typed text takes the toggled style.
+      const s = caretStyle();
+      if (!s) return;
+      const t = flip(s, !has(s));
+      if (!faceAvailable(s, { bold: isBold(t), italic: t.fontItalic })) { setFmtNote(`No ${kind} face for this font`); return; }
+      pendingStyleRef.current = styleIndex(t);
+      setFmtNote(null);
+      syncFmt();
+      return;
+    }
+    // Per character, so a selection across spans keeps each span's other traits.
+    const chars: Seg[] = [];
+    for (const g of segs) for (const ch of g.text) chars.push({ text: ch, si: g.si });
+    let pos = 0;
+    const sel: Seg[] = [];
+    const flat: { ch: string; si: number; pos: number }[] = [];
+    for (const c of chars) { flat.push({ ch: c.text, si: c.si, pos }); pos += c.text.length; }
+    for (const c of flat) if (c.pos >= off[0] && c.pos < off[1]) sel.push({ text: c.ch, si: c.si });
+    const on = !sel.every((c) => has(stylesRef.current[c.si]));
+    for (const c of flat) {
+      if (c.pos < off[0] || c.pos >= off[1]) continue;
+      const s = stylesRef.current[c.si];
+      const t = flip(s, on);
+      if (!faceAvailable(s, { bold: isBold(t), italic: t.fontItalic })) { setFmtNote(`No ${kind} face for this font`); return; }
+      c.si = styleIndex(t);
+    }
+    const merged: Seg[] = [];
+    for (const c of flat) {
+      const last = merged[merged.length - 1];
+      if (last && last.si === c.si) last.text += c.ch;
+      else merged.push({ text: c.ch, si: c.si });
+    }
+    void Promise.all(render(merged)).then(place);
+    setSelectionOffsets(el, off[0], off[1]);
+    setFmtNote(null);
+    syncFmt();
+  };
+
+  const finish = (fn: () => void) => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    fn();
+  };
+
+  const cover = analysis ? (
+    <img
+      className="cpdf__textedit-cover"
+      src={analysis.patch.url}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      style={{
+        left: `${(analysis.patch.rect.left / page.width) * 100}%`,
+        top: `${((page.height - analysis.patch.rect.top) / page.height) * 100}%`,
+        width: `${((analysis.patch.rect.right - analysis.patch.rect.left) / page.width) * 100}%`,
+        height: `${((analysis.patch.rect.top - analysis.patch.rect.bottom) / page.height) * 100}%`,
+      }}
+    />
+  ) : (
+    <div
+      className="cpdf__textedit-cover"
+      aria-hidden="true"
+      style={{
+        left: `${((run.left - 1) / page.width) * 100}%`,
+        top: `${((page.height - run.top - 1) / page.height) * 100}%`,
+        width: `${((run.right - run.left + 2) / page.width) * 100}%`,
+        height: `${((run.top - run.bottom + 2) / page.height) * 100}%`,
+        background: '#fff',
+      }}
+    />
+  );
+  const x0 = run.spans[0]?.left ?? run.left;
+  return (
+    <>
+      {cover}
+      <div
+        ref={boxRef}
+        className={readOnly ? 'cpdf__textedit-line cpdf__textedit-line--static' : 'cpdf__textedit-line'}
+        data-testid={readOnly ? 'textedit-pending' : undefined}
+        aria-hidden={readOnly ? true : undefined}
+        style={{ left: x0 * scale, top: top ?? (page.height - run.top) * scale, visibility: top == null ? 'hidden' : undefined }}
+      >
+        <span ref={probeRef} className="cpdf__textedit-probe" aria-hidden="true" />
+        <span
+          ref={editRef}
+          className={readOnly ? undefined : 'cpdf__textedit-input'}
+          contentEditable={readOnly ? undefined : 'plaintext-only' as unknown as boolean}
+          suppressContentEditableWarning
+          role={readOnly ? undefined : 'textbox'}
+          aria-label={readOnly ? undefined : 'Edit text'}
+          aria-multiline={readOnly ? undefined : false}
+          spellCheck={false}
+          onBeforeInput={(e) => {
+            const ne = e.nativeEvent as InputEvent;
+            if (ne.inputType === 'insertParagraph' || ne.inputType === 'insertLineBreak') { e.preventDefault(); return; }
+            if (pendingStyleRef.current != null && ne.inputType === 'insertText' && ne.data) {
+              // ⌘B / ⌘I with no selection: this text starts a span in the toggled style.
+              e.preventDefault();
+              const el = editRef.current!;
+              const off = selectionOffsets(el) ?? [0, 0];
+              const segs = serialize();
+              const si = pendingStyleRef.current;
+              pendingStyleRef.current = null;
+              const out: Seg[] = [];
+              let acc = 0;
+              let inserted = false;
+              for (const g of segs) {
+                const end = acc + g.text.length;
+                if (!inserted && off[0] >= acc && off[0] <= end) {
+                  const a = off[0] - acc, b = Math.min(g.text.length, off[1] - acc);
+                  if (a > 0) out.push({ text: g.text.slice(0, a), si: g.si });
+                  out.push({ text: ne.data, si });
+                  if (b < g.text.length) out.push({ text: g.text.slice(b), si: g.si });
+                  inserted = true;
+                } else out.push(g);
+                acc = end;
+              }
+              if (!inserted) out.push({ text: ne.data, si });
+              void Promise.all(render(out)).then(place);
+              const c = off[0] + ne.data.length;
+              setSelectionOffsets(el, c, c);
+              syncFmt();
+            }
+          }}
+          onPaste={(e) => {
+            e.preventDefault();
+            const t = e.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' ');
+            document.execCommand('insertText', false, t);
+          }}
+          onKeyDown={(e) => {
+            const mod = e.metaKey || e.ctrlKey;
+            if (mod && (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I')) {
+              e.preventDefault();
+              e.stopPropagation();
+              toggle(e.key.toLowerCase() === 'b' ? 'bold' : 'italic');
+              return;
+            }
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              finish(() => onCommit?.(toSpans(serialize())));
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              finish(() => onCancel?.());
+            } else if (e.key === 'Tab') {
+              e.preventDefault();
+              finish(() => onTab?.(toSpans(serialize()), e.shiftKey));
+            }
+            e.stopPropagation(); // the viewer's shortcuts must not see typing
+          }}
+          onBlur={(e) => {
+            const rel = e.relatedTarget as HTMLElement | null;
+            if (rel && boxRef.current?.contains(rel)) return; // B / I buttons
+            finish(() => onBlurCommit?.(toSpans(serialize()), rel));
+          }}
+        />
+        {!readOnly && (
+          <span className="cpdf__textedit-fmt" role="toolbar" aria-label="Text style" onMouseDown={(e) => e.preventDefault()}>
+            <button
+              type="button"
+              className="cpdf__textedit-fmtbtn"
+              aria-pressed={fmt.bold}
+              disabled={!fmt.canBold}
+              title={fmt.canBold ? 'Bold (⌘B)' : 'This font has no bold face here'}
+              onClick={() => toggle('bold')}
+              style={{ fontWeight: 700 }}
+            >
+              B
+            </button>
+            <button
+              type="button"
+              className="cpdf__textedit-fmtbtn"
+              aria-pressed={fmt.italic}
+              disabled={!fmt.canItalic}
+              title={fmt.canItalic ? 'Italic (⌘I)' : 'This font has no italic face here'}
+              onClick={() => toggle('italic')}
+              style={{ fontStyle: 'italic' }}
+            >
+              I
+            </button>
+            {fmtNote && <span className="cpdf__textedit-fmtnote" role="status">{fmtNote}</span>}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Edit-text overlay (one per page). Lists the page's text runs from the current
+ *  document bytes (PDFium), draws a click target over each, and on click opens
+ *  the WYSIWYG RunEditor, which commits on Enter / Tab / click-outside. Run
+ *  bounds are PDF user space (bottom-left origin), mapped with a y-flip. */
 function TextEditLayer({
   documentId,
   pageIndex,
@@ -562,18 +1004,18 @@ function TextEditLayer({
   documentId: string;
   pageIndex: number;
   bytes: Uint8Array;
-  onCommit: (pageIndex: number, objectIndex: number, objectIndices: number[], newText: string) => void;
+  onCommit: (pageIndex: number, run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null) => void;
   onReady?: () => void;
   editBusy?: boolean;
 }) {
   const { provides: docCap } = useDocumentManagerCapability();
   // Keep previous runs while re-fetching so there's no loading flash on each commit.
   const [runs, setRuns] = useState<PdfTextRun[] | null>(null);
-  const [active, setActive] = useState<{ index: number; indices: number[]; text: string } | null>(null);
+  const [active, setActive] = useState<ActiveRun | null>(null);
+  const activeKeyRef = useRef<number | null>(null);
   const size = docCap?.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
   const layerRef = useRef<HTMLDivElement>(null);
   const [pagePxH, setPagePxH] = useState(0);
-  // Fire onReady only once per tool activation (not after every commit re-fetch).
   const firstRunsDoneRef = useRef(false);
   useEffect(() => {
     const el = layerRef.current;
@@ -583,30 +1025,56 @@ function TextEditLayer({
     ro.observe(el);
     update();
     return () => ro.disconnect();
-  }, []);
-  // Guard against onBlur firing after Enter/Escape already handled the action.
-  const suppressBlurRef = useRef(false);
-  // If a commit is in-flight when the user blurs an input (or presses Enter/Tab),
-  // we can't start a new commit immediately. Queue the args here; the useEffect
-  // below flushes them once editBusy transitions back to false.
-  type CommitArgs = [number, number, number[], string];
+  }, [runs === null]);
+  type CommitArgs = [number, PdfTextRun, EditSpan[], RunAnalysis | null];
   const pendingCommitRef = useRef<CommitArgs | null>(null);
-  // Stable ref so the useEffect never captures a stale onCommit closure.
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
-  // Optimistic display: committed-but-not-yet-repainted edits are drawn in place
-  // (matched font/size/colour over a page-coloured box) the instant the user
-  // presses Enter, until the page repaint lands — the old text never flashes.
-  const [pending, setPending] = useState<Record<number, string>>({});
+  // Optimistic display: a committed-but-not-yet-repainted edit is drawn in
+  // place (same editor, static) the instant the user commits, until the page
+  // repaint lands — the old text never flashes back.
+  const [pending, setPending] = useState<Record<number, { run: PdfTextRun; spans: EditSpan[]; analysis: RunAnalysis | null }>>({});
   const sawBusyRef = useRef(false);
   useEffect(() => {
     if (editBusy) { sawBusyRef.current = true; return; }
     if (sawBusyRef.current) { sawBusyRef.current = false; setPending({}); }
   }, [editBusy]);
-  const commitNow = (index: number, indices: number[], text: string) => {
-    setPending((cur) => ({ ...cur, [index]: text }));
-    if (editBusy) pendingCommitRef.current = [pageIndex, index, indices, text];
-    else onCommit(pageIndex, index, indices, text);
+
+  // Read-back cache (per run, per bytes): erased background, colours, scan style.
+  const analysisRef = useRef(new Map<number, Promise<RunAnalysis | null>>());
+  useEffect(() => {
+    analysisRef.current = new Map();
+  }, [bytes]);
+  const analyze = (r: PdfTextRun): Promise<RunAnalysis | null> => {
+    let p = analysisRef.current.get(r.index);
+    if (!p && size) {
+      p = import('../textedit-analyze').then(({ analyzeRun }) => analyzeRun(bytes, pageIndex, r, size)).catch(() => null);
+      analysisRef.current.set(r.index, p);
+    }
+    return p ?? Promise.resolve(null);
+  };
+
+  const open = (r: PdfTextRun, point?: { x: number; y: number }) => {
+    activeKeyRef.current = r.index;
+    setActive({ run: r, analysis: null, point, ready: false });
+    let settled = false;
+    const show = (a: RunAnalysis | null) => {
+      if (settled || activeKeyRef.current !== r.index) return;
+      settled = true;
+      setActive({ run: a?.run ?? r, analysis: a, point, ready: true });
+    };
+    void analyze(r).then(show);
+    // A scanned line needs its read-back (its style IS the pixels); a normal run
+    // can open with a plain cover if the read-back is slow.
+    if (!r.invisible) window.setTimeout(() => show(null), 1200);
+  };
+  const close = () => { activeKeyRef.current = null; setActive(null); };
+
+  const commitNow = (run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null) => {
+    setPending((cur) => ({ ...cur, [run.index]: { run, spans, analysis } }));
+    const args: CommitArgs = [pageIndex, run, spans, analysis];
+    if (editBusy) pendingCommitRef.current = args;
+    else onCommit(...args);
   };
   useEffect(() => {
     if (!editBusy && pendingCommitRef.current) {
@@ -618,8 +1086,6 @@ function TextEditLayer({
 
   useEffect(() => {
     let cancelled = false;
-    // Do NOT reset runs to null — keep previous runs visible while re-fetching
-    // so there's no "Analyzing text…" spinner after each commit.
     import('../textedit-pdfium')
       .then(({ listTextRuns }) => listTextRuns(bytes, pageIndex))
       .then((r) => {
@@ -637,7 +1103,6 @@ function TextEditLayer({
   }, [bytes, pageIndex]);
 
   if (!size) return null;
-  // Show a minimal loading layer only on the very first load (runs === null).
   if (!runs) {
     return (
       <div ref={layerRef} className="cpdf__textedit" aria-live="polite" aria-label="Analyzing text…">
@@ -652,117 +1117,69 @@ function TextEditLayer({
     width: `${((r.right - r.left) / size.width) * 100}%`,
     height: `${((r.top - r.bottom) / size.height) * 100}%`,
   });
+  const scale = pagePxH && size.height ? pagePxH / size.height : 0;
 
-  // Build the full style for the active input: position from PDF bounds,
-  // font properties extracted from PDFium so the input visually matches.
-  // fontSizePt = rendered size in PDF user space (design × text-matrix scale).
-  // × page_scale → CSS px; × 0.82 corrects for CSS em-square > visual glyph height.
-  const inputStyle = (r: PdfTextRun): React.CSSProperties => {
-    const scale = pagePxH && size?.height ? pagePxH / size.height : 0;
-    const fsPx = scale > 0 ? Math.round(r.fontSizePt * scale * 0.82) : undefined;
-    const isDark = document.documentElement.dataset.theme === 'dark';
-    return {
-      ...boxStyle(r),
-      fontFamily: r.fontFamily,
-      fontWeight: r.fontWeight,
-      fontStyle: r.fontItalic ? 'italic' : 'normal',
-      color: isDark ? '#f0f0f0' : r.color,
-      ...(fsPx && fsPx > 4 ? { fontSize: `${fsPx}px` } : {}),
-    };
-  };
-
-  // Tab-order: top-to-bottom, then left-to-right (reading order).
+  // Tab order: top-to-bottom, then left-to-right (reading order).
   const sortedRuns = [...runs].sort((a, b) => {
     const dy = Math.round((b.top - a.top) * 10);
     return dy !== 0 ? dy : a.left - b.left;
   });
-
-  // Commit current text and optionally activate the next run (Tab/Enter navigation).
-  // Uses the same pending queue as onBlur so edits aren't silently dropped when
-  // a previous commit is still in-flight.
-  const commitAndMove = (
-    index: number, indices: number[], text: string, original: string,
-    nextRun: PdfTextRun | null,
-  ) => {
-    suppressBlurRef.current = true;
-    if (text !== original) commitNow(index, indices, text);
-    setActive(nextRun ? { index: nextRun.index, indices: nextRun.indices, text: nextRun.text } : null);
-  };
-
-  // Cancel — revert to original without saving.
-  const cancel = () => {
-    suppressBlurRef.current = true;
-    setActive(null);
+  const changed = (r: PdfTextRun, spans: EditSpan[]) => {
+    const o = toEditSpans(r.spans);
+    return spansText(o) !== spansText(spans) || o.length !== spans.length || o.some((s, i) => !sameStyle(s.style, spans[i].style));
   };
 
   return (
     <div ref={layerRef} className="cpdf__textedit">
-      {runs.filter((r) => pending[r.index] !== undefined && active?.index !== r.index).map((r) => (
-        <div key={`pending-${r.index}`} className="cpdf__textedit-pending" style={{ ...inputStyle(r), color: r.color }} aria-hidden="true" data-testid="textedit-pending">
-          {pending[r.index]}
-        </div>
-      ))}
+      {scale > 0 && Object.entries(pending)
+        .filter(([k]) => Number(k) !== active?.run.index)
+        .map(([k, p]) => (
+          <RunEditor key={`pending-${k}`} run={p.run} analysis={p.analysis} spans={p.spans} scale={scale} page={size} readOnly />
+        ))}
       {runs.map((r) =>
-        active?.index === r.index ? (
-          <input
-            key={r.index}
-            className="cpdf__textedit-input"
-            style={inputStyle(r)}
-            autoFocus
-            value={active.text}
-            aria-label="Edit text"
-            onFocus={(e) => {
-              suppressBlurRef.current = false;
-              e.currentTarget.select();
-            }}
-            onChange={(e) => setActive({ index: r.index, indices: r.indices, text: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitAndMove(r.index, r.indices, active.text, r.text, null);
-              } else if (e.key === 'Escape') {
-                e.preventDefault();
-                cancel();
-              } else if (e.key === 'Tab') {
-                e.preventDefault();
-                const ci = sortedRuns.findIndex((x) => x.index === r.index);
-                const next = e.shiftKey
-                  ? (ci > 0 ? sortedRuns[ci - 1] : null)
-                  : (ci < sortedRuns.length - 1 ? sortedRuns[ci + 1] : null);
-                commitAndMove(r.index, r.indices, active.text, r.text, next);
-              }
-            }}
-            onBlur={(e) => {
-              if (suppressBlurRef.current) { suppressBlurRef.current = false; return; }
-              const rel = e.relatedTarget as HTMLElement | null;
-              const clickingOtherRun = !!rel?.classList.contains('cpdf__textedit-run');
-              // Always commit on blur (whether moving to another run or clicking outside).
-              // When clicking another run, onBlur fires first; that button's onClick will
-              // activate it — so we just need to commit and NOT call setActive(null).
-              // In-flight commits are queued inside commitNow (pendingCommitRef,
-              // flushed once editBusy clears) so nothing is silently dropped.
-              if (active.text !== r.text) commitNow(r.index, r.indices, active.text);
-              if (!clickingOtherRun) setActive(null);
-              // If clicking another run: keep active momentarily; that run's onClick fires
-              // immediately after and sets the new active. No setActive(null) = no flicker.
-            }}
-          />
-        ) : (
+        active?.run.index === r.index ? null : pending[r.index] ? null : (
           <button
             key={r.index}
             type="button"
             className="cpdf__textedit-run"
             style={boxStyle(r)}
-            title={r.fontSubsetted ? `${r.text}\n(Font is subsetted — editing may change the typeface)` : r.text}
+            title={r.invisible ? 'Scanned text — editing replaces what you see' : undefined}
             aria-label={`Edit text: ${r.text}`}
             disabled={editBusy}
-            onClick={() => {
-              // onBlur on the previously active input already committed it.
-              // Just activate this run.
-              setActive({ index: r.index, indices: r.indices, text: r.text });
-            }}
+            onPointerEnter={() => void analyze(r)}
+            onClick={(e) => open(r, { x: e.clientX, y: e.clientY })}
           />
         ),
+      )}
+      {active && scale > 0 && active.ready && (
+        <RunEditor
+          key={`edit-${active.run.index}`}
+          run={active.run}
+          analysis={active.analysis}
+          scale={scale}
+          page={size}
+          point={active.point}
+          onCommit={(spans) => {
+            if (changed(active.run, spans)) commitNow(active.run, spans, active.analysis);
+            close();
+          }}
+          onCancel={close}
+          onTab={(spans, back) => {
+            if (changed(active.run, spans)) commitNow(active.run, spans, active.analysis);
+            const ci = sortedRuns.findIndex((x) => x.index === active.run.index);
+            const next = back ? (ci > 0 ? sortedRuns[ci - 1] : null) : (ci < sortedRuns.length - 1 ? sortedRuns[ci + 1] : null);
+            if (next) open(next);
+            else close();
+          }}
+          onBlurCommit={(spans, rel) => {
+            if (changed(active.run, spans)) commitNow(active.run, spans, active.analysis);
+            // Clicking another run: its onClick opens it next — don't flash closed.
+            if (!rel?.classList.contains('cpdf__textedit-run')) close();
+          }}
+        />
+      )}
+      {active && !active.ready && (
+        <div className="cpdf__textedit-reading" style={boxStyle(active.run)} aria-live="polite" aria-label="Reading the text style…" />
       )}
     </div>
   );
@@ -4407,7 +4824,7 @@ export function Viewer({
   // running is deferred, never dropped. The child's editBusy *prop* can lag a
   // render behind, so it may call onCommit directly mid-commit; this catches it.
   const commitInFlightRef = useRef(false);
-  const pendingParentCommitRef = useRef<[number, number, number[], string] | null>(null);
+  const pendingParentCommitRef = useRef<[number, PdfTextRun, EditSpan[], RunAnalysis | null] | null>(null);
   // ── Per-page repaint for text edits ──────────────────────────────────────
   // pageIndex → object URL of that page rendered from the edited bytes, shown
   // over the viewer's (stale) page bitmap until the single reload on exit.
@@ -4453,111 +4870,72 @@ export function Viewer({
     for (const k of Object.keys(pagePatchesRef.current)) await patchPage(bytes, Number(k));
   };
 
-  const commitTextEdit = async (pageIndex: number, objectIndex: number, objectIndices: number[], newText: string) => {
+  const commitTextEdit = async (pageIndex: number, run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null) => {
     if (!editBytesRef.current || !docCap) return;
     if (commitInFlightRef.current) {
-      pendingParentCommitRef.current = [pageIndex, objectIndex, objectIndices, newText];
+      pendingParentCommitRef.current = [pageIndex, run, spans, analysis];
       return;
     }
     commitInFlightRef.current = true;
     setEditBusy(true);
     setEditError(null);
     try {
+      const size = docCap.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
+      // A scanned line's commit needs its read-back (erased patch + style).
+      if (run.invisible && !analysis && size) {
+        const { analyzeRun } = await import('../textedit-analyze');
+        analysis = await analyzeRun(editBytesRef.current, pageIndex, run, size);
+        run = analysis.run;
+      }
       let out: Uint8Array;
-      let substituted: boolean;
-      let residual: boolean;
-      // The direct (PDFium) path can only encode WinAnsi — it fails closed on
-      // CJK / non-Latin text. Route such edits through the overlay path, which
-      // embeds a covering font (matched, or a Noto fallback) so Unicode renders.
-      const { firstUnencodable } = await import('../textedit-pdfium');
-      const needsUnicode = firstUnencodable(newText) != null;
-      const autoOverlayForUnicode = needsUnicode && !overlayModeRef.current;
-      if (overlayModeRef.current || needsUnicode) {
-        // Overlay-replace: derive the run's bounds + style from the current
-        // bytes, then cover + retype via pdf-lib (no content-stream rewrite).
-        const { listTextRuns } = await import('../textedit-pdfium');
-        const runs = await listTextRuns(editBytesRef.current, pageIndex);
-        const run = runs.find((r) => r.index === objectIndex);
-        if (!run) throw new Error('Could not locate the text to edit.');
-        if (overlayBakeRef.current && renderCap) {
-          // Secure overlay: render the page, paint the cover box + new text on the
-          // canvas, and rebuild the page as an image (reusing the redaction flatten)
-          // — the original glyphs are rasterized away, not merely covered.
-          const size = docCap.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
-          if (!size) throw new Error('Could not read the page size for a secure edit.');
-          // Render from the CURRENT edited bytes (the viewer may still show the
-          // pre-edit page — edits repaint per page instead of reloading).
-          const { renderPageImage } = await import('../textedit-pdfium');
-          const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width * SCALE, { withAnnotations: true });
-          const pad = Math.max(0.5, run.fontSizePt * 0.06);
-          const png = await flattenPageWithOverlay(blob, {
-            x: (run.left - pad) / size.width,
-            y: (size.height - run.top - pad) / size.height,
-            w: (run.right - run.left + pad * 2) / size.width,
-            h: (run.top - run.bottom + pad * 2) / size.height,
-            baselineY: (size.height - (run.bottom + run.fontSizePt * 0.2)) / size.height,
-            fontSizeFrac: run.fontSizePt / size.height,
-            text: newText,
-            fontFamily: run.fontFamily,
-            fontWeight: run.fontWeight,
-            fontItalic: run.fontItalic,
-            color: run.color,
-            bg: 'white',
-          });
-          const { buildRedactedPdf } = await import('../redact');
-          out = await buildRedactedPdf(editBytesRef.current, [{ pageIndex, png }]);
-          substituted = true;
-          residual = false; // rasterized → the original text is truly removed
-        } else {
-          // Best-effort: render the page and sample the background so the cover
-          // box blends on non-white pages (falls back to white in buildOverlayEdit).
-          let bgColor: [number, number, number] | undefined;
-          const size = docCap.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
-          if (renderCap && size) {
-            try {
-              const { renderPageImage } = await import('../textedit-pdfium');
-              const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width, { withAnnotations: true });
-              const pad = Math.max(0.5, run.fontSizePt * 0.06);
-              if (blob) {
-                bgColor = (await sampleBgFromBlob(blob, {
-                  x: (run.left - pad) / size.width,
-                  y: (size.height - run.top - pad) / size.height,
-                  w: (run.right - run.left + pad * 2) / size.width,
-                  h: (run.top - run.bottom + pad * 2) / size.height,
-                })) ?? undefined;
-              }
-            } catch {
-              /* sampling is best-effort — fall back to white */
-            }
-          }
-          // Option C: match a bundled metric-compatible font (Arimo for
-          // Arial/Helvetica) so the edit keeps the apparent typeface instead of a
-          // generic standard-14 substitute. Best-effort — falls back on any error.
-          let matchedFontBytes: Uint8Array | undefined;
-          try {
-            const { resolveEditFont } = await import('../textedit-fonts');
-            const rf = await resolveEditFont(run.fontBaseName, run.fontWeight, run.fontItalic, newText, needsUnicode);
-            if (rf) matchedFontBytes = rf.bytes;
-          } catch {
-            /* fall back to the standard substitute */
-          }
-          const { buildOverlayEdit } = await import('../textedit-overlay');
-          const overlayResult = await buildOverlayEdit(
-            editBytesRef.current,
-            pageIndex,
-            { left: run.left, bottom: run.bottom, right: run.right, top: run.top },
-            newText,
-            { fontFamily: run.fontFamily, fontSizePt: run.fontSizePt, fontWeight: run.fontWeight, fontItalic: run.fontItalic, color: run.color, matchedFontBytes },
-            bgColor ? { bgColor } : undefined,
-          );
-          out = overlayResult.bytes;
-          // Typeface is PRESERVED when a bundled font matched → not a substitution.
-          substituted = !overlayResult.matched;
-          residual = true; // non-destructive: the original glyphs remain beneath the box
-        }
+      let substituted = false;
+      let residual = false;
+      // Scanned (OCR) lines always replace what is seen; Overlay / Secure apply to real text.
+      const bake = overlayModeRef.current && overlayBakeRef.current && !run.invisible;
+      if (bake && renderCap && size) {
+        // Secure overlay: render the page, paint the cover + the new spans on the
+        // canvas, and rebuild the page as an image (reusing the redaction flatten)
+        // — the original glyphs are rasterized away, not merely covered.
+        const { renderPageImage } = await import('../textedit-pdfium');
+        const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width * SCALE, { withAnnotations: true });
+        const pad = Math.max(0.5, run.fontSizePt * 0.06);
+        const png = await flattenPageWithOverlay(blob, {
+          x: (run.left - pad) / size.width,
+          y: (size.height - run.top - pad) / size.height,
+          w: (run.right - run.left + pad * 2) / size.width,
+          h: (run.top - run.bottom + pad * 2) / size.height,
+          originX: (run.spans[0]?.left ?? run.left) / size.width,
+          baselineY: (size.height - run.baseline) / size.height,
+          pageHeightPt: size.height,
+          spans,
+          bg: analysis ? `rgb(${analysis.bg.join(',')})` : 'white',
+        });
+        const { buildRedactedPdf } = await import('../redact');
+        out = await buildRedactedPdf(editBytesRef.current, [{ pageIndex, png }]);
+        substituted = false;
+        residual = false; // rasterized → the original text is truly removed
       } else {
-        const { editTextRun } = await import('../textedit-pdfium');
-        ({ bytes: out, substituted, residual } = await editTextRun(editBytesRef.current, pageIndex, objectIndex, objectIndices, newText));
+        const [{ commitRunEdit }, { resolveEditFont }, { firstUnencodable }] = await Promise.all([
+          import('../textedit-commit'),
+          import('../textedit-fonts'),
+          import('../textedit-pdfium'),
+        ]);
+        const r = await commitRunEdit(editBytesRef.current, {
+          pageIndex,
+          run,
+          spans,
+          mode: overlayModeRef.current ? 'overlay' : 'direct',
+          bgColor: analysis?.bg,
+          patch: run.invisible && analysis ? { png: analysis.patch.png, rect: analysis.patch.rect } : undefined,
+          resolveFont: async (style, text) => {
+            const rf = await resolveEditFont(style.fontBaseName, style.fontWeight, style.fontItalic, text, firstUnencodable(text) != null);
+            return rf ? { bytes: rf.bytes, preserved: rf.typefacePreserved } : null;
+          },
+        });
+        if (r.unchanged) return;
+        out = r.bytes;
+        substituted = r.substituted;
+        residual = r.residual;
       }
       // Repaint ONLY the edited page from the new bytes (no document reload, no
       // re-render of every page). The document itself is reloaded once, when the
@@ -4575,18 +4953,17 @@ export function Viewer({
       textEditRedoStackRef.current = []; // new commit forks the redo branch
       editBytesRef.current = out; setEditBytes(out); // updated bytes for the next commit
       editDirtyRef.current = true;
-      // Be honest about what an edit did: a font substitution changes the typeface,
-      // and a residual edit left the original glyphs in the file (not truly removed).
-      // Residual is the more serious disclosure, so it takes precedence.
+      // Be honest about what an edit did. Residual (original still in the file)
+      // is the more serious disclosure, so it takes precedence.
       setEditNote(
-        autoOverlayForUnicode
-          ? 'Non-Latin / Unicode text was placed as an overlay in a covering font. The original text remains beneath — use Redaction or the Secure toggle to remove it.'
-          : overlayBakeRef.current
+        run.invisible
+          ? 'Scanned text replaced — the new words are on the page and searchable. The old words are painted over in the scan image, not removed from the file; use Redaction to remove them for good.'
+          : bake
             ? 'Secure edit applied — the original text was removed and this page is now a flattened image (its text is no longer selectable).'
             : residual
               ? 'The original text may still be present in the file. Text edit does not securely remove content — use Redaction, or the Secure toggle.'
               : substituted
-                ? 'Font changed to a standard substitute (the original font is embedded as a subset). Edits don’t reflow the paragraph.'
+                ? 'This font isn’t available, so the changed words use a close standard font. Edits don’t reflow the paragraph.'
                 : null,
       );
       onEdited?.();
@@ -5635,7 +6012,7 @@ export function Viewer({
                         : editNote
                           ? editNote
                           : textRunsReady
-                            ? 'Click text to fix typos & short values · Tab / Esc · ⌘Z undo'
+                            ? 'Click text to edit it in place · Enter to apply · Esc to cancel · ⌘B / ⌘I · ⌘Z undo'
                             : 'Analyzing text runs…'}
                   </span>
                   {(editError || editNote) && (
@@ -5650,8 +6027,8 @@ export function Viewer({
                     disabled={editBusy}
                     title={
                       overlayMode
-                        ? 'Overlay mode ON: covers the old text and retypes on top — no reflow/spacing damage, but the original stays beneath (use Redaction to remove).'
-                        : 'Direct mode: rewrites the text object (stays searchable) but substitutes the font and can disturb line spacing. Click for Overlay mode.'
+                        ? 'Overlay ON: covers the changed words and retypes them on top; nothing in the page text is rewritten, so the original stays beneath (use Redaction or Secure to remove it).'
+                        : 'Direct (default): replaces the changed words in the page text — searchable, each part in its matched face. Click for Overlay (non-destructive).'
                     }
                     onClick={() => setOverlayMode((v) => !v)}
                   >

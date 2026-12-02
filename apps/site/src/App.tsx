@@ -491,7 +491,7 @@ function Features() {
               [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand ink, shapes and images.'],
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
-              [Type, 'Quick text edits', 'Fix a typo or a value in place, keeping a matching typeface where one is available.'],
+              [Type, 'Quick text edits', 'Fix a typo or a value in place. Bold, italic and colour stay where they were, in a matching typeface.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
             ]}
           />
@@ -844,6 +844,7 @@ function Ocr() {
               [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with a Make searchable offer.'],
               [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
               [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
+              [Type, 'Fix scanned words', 'Edit a recognised line: the old words are lifted off the scan and the new ones drawn to match.'],
             ]}
           />
         </div>

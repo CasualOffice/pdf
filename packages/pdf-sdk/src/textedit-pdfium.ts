@@ -22,7 +22,8 @@ import { init } from '@embedpdf/pdfium';
 // (the viewer already fetches this file during render-engine init). The ?url
 // Vite suffix emits the asset and returns its hashed public path.
 import pdfiumWasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
-import { groupTextRuns, type TextObjGeom } from './textedit-grouping';
+import { groupTextRuns, joinPieces, type TextObjGeom } from './textedit-grouping';
+import { buildSpans, type PdfTextSpan, type SpanStyle } from './textedit-spans';
 
 const FPDF_PAGEOBJ_TEXT = 1;
 // Full rewrite (not FPDF_INCREMENTAL): the edited text replaces the original in
@@ -68,6 +69,8 @@ interface Pdfium {
   FPDFFont_GetBaseFontName(font: number, buffer: number, length: number): number;
   FPDFPageObj_GetMatrix(obj: number, matrixOut: number): boolean;
   FPDFPageObj_SetMatrix(obj: number, matrix: number): boolean;
+  FPDFPageObj_Transform(obj: number, a: number, b: number, c: number, d: number, e: number, f: number): void;
+  FPDFTextObj_GetTextRenderMode(obj: number): number;
   FPDFPageObj_GetFillColor(obj: number, r: number, g: number, b: number, a: number): boolean;
   FPDFPageObj_SetFillColor(obj: number, r: number, g: number, b: number, a: number): boolean;
   FPDFText_LoadStandardFont(doc: number, fontName: string): number;
@@ -255,6 +258,39 @@ export interface PdfTextRun {
   /** Base family name, subset tag stripped (e.g. "Arial"). Used to match a
    *  bundled metric-compatible font so an edit can keep the apparent typeface. */
   fontBaseName: string;
+  /** The run as styled spans (one font / weight / italic / size / colour each),
+   *  left→right. A plain one-style run has a single span. */
+  spans: PdfTextSpan[];
+  /** Baseline y in PDF user space (text origin of the first object). */
+  baseline: number;
+  /** Invisible text (render mode 3): an OCR layer over a scanned image. What the
+   *  reader SEES is the image's pixels, so editing must replace those pixels. */
+  invisible: boolean;
+}
+
+const FPDF_TEXTRENDERMODE_INVISIBLE = 3;
+
+/** Style of one text object (font face, size, colour). */
+function objStyle(p: Pdfium, obj: number, fallbackSize: number): { style: SpanStyle; subsetted: boolean } {
+  const font = p.FPDFTextObj_GetFont(obj);
+  const flags = font ? p.FPDFFont_GetFlags(font) : 0;
+  const rawWeight = font ? p.FPDFFont_GetWeight(font) : 400;
+  const name = font ? readFontName(p, font) : '';
+  const base = name.replace(/^[A-Z]{6}\+/, '');
+  const [cr, cg, cb] = readFillColor(p, obj);
+  const italic = (flags & FLAG_ITALIC) !== 0 || /italic|oblique/i.test(base);
+  // Many embedded fonts report weight 0/400 even when the face is bold — the
+  // PostScript name ("Arial-BoldMT", "Helvetica-Bold") is the reliable signal.
+  let weight = Math.min(900, Math.max(100, rawWeight > 0 ? rawWeight : 400));
+  if (weight < 600 && /bold|black|heavy|semibold|demi/i.test(base)) weight = 700;
+  const design = readFontSize(p, obj) || 0;
+  const mtx = readMatrix(p, obj);
+  const rendered = design * (Math.abs(mtx[3]) > 1e-3 ? Math.abs(mtx[3]) : 1);
+  const fontSizePt = rendered >= 3 && rendered <= 500 ? rendered : fallbackSize;
+  return {
+    style: { fontBaseName: base, fontFamily: cssFontFamily(flags, base), fontWeight: weight, fontItalic: italic, fontSizePt, color: `rgb(${cr}, ${cg}, ${cb})` },
+    subsetted: /^[A-Z]{6}\+/.test(name),
+  };
 }
 
 /** List the text runs on a page. PDFium text objects (a phrase, a word or a
@@ -291,7 +327,8 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<
       const fontSize = scaled >= 3 && scaled <= 500 ? scaled : top - bottom;
       const font = p.FPDFTextObj_GetFont(obj);
       const fontName = font ? readFontName(p, font) : '';
-      objs.push({ index: i, text, left, bottom, right, top, baseline, fontSize, fontName });
+      const invisible = p.FPDFTextObj_GetTextRenderMode(obj) === FPDF_TEXTRENDERMODE_INVISIBLE;
+      objs.push({ index: i, text, left, bottom, right, top, baseline, fontSize, fontName, invisible, originX: upright && mtx[4] >= left - fontSize && mtx[4] <= right ? mtx[4] : left });
     }
 
     const groups = groupTextRuns(objs);
@@ -306,7 +343,8 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<
       const designSizePt = primaryObj ? (readFontSize(p, primaryObj) || 0) : 0;
       const [cr, cg, cb] = primaryObj ? readFillColor(p, primaryObj) : [0, 0, 0, 255];
       const italic = (flags & FLAG_ITALIC) !== 0 || /italic|oblique/i.test(name);
-      const fontWeight = Math.min(900, Math.max(100, rawWeight > 0 ? rawWeight : 400));
+      let fontWeight = Math.min(900, Math.max(100, rawWeight > 0 ? rawWeight : 400));
+      if (fontWeight < 600 && /bold|black|heavy|semibold|demi/i.test(name.replace(/^[A-Z]{6}\+/, ''))) fontWeight = 700;
 
       // FPDFTextObj_GetFontSize returns the *design* font size (before the text
       // matrix scale). Rendered size = designSizePt × |matrix.d|. Use the primary
@@ -325,10 +363,26 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<
       // Subset fonts: base name has a 6-uppercase-letter prefix e.g. "ABCDEF+Arial"
       // (ISO 32000 §9.6.4 Table 122). They only carry glyphs already in the doc.
       const fontSubsetted = /^[A-Z]{6}\+/.test(name);
+      const pieces = joinPieces(g);
+      const spans = buildSpans(
+        g.map((o, k) => {
+          const ob = p.FPDFPage_GetObject(page, o.index);
+          const st = objStyle(p, ob, o.top - o.bottom);
+          // Pen origin (exact for drawing) — unless the object starts with a space
+          // PDFium didn't report (origin well left of the first glyph): then the
+          // visible start is the glyph box.
+          const ox = o.originX ?? o.left;
+          const left = o.left - ox > 0.15 * (o.fontSize ?? o.top - o.bottom) ? o.left : ox;
+          return { index: o.index, piece: pieces[k], left, right: o.right, style: st.style, subsetted: st.subsetted };
+        }),
+      );
       return {
+        spans,
+        baseline: g[0].baseline ?? g[0].bottom,
+        invisible: g.every((o) => o.invisible),
         index: g[0].index,
         indices: g.map((o) => o.index),
-        text,
+        text: spans.length ? spans.map((s) => s.text).join('') : text,
         left: Math.min(...g.map((o) => o.left)),
         bottom: Math.min(...g.map((o) => o.bottom)),
         right: Math.max(...g.map((o) => o.right)),
@@ -593,6 +647,95 @@ export async function editTextRun(
   } catch (e) {
     // If the WASM module aborted, its heap is unknown — reset the singleton so
     // the next call gets a fresh instance. Document unchanged (error propagates).
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg === 'unreachable' || e instanceof WebAssembly.RuntimeError) {
+      modulePromise = null;
+      throw new Error('A PDFium internal error occurred — the document is unchanged. Try again.');
+    }
+    throw e;
+  }
+}
+
+/** A span-level rewrite of one run's text objects (see textedit-commit.ts). */
+export interface RunObjectPlan {
+  /** Objects whose glyphs are removed (set to a space; off-page when the font
+   *  has no space glyph — then `residual`). */
+  blank: number[];
+  /** Optional in-place rewrite of ONE object in its own font (all characters
+   *  already exist in it and it isn't a subset): keeps the original typeface. */
+  inplace?: { index: number; text: string };
+  /** Objects shifted horizontally (the unchanged spans after the edit). */
+  shift: number[];
+  /** Fixed shift in points; ignored when `inplace` is set (then the shift is the
+   *  in-place object's measured width change). */
+  dx: number;
+}
+
+/** Apply a RunObjectPlan with PDFium (GenerateContent + full rewrite, so blanked
+ *  glyphs are gone from the bytes). Returns the shift actually applied. */
+export async function applyRunObjectPlan(
+  src: Uint8Array,
+  pageIndex: number,
+  plan: RunObjectPlan,
+): Promise<{ bytes: Uint8Array; residual: boolean; dx: number }> {
+  try {
+    return await withPage(src, pageIndex, (p, doc, page, textPage) => {
+      const m = p.pdfium;
+      let residual = false;
+      const textObj = (i: number) => {
+        const o = p.FPDFPage_GetObject(page, i);
+        return o && p.FPDFPageObj_GetType(o) === FPDF_PAGEOBJ_TEXT ? o : 0;
+      };
+      const width = (o: number) => {
+        const fl = m._malloc(16);
+        try {
+          p.FPDFPageObj_GetBounds(o, fl, fl + 4, fl + 8, fl + 12);
+          const f = new Float32Array(m.HEAPU8.buffer, fl, 4);
+          return f[2] - f[0];
+        } finally { m._free(fl); }
+      };
+      const blank = (o: number) => {
+        const sp = allocUtf16(p, ' ');
+        const ok = p.FPDFText_SetText(o, sp);
+        m._free(sp);
+        if (!ok) {
+          residual = true;
+          const mtx = readMatrix(p, o);
+          mtx[4] = -99999;
+          mtx[5] = -99999;
+          setMatrix(p, o, mtx);
+        }
+      };
+      let dx = plan.dx;
+      if (plan.inplace) {
+        const o = textObj(plan.inplace.index);
+        if (!o) throw new Error('Selected object is not editable text.');
+        const before = width(o);
+        // The span text carries a word space that may be layout (a gap to the
+        // next object), not a character of this object — don't add it.
+        let t = plan.inplace.text;
+        if (!/\s$/.test(readObjText(p, textPage, o))) t = t.replace(/\s+$/, '');
+        const wide = allocUtf16(p, t);
+        try {
+          if (!p.FPDFText_SetText(o, wide)) throw new Error('FPDFText_SetText failed.');
+        } finally { m._free(wide); }
+        dx = width(o) - before;
+      }
+      for (const i of plan.blank) {
+        if (plan.inplace && i === plan.inplace.index) continue;
+        const o = textObj(i);
+        if (o) blank(o);
+      }
+      if (Math.abs(dx) > 0.01) {
+        for (const i of plan.shift) {
+          const o = textObj(i);
+          if (o) p.FPDFPageObj_Transform(o, 1, 0, 0, 1, dx, 0);
+        }
+      }
+      if (!p.FPDFPage_GenerateContent(page)) throw new Error('FPDFPage_GenerateContent failed.');
+      return { bytes: saveDoc(p, doc), residual, dx };
+    });
+  } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (msg === 'unreachable' || e instanceof WebAssembly.RuntimeError) {
       modulePromise = null;
