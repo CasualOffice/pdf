@@ -11,9 +11,18 @@ Apache-2.0.
 
 ## Install
 
+**Not on npm yet.** The package is built and tested in CI, but the first npm release
+hasn't been published. Until it is, pack it from the repository and install the tarball:
+
 ```sh
-npm install @casualoffice/pdf react react-dom yjs @hocuspocus/provider
+git clone --recurse-submodules https://github.com/CasualOffice/pdf.git && cd pdf
+pnpm install
+pnpm -C packages/pdf-sdk build && pnpm -C packages/pdf-sdk pack   # casualoffice-pdf-<version>.tgz
+# in your app:
+npm install /path/to/casualoffice-pdf-<version>.tgz react react-dom yjs @hocuspocus/provider
 ```
+
+Once it is published, that becomes `npm install @casualoffice/pdf react react-dom yjs @hocuspocus/provider`.
 
 Peer dependencies: `react` and `react-dom` 18 or 19, `yjs` 13 (the editing overlay
 uses a Yjs document even without collaboration), and `@hocuspocus/provider` 2 (it
@@ -52,7 +61,7 @@ CSS imports, which Vite, Next.js and webpack with `css-loader` all do).
 
 The package is ESM-only. WebAssembly, fonts and Web Workers are separate files that
 the code loads with `new URL('./file', import.meta.url)`, the standard pattern your
-bundler copies into its output. Tested on every release with:
+bundler copies into its output. Each packed build is tested in CI (`tools/sdk-consumers`) with:
 
 | Toolchain | Extra config |
 |---|---|
@@ -134,8 +143,10 @@ typed list.
 | `/page-furniture` | Watermark, header/footer, Bates numbers, page numbers. |
 | `/extract` | Text extraction helpers. |
 | `/ocr` | On-device OCR (PaddleOCR PP-OCRv5 on onnxruntime-web, in a worker) + invisible text layer. Models (~21 MB, Apache-2.0) download on first use from Hugging Face and are cached. |
+| `/ocr/convert` | Scan → editable PDF: analyze pages (straighten, orient, recognize, layout) and rebuild them as a born-digital PDF, keep the scan's look with editable words, or add a searchable layer. |
+| `/convert` | Office / PDF/A conversion client: `probeDesktop`, `probeService`, `desktopBackend` (LibreOffice through the desktop bridge), `serviceBackend` (a self-hosted `services/convert`), `pdfToExcel` (on device), validation-report helpers. |
 | `/ai` | "Ask this PDF" panel, tool bridge, retrieval, PII detection. Bring your own transport. |
-| `/tools/*` | `split`, `split-more`, `pages-mix`, `rotate`, `crop`, `flatten`, `sanitize`, `compress`, `security`, `password-strength`, `compare`, `layout`, `print`, `render`, `pdf-to-images`, `images-to-pdf`, `scan`, `attachments`, `bundled-fonts`, `pageedit-util`. |
+| `/tools/*` | Pure-bytes tool engines: `split`, `split-more`, `pages-mix`, `rotate`, `crop`, `flatten`, `sanitize`, `compress`, `security`, `password-strength`, `compare`, `layout`, `print`, `render`, `pdf-to-images`, `images-to-pdf`, `scan`, `attachments`, `bundled-fonts`, `pageedit-util`, `extract-tables` (tables → CSV / Markdown), `batch` (run tools / Actions over many files, worker pool), `batch-steps` (`runBatchStep`, one step by tool id), `zip-store` (dependency-free STORE ZIP writer). |
 
 Every subpath is its own chunk, so import them lazily (`await import('@casualoffice/pdf/sign')`)
 to keep them off your initial load.

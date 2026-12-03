@@ -1,6 +1,6 @@
 # Casual PDF — marketing site (`apps/site`)
 
-Static one-page site in the **CasualOffice family design system** (the same as
+Static site (home page, `/tools/`, one landing page per tool, `404.html`) in the **CasualOffice family design system** (the same as
 seal/canvas/calc.casualoffice.org): `src/styles/tokens.css` + `family.css` are copied
 from OpenCanvas `site/assets/` (Apache-2.0, same org) with the accent set to Casual PDF
 blue; `story.css` is OpenCalc's stepped hero story re-cast as a PDF demo; `illus.css`
@@ -30,10 +30,22 @@ Theme: follows the OS (`prefers-color-scheme`) until the visitor uses the toggle
   robots, canonical, hreflang, Open Graph, Twitter card, and **JSON-LD**
   (`Organization`, `WebSite`, `SoftwareApplication` with `featureList`,
   `FAQPage` mirroring the visible FAQ);
-- writes **`sitemap.xml`** (with image entries), **`robots.txt`** (points at the
-  sitemap; crawlers incl. AI allowed), **`llms.txt`** (plain-text, quotable
-  product summary + limits + FAQ for generative engines) and
-  **`site.webmanifest`**.
+- writes **`sitemap.xml`** (with image entries; `lastmod` = the last commit that
+  touched that page's source: `App.tsx`/`seo.ts` for the home page, the page's own
+  entry in `tool-pages.ts` via `git blame`, so CI must check out full history),
+  **`robots.txt`** (points at the sitemap; crawlers incl. AI allowed),
+  **`llms.txt`** (plain-text, quotable product summary + where things run + limits +
+  FAQ for generative engines), **`site.webmanifest`** and **`404.html`** (noindex);
+- resolves the **desktop download** once per build from the GitHub releases API
+  (`desktop-v*` tags; `GITHUB_TOKEN` optional, `OFFLINE=1` skips it). Visitors'
+  browsers never call GitHub; with no release the page says "Coming soon".
+
+Tool pages come from `src/tool-pages.ts`. A page with `runsOn: 'converter'` (Office
+and PDF/A conversion, validation) says up front that it needs the desktop app or a
+self-hosted conversion server, and its privacy card changes accordingly. Shared
+wording lives in `seo.ts`: `CONVERSION`, `COLLAB` and `LIMITS` are the only place
+those statements are written (`test/seo.test.mjs` fails on a contradicting
+"no conversion" claim or a repeated FAQ answer).
 
 `src/seo.ts` is the single source of truth (copy, keywords, features, FAQ) —
 keep it true to the shipped product (see the root `README.md` and
@@ -51,6 +63,7 @@ root `README.md` references these files directly; don't copy them elsewhere.
 ```sh
 pnpm build:web
 node apps/site/scripts/make-showcase-pdf.mjs apps/web/dist/rental-agreement.pdf
+# (the same document is the editor's "Try sample": apps/web/public/sample.pdf)
 cp tools/render-parity/fixtures/scanned.pdf apps/web/dist/
 (cd tools/render-parity && npm install)          # playwright-core + sharp
 node apps/site/scripts/capture-shots.mjs         # or: … capture-shots.mjs tools sign
@@ -58,7 +71,9 @@ node apps/site/scripts/capture-shots.mjs         # or: … capture-shots.mjs too
 # srcset variants (sharp resize to 1440 px wide).
 ```
 
-`public/og.png` (1200×630) is a crop of `shots/editor.webp`.
+`public/og.png` (1200×630) is a crop of `shots/editor.webp`. Tool pages use one
+social card per category, `public/og/<category>.png`, made by
+`node apps/site/scripts/make-og.mjs` (falls back to `og.png` when missing).
 
 ## Deploying
 
