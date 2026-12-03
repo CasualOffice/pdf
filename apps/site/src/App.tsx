@@ -71,7 +71,7 @@ import {
   Table,
 } from 'lucide-react';
 
-import { EDITOR_URL, FAQ, RELEASES_URL, REPO_URL, SISTERS } from './seo';
+import { CONVERSION, EDITOR_URL, FAQ, LIMITS, RELEASES_URL, REPO_URL, SISTERS } from './seo';
 import { TOOL_PAGES, toolHref } from './tool-pages';
 
 export const BASE = import.meta.env.BASE_URL;
@@ -125,6 +125,7 @@ const NAV: [string, string][] = [
   ['Sign', `${BASE}sign-pdf/`],
   ['Redact', `${BASE}redact-pdf/`],
   ['Desktop & SDK', `${BASE}#run`],
+  ['Docs', `${REPO_URL}/tree/main/docs`],
   ['FAQ', `${BASE}#faq`],
 ];
 
@@ -370,9 +371,9 @@ function Hero() {
     <section className="hero hero--split" aria-labelledby="hero-h">
       <div className="wrap hero-grid">
         <div className="hero-copy">
-          <a className="release-pill" href="#features">
-            <b>New</b>
-            <span>A new editor layout: All tools panel, quick tools, right-click menus</span>
+          <a className="release-pill" href="#tools">
+            <b>Dec 2026</b>
+            <span>PDF to Excel, table extraction, batch processing and scan to editable</span>
             <I icon={ArrowRight} size={14} />
           </a>
           <h1 id="hero-h">
@@ -381,7 +382,7 @@ function Hero() {
           <p className="lede">
             Casual PDF is a free, open-source PDF editor for your browser and desktop. Mark up, fill
             and create forms, sign verifiably, redact for real, make scans searchable,
-            and split, compress or convert, all on your own machine.
+            split, compress and pull tables into Excel, all on your own machine.
           </p>
           <div className="cta-row">
             <a className="btn btn-primary" href={EDITOR_URL}>
@@ -455,9 +456,10 @@ function What() {
           <h2 id="what-h">What is Casual PDF?</h2>
           <p data-answer="">
             Casual PDF is a free, open-source PDF editor and an alternative to Adobe Acrobat for everyday work. It reads,
-            annotates, fills, signs, redacts, OCRs, splits, merges, compresses and converts PDFs, and it does that on your
-            device: in the browser through WebAssembly or natively in the desktop app, with the same PDFium engine on
-            both. Your files are not uploaded to a conversion server.
+            annotates, fills, signs, redacts, OCRs, splits, merges and compresses PDFs, and it does that on your device: in
+            the browser through WebAssembly or natively in the desktop app, with the same PDFium engine on both. Your files
+            are not uploaded. Word and PDF/A conversion is the one exception: it needs the desktop app or a converter you
+            host yourself.
           </p>
         </div>
       </div>
@@ -508,7 +510,7 @@ function Features() {
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
               [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself. Save, then fill it right away.'],
-              [Type, 'Quick text edits', 'Fix a typo or a value in place, in the document’s own embedded font. Angle, spacing, outline, opacity, underlines and layering stay exactly as they were.'],
+              [Type, 'Quick text edits', 'Fix a typo or a value on one line, in place. The document’s own font is kept when it is embedded and has the letters you type; otherwise a matching font is used, and the editor tells you.'],
               [Image, 'Edit images', 'Move, resize, crop, rotate, flip, replace or delete the pictures already in a PDF, or save one out as its original file.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
               [Link2, 'Links and bookmarks', 'Turn text or any area into a link to a website, a page or an email address. Build a nested bookmark outline by dragging. Both are saved in the file.'],
@@ -549,7 +551,7 @@ function Sign() {
               [PenLine, 'Visible signatures', 'Draw or type your signature and place it on the page.'],
               [KeyRound, 'Certify with your own ID', 'Use your .p12 or .pfx certificate, read in the browser and never uploaded, or a generated self-signed one.'],
               [ShieldCheck, 'Verify any signed PDF', 'The signature badge opens a report: document intact since signing, signature valid, who the certificate names, and a plain warning when it is self-signed.'],
-              [Users, 'Request signatures', 'Send a document to the people who need to sign it.'],
+              [Users, 'Request signatures', 'In a co-editing session (it needs a collaboration server), ask the people in the room to sign in order; an audit page is added. Nothing is emailed.'],
             ]}
           />
         </div>
@@ -778,7 +780,11 @@ export function IllusCompare() {
 
 function Tools() {
   const more: [IconT, string, string, string][] = [
-    [Layers, 'Batch processing', 'Run a tool, or an Action like OCR → Compress → Page numbers → Protect, on a whole folder of PDFs. Download one ZIP.', 'batch'],
+    [Layers, 'Batch processing', 'Run a tool, or an Action like OCR → Compress → Page numbers → Protect, on many PDFs at once. Download one ZIP.', 'batch-pdf'],
+    [Table, 'PDF to Excel', 'Rebuild the text of each page as spreadsheet cells, on your device.', 'pdf-to-excel'],
+    [Table, 'Extract tables', 'Find tables, with or without ruling lines, and save them as CSV or Markdown.', 'extract-tables-from-pdf'],
+    [ScanText, 'Scan to editable', 'Turn a scan or a photo of a page into a real digital document with editable text.', 'scan-to-editable-pdf'],
+    [FileText, 'Word and PDF/A', 'Word, Excel and PowerPoint to and from PDF, and PDF/A, with the desktop app or your own converter.', 'pdf-to-word'],
     [Combine, 'Merge PDFs', 'Insert another PDF’s pages into the one you have open, or merge a whole batch into one.', 'merge-pdf'],
     [Camera, 'Scan to PDF', 'Photograph paper with your camera: edges found, pages straightened and cleaned up, optionally searchable.', 'scan-to-pdf'],
     [Image, 'Images to PDF', 'Turn JPG, PNG or WebP images into one PDF, or one per image.', 'jpg-to-pdf'],
@@ -794,18 +800,18 @@ function Tools() {
     [Files, 'Remove blank pages', 'Find empty scan backs with a preview and a sensitivity slider.', 'remove-blank-pages'],
     [Combine, 'Alternate & mix', 'Fix a double-sided scan’s page order, or interleave two PDFs.', 'alternate-mix-pdf'],
     [Bookmark, 'Attachments', 'See, save, add and delete files embedded in the PDF.', 'pdf-attachments'],
-    [Stamp, 'Watermark, header & Bates', 'Stamp text across pages, add headers, footers and Bates numbers.', 'watermark-pdf'],
+    [Stamp, 'Watermark & numbering', 'Stamp text across pages, add headers, footers and Bates numbers.', 'watermark-pdf'],
   ];
   return (
     <section className="section" id="tools" aria-labelledby="tools-h">
       <div className="wrap">
         <div className="sec-head reveal">
-          <span className="eyebrow eyebrow--dot">New · Tools hub</span>
-          <h2 id="tools-h">Split, merge, compress, convert. Every PDF tool in one place.</h2>
+          <span className="eyebrow eyebrow--dot">All tools</span>
+          <h2 id="tools-h">Split, merge, compress, convert. The PDF tools, in one panel.</h2>
           <p>
-            Every tool sits in the All tools panel, grouped the way you think about the job. Each one runs on this device, shows its progress, can be
-            cancelled, and explains errors in plain words. Batch mode runs a tool, or a saved Action of up to five steps, on many files at once. Office and PDF/A conversion run in the desktop app or on a conversion server you host
-            yourself, and each tool tells you which one before it starts.
+            Every tool sits in the All tools panel, grouped by job. Each one shows its progress, can be cancelled and
+            explains errors in plain words. Batch mode runs a tool, or a saved Action of up to five steps, on many files at
+            once. {CONVERSION} Each conversion tool says where it will run before it starts.
           </p>
         </div>
         <div className="bento">
@@ -844,7 +850,7 @@ function Tools() {
               <I icon={icon} />
               <span>
                 <b>
-                  <a href={slug === 'batch' ? `${EDITOR_URL}?tool=batch` : toolHref(slug, BASE)}>{t}</a>
+                  <a href={toolHref(slug, BASE)}>{t}</a>
                 </b>
                 {d}
               </span>
@@ -891,7 +897,7 @@ function Ocr() {
             items={[
               [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with Convert to editable and Make searchable offers.'],
               [FileText, 'Recreate as digital', 'Perspective, rotation, skew and page order fixed; paragraphs re-flow; words the recogniser is unsure of are flagged for review.'],
-              [Table, 'Tables out, as data', 'Tables are found even without ruling lines, rebuilt as real cells, and exported as CSV or Markdown — from scans and from digital PDFs.'],
+              [Table, 'Tables out, as data', 'Tables are found even without ruling lines, rebuilt as real cells, and exported as CSV or Markdown, from scans and from digital PDFs.'],
               [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
               [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
               [Camera, 'Scan paper too', 'Scan to PDF uses your camera or photos, straightens each page and can make the result searchable in one step.'],
@@ -969,8 +975,9 @@ function Together() {
           <span className="eyebrow eyebrow--dot">Co-editing and Ask AI</span>
           <h2 id="together-h">Work on it together, when you choose to.</h2>
           <p>
-            Solo is the default and stays on your machine. Start a session and others join from a link: annotations,
-            comments and suggestions sync live.
+            Solo is the default and stays on your machine. With a collaboration server that you or your team runs, start a
+            session and others join from a link: annotations, comments and suggestions sync live. The public web editor
+            has no such server, so there it works solo.
           </p>
           <Points
             items={[
@@ -998,27 +1005,27 @@ function Why() {
     <section className="section-tight section-alt" id="why" aria-labelledby="why-h">
       <div className="wrap">
         <div className="sec-head reveal">
-          <span className="eyebrow eyebrow--dot">Why it matters</span>
-          <h2 id="why-h">Three ideas, in plain words.</h2>
+          <span className="eyebrow eyebrow--dot">How it is built</span>
+          <h2 id="why-h">One engine, an untouched original, your own device.</h2>
         </div>
         <ul className="why reveal">
           <li>
             <span className="term">PDFium everywhere</span>
             <h3>One engine, the same pages</h3>
             <p>The browser runs PDFium compiled to WebAssembly; the desktop app runs the same engine natively. A page renders the same on both, and a test checks it.</p>
-            <p className="so">So: what you see is what you send.</p>
+            <p className="so">The page you check is the page the other person sees.</p>
           </li>
           <li>
             <span className="term">Overlay, not rewrite</span>
             <h3>The original stays intact</h3>
             <p>Annotations, comments and form values sit on top of the file’s pages, and signing appends an incremental update instead of rewriting the bytes.</p>
-            <p className="so">So: signatures stay checkable and nothing is lost on save.</p>
+            <p className="so">Signatures stay checkable, and saving loses nothing.</p>
           </li>
           <li>
             <span className="term">On-device</span>
-            <h3>No conversion server</h3>
-            <p>Opening, editing, signing, redaction, OCR and the tools all run on your machine. Data leaves only if you start a co-editing session or use Ask AI.</p>
-            <p className="so">So: private documents stay private.</p>
+            <h3>No upload</h3>
+            <p>Opening, editing, signing, redaction, OCR and the tools run on your machine. Data leaves only for a co-editing session, Ask AI, or a converter you host, and only when you start one.</p>
+            <p className="so">A private document stays on your computer.</p>
           </li>
         </ul>
       </div>
@@ -1054,15 +1061,16 @@ function Run() {
                   Desktop
                 </b>
                 <span>
-                  A standalone Casual PDF app for Windows, macOS and Linux (Tauri 2): works offline, opens .pdf files
-                  natively, saves atomically, recovers after a crash and updates itself. Also built into the{' '}
-                  <a href="https://github.com/CasualOffice/desktop">Casual Office desktop app</a>.{' '}
                   <span id="download" data-desktop-download>
-                    <span data-dl-soon>Desktop downloads are coming soon.</span>
+                    <strong data-dl-soon>Coming soon.</strong>
                     <a data-dl-ready hidden href={RELEASES_URL}>
-                      Download for Windows, macOS or Linux
+                      Download for Windows, macOS or Linux.
                     </a>
-                  </span>
+                  </span>{' '}
+                  A Casual PDF app for Windows, macOS and Linux (Tauri 2), built from this repository: it works offline,
+                  opens .pdf files natively, saves atomically and recovers after a crash, and it runs Office and PDF/A
+                  conversion with LibreOffice on your computer. It is also part of the{' '}
+                  <a href="https://github.com/CasualOffice/desktop">Casual Office desktop app</a>.
                 </span>
               </li>
               <li>
@@ -1072,7 +1080,7 @@ function Run() {
                 </b>
                 <span>
                   A React component, <code>@casualoffice/pdf</code>, with entry points for signing, verification, redaction,
-                  OCR and the tools.
+                  OCR and the tools. Coming to npm; today you build it from the repository or install a packed tarball.
                 </span>
               </li>
             </ul>
@@ -1097,9 +1105,9 @@ function Run() {
                   <span className="c-str">"edit"</span>
                   {'\n  onEdited={() => setDirty(true)}\n/>'}
                   {'\n\n'}
-                  <span className="c-cmt">{'// Consumed from source in the monorepo today;'}</span>
+                  <span className="c-cmt">{'// Not on npm yet: pnpm -C packages/pdf-sdk pack,'}</span>
                   {'\n'}
-                  <span className="c-cmt">{'// a published npm build is planned.'}</span>
+                  <span className="c-cmt">{'// then install the .tgz it writes.'}</span>
                 </code>
               </pre>
             </div>
@@ -1120,27 +1128,11 @@ function Limits() {
             Honest limits
           </h2>
           <ul>
-            <li>
-              <strong>Text editing is for quick fixes.</strong> It changes one line at a time and does not reflow paragraphs;
-              PDF is not a word-processor format. A letter the document’s embedded font never included is drawn in the
-              closest available face, and the editor tells you which letters.
-            </li>
-            <li>
-              <strong>Self-signed signatures say so.</strong> They are cryptographically valid, but no authority vouches for
-              the name. Use your own certificate for a trusted identity.
-            </li>
-            <li>
-              <strong>Restrict permissions is not a lock.</strong> It limits printing, copying and editing in compliant
-              readers; use Protect with password to stop someone opening the file.
-            </li>
-            <li>
-              <strong>No Word, Excel or PowerPoint conversion.</strong> Those need a server, and Casual PDF does not send your
-              files to one.
-            </li>
-            <li>
-              <strong>Ask AI is not in the public web editor.</strong> It needs the desktop app’s local model or a
-              collaboration server your team configures.
-            </li>
+            {LIMITS.map((l) => (
+              <li key={l.head}>
+                <strong>{l.head}</strong> {l.text}
+              </li>
+            ))}
           </ul>
         </div>
       </div>
@@ -1154,7 +1146,7 @@ function Faq() {
       <div className="wrap faq-grid">
         <div className="sec-head flush reveal">
           <span className="eyebrow eyebrow--dot">FAQ</span>
-          <h2 id="faq-h">Questions, answered.</h2>
+          <h2 id="faq-h">Frequently asked questions</h2>
           <p>
             Something missing? <a href={`${REPO_URL}/issues`}>Ask on GitHub</a>.
           </p>
@@ -1205,8 +1197,8 @@ function Closing() {
 export function Footer() {
   const cols: [string, [string, string][]][] = [
     ['Product', [['Open the editor', EDITOR_URL], ['Features', `${BASE}#features`], ['Edit PDF', toolHref('edit-pdf', BASE)], ['Sign PDF', toolHref('sign-pdf', BASE)], ['Redact PDF', toolHref('redact-pdf', BASE)], ['OCR PDF', toolHref('ocr-pdf', BASE)], ['FAQ', `${BASE}#faq`]]],
-    ['Tools', [['All PDF tools', `${BASE}tools/`], ['Batch processing', `${EDITOR_URL}?tool=batch`], ['Merge PDF', toolHref('merge-pdf', BASE)], ['Split PDF', toolHref('split-pdf', BASE)], ['Compress PDF', toolHref('compress-pdf', BASE)], ['PDF to JPG', toolHref('pdf-to-jpg', BASE)], ['Protect PDF', toolHref('protect-pdf', BASE)], ['Compare PDF', toolHref('compare-pdf', BASE)]]],
-    ['Source', [['GitHub', REPO_URL], ['Licence (Apache-2.0)', `${REPO_URL}/blob/main/LICENSE`], ['Architecture', `${REPO_URL}/blob/main/docs/ARCHITECTURE.md`], ['Report an issue', `${REPO_URL}/issues`]]],
+    ['Tools', [['All PDF tools', `${BASE}tools/`], ['Batch processing', toolHref('batch-pdf', BASE)], ['Merge PDF', toolHref('merge-pdf', BASE)], ['Split PDF', toolHref('split-pdf', BASE)], ['Compress PDF', toolHref('compress-pdf', BASE)], ['PDF to Excel', toolHref('pdf-to-excel', BASE)], ['PDF to Word', toolHref('pdf-to-word', BASE)], ['Compare PDF', toolHref('compare-pdf', BASE)]]],
+    ['Source', [['GitHub', REPO_URL], ['Docs', `${REPO_URL}/tree/main/docs`], ['SDK', `${REPO_URL}/tree/main/packages/pdf-sdk#readme`], ['Roadmap', `${REPO_URL}/blob/main/docs/ROADMAP.md`], ['Releases', `${REPO_URL}/releases`], ['License (Apache-2.0)', `${REPO_URL}/blob/main/LICENSE`], ['Report an issue', `${REPO_URL}/issues`]]],
     ['CasualOffice', SISTERS.map((s) => [s.name, s.url] as [string, string])],
   ];
   return (

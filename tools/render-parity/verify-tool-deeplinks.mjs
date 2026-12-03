@@ -85,6 +85,34 @@ const EXPECT = {
   compare: hub('Compare'),
   protect: hub('Protect with password'),
   unlock: hub('Unlock PDF', null),
+  batch: hub('Batch process', null),
+  'office-to-pdf': hub('Word/Excel/PowerPoint to PDF', null),
+  'pdf-to-office': hub('PDF to Word/Excel/PowerPoint'),
+  'pdf-to-pdfa': hub('Convert to PDF/A'),
+  'validate-pdf': hub('Validate PDF/A / accessibility'),
+  // Tools that read the document as soon as they open: they must get it (not "No document is open").
+  'extract-tables': {
+    src: 'multi.pdf',
+    check: async (p) => {
+      await dialog('Extract tables')(p);
+      await p.waitForFunction(() => { const b = document.querySelector('[data-testid=xtables-start]'); return b && !b.disabled; }, null, { timeout: 20000 });
+    },
+  },
+  'scan-to-editable': {
+    src: 'scanned.pdf',
+    check: async (p) => {
+      await dialog('Convert scan to editable PDF')(p);
+      await p.waitForFunction(() => { const d = document.querySelector('[role=dialog]')?.textContent ?? ''; return d.includes('Recreate as digital document') && !d.includes('No document is open'); }, null, { timeout: 20000 });
+    },
+  },
+  // Alias of PDF to Office that starts on Excel (the site's /pdf-to-excel/ page).
+  'pdf-to-excel': {
+    src: 'multi.pdf',
+    check: async (p) => {
+      await dialog('PDF to Word/Excel/PowerPoint')(p);
+      await p.waitForFunction(() => [...document.querySelectorAll('[role=dialog] input[type=radio]')].some((r) => r.checked && /Excel/.test(r.closest('label')?.textContent ?? '')), null, { timeout: 10000 });
+    },
+  },
   // Editor tools
   sign: { src: 'multi.pdf', check: dialog('Add a signature') },
   organize: { src: 'multi.pdf', check: dialog('Organize pages') },
@@ -149,12 +177,14 @@ try {
   }
 
   // ── 3. No document yet: the welcome screen says what the link is for ─────
-  for (const [id, name] of [['split', 'Split PDF'], ['sign', 'Add a signature']]) {
+  for (const [id, name] of [['split', 'Split PDF'], ['sign', 'Add a signature'], ['extract-tables', 'Extract tables'], ['scan-to-editable', 'Convert scan to editable PDF']]) {
     const { ctx, page } = await fresh();
     try {
       await page.goto(`${base}/?tool=${id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       const prompt = page.locator('[data-testid="deeplink-prompt"]');
       await prompt.waitFor({ timeout: 15000 });
+      await page.waitForTimeout(500);
+      assert((await page.getByRole('dialog').count()) === 0, `?tool=${id} without a PDF: no tool opens before a document is chosen`);
       assert(/open a PDF to start/.test(await prompt.textContent()), `?tool=${id} without a PDF: the welcome screen asks for one (“${(await prompt.textContent()).trim()}”)`);
       await page.getByTestId('open-file-input').setInputFiles(join(here, 'fixtures/multi.pdf'));
       await dialog(name)(page);

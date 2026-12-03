@@ -8,6 +8,7 @@
  */
 import { useState } from 'react';
 import type { ToolDef, ToolPanelProps } from './types';
+import { takePreset } from './session';
 import { useToolRun, CancellableProgress, formatBytes } from './run-ui';
 import { useBackends, WhereItRuns, EnableConversion, ServiceSettings, Checking, phaseLabel, convertErrorMessage } from './convert-ui';
 
@@ -29,7 +30,7 @@ interface Result { bytes: Uint8Array; fileName: string; target: Target; note?: s
 
 function PdfToOfficePanel({ ctx, signal, setBusy }: ToolPanelProps) {
   const backends = useBackends();
-  const [target, setTarget] = useState<Target>('docx');
+  const [target, setTarget] = useState<Target>(() => { const p = takePreset(); return p === 'xlsx' || p === 'pptx' ? p : 'docx'; });
   const run = useToolRun<Result>(signal, setBusy, 'The document couldn’t be converted.');
   const backend = target === 'xlsx' ? null : backends.pick('from-pdf', target);
   const info = TARGETS.find((t) => t.id === target)!;
