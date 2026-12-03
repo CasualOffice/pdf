@@ -16,7 +16,7 @@ import '@fontsource-variable/source-sans-3';
 // once, before app styles, so component vars resolve. There is no ThemeProvider;
 // dark mode is opt-in via data-theme="dark" on an ancestor.
 import '@schnsrw/design-system/tokens.css';
-import './theme.css'; // Signal theme tokens (after design-system, before app styles)
+import '@casualoffice/pdf/theme.css'; // SDK theme tokens (after design-system, before app styles)
 import './styles.css';
 import { App } from './App';
 import { installTooltips } from './tooltip';

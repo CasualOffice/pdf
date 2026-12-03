@@ -3,7 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "types": ["node", "react", "react-dom"],
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "customConditions": ["@casualoffice/source"]
   },
   "include": ["src", "vite.config.ts"]
 }

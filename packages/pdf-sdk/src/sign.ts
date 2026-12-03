@@ -222,11 +222,18 @@ export async function signPdfWithP12(
   passphrase: string,
   opts: { signerName?: string; reason?: string; location?: string; contactInfo?: string } = {},
 ): Promise<Uint8Array> {
-  const [{ plainAddPlaceholder }, signpdfMod, { P12Signer }] = await Promise.all([
+  const [placeholderMod, signpdfMod, signerMod] = await Promise.all([
     import('@signpdf/placeholder-plain'),
     import('@signpdf/signpdf'),
     import('@signpdf/signer-p12'),
   ]);
+  // These are CJS packages: depending on the bundler's interop (Vite, esbuild —
+  // the published dist —, webpack, raw Node) their exports arrive either as named
+  // bindings or only under `default`. Accept both.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cjs = <T,>(m: any, name: string): T => (m[name] ?? m.default?.[name]) as T;
+  const plainAddPlaceholder = cjs<typeof import('@signpdf/placeholder-plain').plainAddPlaceholder>(placeholderMod, 'plainAddPlaceholder');
+  const P12Signer = cjs<typeof import('@signpdf/signer-p12').P12Signer>(signerMod, 'P12Signer');
   // Construct a signer from the SignPdf class — resolves across ESM/CJS interop
   // (the browser bundle vs raw Node, where the ready instance is buried).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

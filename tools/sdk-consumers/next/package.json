@@ -1,0 +1,15 @@
+{
+  "name": "sdk-consumer-next",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@casualoffice/pdf": "file:__TARBALL__",
+    "next": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "yjs": "^13.6.21"
+  }
+}

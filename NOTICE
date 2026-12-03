@@ -6,8 +6,8 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 It builds on third-party open source under permissive licenses, including
 (non-exhaustive): PDFium (Apache-2.0/BSD-3), EmbedPDF (MIT), pdf-lib (MIT),
 pdfium-render (Apache-2.0/MIT), lopdf (MIT), @signpdf/signpdf (MIT),
-node-forge (BSD-3), buffer (MIT), fflate (MIT), Yjs (MIT), and Hocuspocus (MIT). See docs/RESEARCH.md
-node-forge (BSD-3), buffer (MIT), jpeg-js (BSD-3), Yjs (MIT), and Hocuspocus (MIT). See docs/RESEARCH.md
+node-forge (BSD-3), buffer (MIT), fflate (MIT), jpeg-js (BSD-3), onnxruntime-web (MIT),
+Yjs (MIT), and Hocuspocus (MIT). See docs/RESEARCH.md
 for the full dependency/license inventory. No (A)GPL components are included.
 
 Editor UI icons are Adobe Spectrum 2 workflow icons (path data taken from
@@ -50,6 +50,10 @@ application), each covering just the glyphs its test uses:
     (OFL-1.1/Apache-2.0, Copyright The Roboto Project Authors), Latin only.
 
 Font subsetting/embedding uses @pdf-lib/fontkit (MIT).
+
+The npm package @casualoffice/pdf bundles third-party code into dist/; its
+THIRD_PARTY_LICENSES.md (generated at build time from the bundler metafile)
+lists every bundled package with its full licence text.
 
 The marketing website (apps/site) bundles the Geist and Geist Mono typefaces
 (Copyright 2023 Vercel, in collaboration with basement.studio; SIL Open Font
