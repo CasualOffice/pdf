@@ -918,6 +918,32 @@ button.appbar__sigstatus:focus-visible {
   cursor: pointer;
 }
 
+/* ── Print dialog ────────────────────────────────────────────────────────── */
+.printdlg { max-height: calc(100vh - 2rem); overflow-y: auto; }
+.printdlg__row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.printdlg__range { align-items: center; }
+.printdlg__range input[type='text'] { margin-top: 0; }
+.printdlg__range input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  height: 2.125rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--color-border, #d8dce4);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface, #fff);
+  color: var(--color-text, #111);
+  font: 400 0.875rem/1 var(--font-sans, system-ui, sans-serif);
+}
+.printdlg__range input[aria-invalid='true'] { border-color: var(--color-danger, #e5484d); }
+.printdlg__range input[type='text']:focus-visible { outline: 2px solid var(--color-focus-ring, #4658ff); outline-offset: 1px; }
+.printdlg__check { margin: 0.25rem 0 0.5rem; }
+.printdlg__summary {
+  margin: 0.25rem 0 0;
+  color: var(--color-text-secondary, #555);
+  font: 500 0.8125rem/1.4 var(--font-sans, system-ui, sans-serif);
+}
+@media (max-width: 30rem) { .dialog--form.printdlg { width: calc(100vw - 2rem); } }
+
 /* ── Share (co-editing) dialog ───────────────────────────────────────────── */
 .share__warn {
   margin: 0 0 0.25rem;

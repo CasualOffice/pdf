@@ -88,6 +88,10 @@ Every required feature mapped to **what we reuse / which OSS provides it / what 
 ### Export / print / download
 - **Reuse:** desktop native webview print-to-PDF (`export_pdf` in shell). Web: worker flatten + download.
 - **Gates:** UX-F2, UX-F3.
+- **Shipped (2026-12-03): Print with options.** Dialog (all / current page / range · 1, 2 or 4 per sheet · fit to A4/Letter or actual size · comments on/off) → a print-ready PDF built on the device (`@casualoffice/pdf/tools/print`, pdf-lib, reuses `layout.ts` N-up placement; comments + form values flattened in) → browser print via a hidden frame (WebKit/Android: a tab), or the desktop shell's `print_pdf` command when present (falls back to webview print). Also "Save as print-ready PDF". Gate: `verify-phone-read-print.mjs` + `verify-read-print.test.ts`.
+
+### Read aloud
+- **Shipped (2026-12-03):** Web Speech API (`speechSynthesis`) — reads the current page or from the selection, one sentence per utterance, sentence highlighted on the page (from `extract.ts` run rects), continues to the next page; play/pause/stop, speed, voice (remembered per device); plain message when the browser has no voices. View menu, ⌘K, ⌘⇧U, page/text context menus, phone ⋯. On-device voices only.
 
 ### Versioning & autosave / recovery
 - **Reuse:** collab blob host stores immutable versions; desktop crash-recovery sidecars + chunked atomic save.

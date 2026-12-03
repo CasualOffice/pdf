@@ -237,6 +237,7 @@ jobs:
             verify-form-authoring \
             verify-links-bookmarks \
             verify-stamps-shapes \
+            verify-phone-read-print \
             verify-perf; do
             echo "::group::$t"
             node "$t.mjs" || { echo "::error::$t failed"; fail=1; }

@@ -65,6 +65,8 @@ import {
   ZoomOut,
   MousePointerClick,
   Smartphone,
+  Volume2,
+  Printer,
 } from 'lucide-react';
 
 import { EDITOR_URL, FAQ, REPO_URL, SISTERS } from './seo';
@@ -491,7 +493,9 @@ function Features() {
           <Points
             items={[
               [MousePointerClick, 'Right-click menus', 'Context menus on text, annotations, the page and thumbnails, also by long-press and Shift+F10.'],
-              [Smartphone, 'Works on a phone', 'A bottom toolbar, bottom-sheet panels and a page that fits the screen.'],
+              [Smartphone, 'Works on a phone', 'A bottom toolbar with Undo and Redo always in reach, colours one tap away, bottom-sheet panels, and press-and-hold to select text.'],
+              [Volume2, 'Read aloud', 'Listen to a page or from the text you selected, with the sentence highlighted as it is read. Pick the speed and voice; it carries on to the next page.'],
+              [Printer, 'Print with options', 'Print all pages, the current page or a range, 1, 2 or 4 per sheet, fit to paper or actual size, with or without comments.'],
               [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, callouts, freehand ink with an eraser, and images.'],
               [Shapes, 'Shapes', 'Lines, arrows, rectangles, ellipses, polylines, polygons and clouds, with fill, opacity and solid, dashed or cloudy borders.'],
               [Stamp, 'Stamps', 'Approved, Draft, Confidential and more, dynamic stamps with your name and the date, or your own image as a stamp.'],

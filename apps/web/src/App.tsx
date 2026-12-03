@@ -16,6 +16,7 @@ import { TOOLS } from './tools/registry';
 import { toolSession } from './tools/session';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { RestrictDialog, type RestrictPermissions } from './RestrictDialog';
+import { PrintDialog, type PrintChoice } from './PrintDialog';
 import { ShareDialog } from './ShareDialog';
 import { saveSnapshot, loadSnapshot, clearSnapshot, relativeTime, type RecoverySnapshot } from './recovery';
 import { isDesktop } from './desk-bridge-bootstrap';
@@ -110,10 +111,43 @@ const WELCOME_TASKS: { task: TaskId; label: string; hint: string; icon: 'sign' |
 /** Keyboard shortcut reference ("?" or Menu → Keyboard shortcuts). Kept next to
  *  the handlers' owners: app keys here, tool keys in the SDK's TOOLS table. */
 const SHORTCUTS: { title: string; items: [string, string][] }[] = [
-  { title: 'General', items: [['Open', '⌘O'], ['Save / Download', '⌘S'], ['Print', '⌘P'], ['Find', '⌘F'], ['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Shortcuts', '?']] },
+  { title: 'General', items: [['Open', '⌘O'], ['Save / Download', '⌘S'], ['Print', '⌘P'], ['Find', '⌘F'], ['Read aloud', '⌘⇧U'], ['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Shortcuts', '?']] },
   { title: 'Annotations', items: [['Select', 'V'], ['Highlight · Underline', 'H · U'], ['Strike · Squiggly', 'K · G'], ['Pen · Text box · Note', 'D · T · N'], ['Rectangle · Ellipse · Arrow', 'R · O · A'], ['Line · Eraser · Measure distance', 'L · E · M'], ['Copy · Paste · Duplicate', '⌘C · ⌘V · ⌘D'], ['Select all', '⌘A'], ['Nudge (×10 with ⇧)', '← ↑ ↓ →'], ['Delete', '⌫'], ['Cancel / deselect', 'Esc']] },
   { title: 'Organize pages', items: [['Move focus', '← ↑ ↓ →'], ['Select · add · range', 'Space · ⌘-click · ⇧-click'], ['Move selected pages', '⌥ + arrows / drag'], ['Rotate right / left', 'R / ⇧R'], ['Delete selected', '⌫']] },
 ];
+
+/** Print a PDF (blob URL) through a hidden frame: the browser's own PDF viewer
+ *  loads it and opens the system print dialog. Rejects with a plain message if
+ *  the frame never loads (no built-in PDF viewer). */
+function printInFrame(url: string): Promise<void> {
+  document.querySelectorAll('iframe[data-print-frame]').forEach((f) => f.remove());
+  const frame = document.createElement('iframe');
+  frame.dataset.printFrame = 'true';
+  frame.title = 'Print preview';
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+  return new Promise((resolve, reject) => {
+    const fail = window.setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+      reject(new Error('Your browser couldn’t open the print preview. Use Save as print-ready PDF and print it from your PDF reader.'));
+    }, 15_000);
+    frame.onload = () => {
+      window.clearTimeout(fail);
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+        resolve();
+      } catch {
+        reject(new Error('Your browser blocked printing from the page. Use Save as print-ready PDF and print it from your PDF reader.'));
+      }
+      // Keep the frame while the print dialog is open; tidy up later.
+      window.setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 120_000);
+    };
+    frame.src = url;
+    document.body.appendChild(frame);
+  });
+}
 
 /**
  * Professional PDF-editor shell: with a document open, the app's bar merges into
@@ -525,36 +559,64 @@ export function App() {
     setDirty(false);
     setMode('view');
   };
-  // Open a print-ready blob in a new tab so the browser's native print dialog
-  // can be used. Bakes annotations first (same as Download) so annotations
-  // are included. Revokes the URL after 30 s (enough for the browser to load).
-  const printPdf = async () => {
-    if (!src) return;
-    // Print via a browser tab is a web-only path — in the Tauri shell a blob: URL
-    // won't resolve in an external browser and would leak a savable PDF tab that
-    // bypasses native Save. Native print-to-PDF is a follow-up; no-op for now.
-    if (desktop) return;
-    // Open the tab synchronously inside the click gesture — deferring window.open
-    // until after `await getBytes()` puts it outside the gesture, where pop-up
-    // blockers silently block it. We navigate the already-open tab once ready.
-    const win = window.open('', '_blank');
-    if (!win) {
-      alert('Your browser blocked the print tab. Allow pop-ups for this site, or use Download instead.');
-      return;
-    }
+  // Print with options: the dialog's choice → a print-ready PDF built on the
+  // device (pdf-lib, `@casualoffice/pdf/tools/print`) → the browser's print
+  // (a hidden frame) or, in the desktop shell, its native print command.
+  const [printing, setPrinting] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
+  const [printError, setPrintError] = useState<string | null>(null);
+  const openPrint = () => { if (!src) return; setPrintError(null); setPrinting(true); };
+  const buildPrint = async (c: PrintChoice): Promise<Uint8Array> => {
+    let bytes = api.current ? await api.current.getBytes() : null;
+    if (!bytes?.byteLength && src) bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
+    if (!bytes?.byteLength) throw new Error('Couldn’t read the document to print.');
+    const { buildPrintPdf } = await import('@casualoffice/pdf/tools/print');
+    return (await buildPrintPdf(bytes, c)).bytes;
+  };
+  const printName = () => `${(title.trim() || 'document').replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]+/g, '-')}-print.pdf`;
+  const runPrint = async (c: PrintChoice) => {
+    // WebKit (Safari, every iOS browser) and Android can't print a PDF from a
+    // frame: open a tab now, inside the click (pop-up blockers), and show the
+    // PDF there — its own print / share sheet prints it.
+    const ua = navigator.userAgent;
+    const useTab = !desktop && (/iPad|iPhone|iPod|Android/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg/i.test(ua)));
+    const tab = useTab ? window.open('', '_blank') : null;
+    setPrintBusy(true);
+    setPrintError(null);
     try {
-      const bytes = api.current ? await api.current.getBytes() : null;
-      if (bytes) {
-        const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const blob = new Blob([ab], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        win.location.href = url;
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-      } else {
-        win.location.href = src;
+      const bytes = await buildPrint(c);
+      const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      if (desktop && window.__deskApp__) {
+        if (await window.__deskApp__.printPdf(buf)) { setPrinting(false); return; }
       }
-    } catch {
-      win.location.href = src; // fall back to the raw source on a bake failure
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+      if (useTab) {
+        if (!tab) throw new Error('Your browser blocked the print tab. Allow pop-ups for this site, or use Save as print-ready PDF.');
+        tab.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120_000);
+      } else {
+        await printInFrame(url);
+      }
+      setPrinting(false);
+    } catch (e) {
+      tab?.close();
+      setPrintError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPrintBusy(false);
+    }
+  };
+  const savePrint = async (c: PrintChoice) => {
+    setPrintBusy(true);
+    setPrintError(null);
+    try {
+      const bytes = await buildPrint(c);
+      downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), printName());
+      notify('Saved a print-ready copy. The document open here is unchanged.');
+      setPrinting(false);
+    } catch (e) {
+      setPrintError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPrintBusy(false);
     }
   };
 
@@ -848,7 +910,7 @@ export function App() {
   const hostCmd = {
     open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
     download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
-    print: { id: 'print', label: desktop ? 'Print' : 'Print / open in new tab', group: 'File', keys: '⌘P', icon: 'print', disabled: !src || desktop, onSelect: () => void printPdf() },
+    print: { id: 'print', label: 'Print…', group: 'File', keys: '⌘P', icon: 'print', disabled: !src, onSelect: openPrint },
     theme: { id: 'theme', label: 'Dark theme', group: 'View', icon: dark ? 'sun' : 'moon', onSelect: toggleTheme },
     shortcuts: { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Help', keys: '?', icon: 'keyboard', onSelect: () => setShortcuts(true) },
     about: { id: 'about', label: 'About Casual PDF', group: 'Help', icon: 'info', onSelect: () => setAbout(true) },
@@ -929,6 +991,7 @@ export function App() {
         editorItem('outline', 'Outline'),
         editorItem('comments', 'Comments panel'),
         { divider: true },
+        editorItem('read-aloud', 'Read aloud'),
         editorItem('fullscreen', 'Full screen'),
         item(hostCmd.theme, { checked: dark }),
       ],
@@ -976,7 +1039,7 @@ export function App() {
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); openDocument(); }
       else if (k === 's') { e.preventDefault(); void download(); }
-      else if (k === 'p' && !desktop) { e.preventDefault(); void printPdf(); }
+      else if (k === 'p') { e.preventDefault(); openPrint(); }
       else if (k === 'f' && (!isTyping || el.closest('.cpdf__search'))) { e.preventDefault(); api.current?.openSearch(); }
       else if (k === 'z' && !isTyping) {
         // Two-level undo: annotation history first, then document-version undo.
@@ -1299,6 +1362,17 @@ export function App() {
           onSignDocument={signDocument}
           onSignWithOwnCert={(p12, passphrase) => signDocument({ p12, passphrase })}
           busy={signBusy}
+        />
+      )}
+      {printing && (
+        <PrintDialog
+          pageCount={Math.max(1, api.current?.pageCount() ?? 1)}
+          currentPage={(api.current?.currentPageIndex() ?? 0) + 1}
+          busy={printBusy}
+          error={printError}
+          onPrint={(c) => void runPrint(c)}
+          onSave={(c) => void savePrint(c)}
+          onClose={() => setPrinting(false)}
         />
       )}
       {restricting && (

@@ -23,6 +23,10 @@ const OWN_ICONS: Record<string, IconEl[]> = {
   ruler: [['path', { d: 'M2.75 12.75 12.75 2.75l4.5 4.5-10 10zM5.5 10l1.75 1.75M8 7.5l1.25 1.25M10.5 5l1.75 1.75', ...S }]],
   perimeter: [['path', { d: 'M3.25 4.25h13.5v11.5H3.25z', ...S, strokeDasharray: '2.5 2' }], ['circle', { cx: 3.25, cy: 4.25, r: 1.4 }], ['circle', { cx: 16.75, cy: 15.75, r: 1.4 }]],
   camera: [['path', { d: 'M2.75 6.75c0-.83.67-1.5 1.5-1.5h2.1l1.3-1.75h4.7l1.3 1.75h2.1c.83 0 1.5.67 1.5 1.5v8c0 .83-.67 1.5-1.5 1.5H4.25c-.83 0-1.5-.67-1.5-1.5z', ...S }], ['circle', { cx: 10, cy: 10.5, r: 3, ...S }]],
+  play: [['path', { d: 'M6 3.9v12.2a.75.75 0 0 0 1.14.64l9.75-6.1a.75.75 0 0 0 0-1.28L7.14 3.26A.75.75 0 0 0 6 3.9z' }]],
+  pause: [['rect', { x: 4.75, y: 3.5, width: 3.5, height: 13, rx: 0.75 }], ['rect', { x: 11.75, y: 3.5, width: 3.5, height: 13, rx: 0.75 }]],
+  stop: [['rect', { x: 4.5, y: 4.5, width: 11, height: 11, rx: 1.25 }]],
+  speaker: [['path', { d: 'M3 7.75h2.75L10 4.25v11.5l-4.25-3.5H3z', ...S }], ['path', { d: 'M13 7.25a3.75 3.75 0 0 1 0 5.5M15.25 5a7 7 0 0 1 0 10', ...S }]],
   area: [['path', { d: 'M3.25 4.25h13.5v11.5H3.25z', ...S }], ['path', { d: 'M3.25 10 9.5 4.25M3.25 15.75 15 4.25M9 15.75l7.75-7.5', ...S, strokeWidth: 1 }]],
 };
 
@@ -130,7 +134,11 @@ export type IconName =
   | 'perimeter'
   | 'area'
   | 'flip-h'
-  | 'flip-v';
+  | 'flip-v'
+  | 'play'
+  | 'pause'
+  | 'stop'
+  | 'speaker';
 
 interface IconProps {
   name: IconName;

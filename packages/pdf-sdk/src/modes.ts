@@ -152,6 +152,8 @@ export interface CasualPdfApi {
   // ── Read / navigation surface (Phase A0 — the AI DocOps tool bridge) ────────
   /** Total page count, or 0 before the document is ready. */
   pageCount(): number;
+  /** Zero-based index of the page currently in view (0 before the document is ready). */
+  currentPageIndex(): number;
   /** Scroll the viewer to a zero-based page index. */
   gotoPage(pageIndex: number): void;
   /** The document outline/bookmarks, flattened to `{ title, pageIndex, children }`
