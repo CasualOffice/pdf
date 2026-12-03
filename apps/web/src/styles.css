@@ -1349,3 +1349,55 @@ button.appbar__sigstatus:focus-visible {
   .cpdf__head .appbar__avatar,
   .cpdf__head .appbar__logo { display: none; }
 }
+
+/* ── Dialogs: fit short screens; actions never scroll away ─────────────────────
+   Header stays put, the middle scrolls, the action row is sticky at the bottom.
+   `dvh` follows the visible area (phone keyboard / browser bars). */
+.dialog:not(.tools-hub) {
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: app-dialog-in 180ms ease-out;
+}
+.dialog:not(.tools-hub) .signdlg__actions {
+  position: sticky;
+  bottom: -1.75rem;
+  z-index: 2;
+  margin-bottom: -1.75rem;
+  padding: 0.625rem 0 max(1.75rem, env(safe-area-inset-bottom));
+  background: var(--color-surface-raised, #fff);
+  box-shadow: 0 -1px 0 var(--color-divider, #e8e8e8);
+}
+.tools-hub {
+  max-height: min(44rem, calc(100vh - 1.5rem));
+  max-height: min(44rem, calc(100dvh - 1.5rem));
+  animation: app-dialog-in 180ms ease-out;
+}
+.tools-hub__panel { flex: 1; min-height: 0; padding-bottom: 0; }
+.tools-hub__panel > .cpdf__guide { padding: 0 0 var(--space-3, 0.75rem); }
+.tools-hub__panel .tool-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex-wrap: wrap;
+  padding: var(--space-3, 0.75rem) 0 max(var(--space-3, 0.75rem), env(safe-area-inset-bottom));
+  background: var(--color-surface-raised, #fff);
+  box-shadow: 0 -1px 0 var(--color-divider, #e8e8e8);
+}
+.tools-hub__panel .tool-panel { padding-bottom: 0; }
+.tools-hub__body .cpdf__empty { min-height: 14rem; }
+.welcome__dropzone .cpdf-illus { margin-bottom: 0.25rem; }
+@keyframes app-dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
+@media (max-width: 40rem) {
+  .tools-hub { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; }
+  .tools-hub__local { display: none; }
+}
+@media (max-height: 760px) {
+  .tools-hub__head { padding-top: var(--space-2, 0.5rem); padding-bottom: var(--space-2, 0.5rem); }
+  .tools-hub__panel { padding-top: var(--space-3, 0.75rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog:not(.tools-hub), .tools-hub { animation: none; }
+}
+.tools-hub__panel .cpdf__guide-steps, .dialog .cpdf__guide-steps { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }

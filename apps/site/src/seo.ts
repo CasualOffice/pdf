@@ -13,6 +13,8 @@ export const DEFAULT_SITE_URL = 'https://pdf.casualoffice.org/';
 
 export const EDITOR_URL = 'https://pdf.casualoffice.org/app/';
 export const REPO_URL = 'https://github.com/CasualOffice/pdf';
+/** Desktop app downloads (draft releases stay hidden until published). */
+export const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
 export const TITLE = 'Casual PDF: free, open-source PDF editor. Edit, sign and redact without uploading';
 export const DESCRIPTION =

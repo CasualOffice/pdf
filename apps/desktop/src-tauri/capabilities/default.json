@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Document windows. Deliberately minimal: these webviews render untrusted PDF content, so the updater, process-control, filesystem and dialog plugins are NOT exposed to JS (they run Rust-side only: menus, the update check, pick_* commands). The editor bridge's own commands (document_size, read_document_chunk, begin/write/commit_save_document, ...) are app commands and need no plugin permission.",
+  "windows": ["doc-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-title",
+    "core:window:allow-show"
+  ]
+}

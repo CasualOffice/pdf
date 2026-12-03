@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Casual PDF",
+  "mainBinaryName": "casual-pdf",
+  "version": "../package.json",
+  "identifier": "org.casualoffice.pdf",
+  "build": {
+    "frontendDist": "../../web/dist",
+    "devUrl": "http://127.0.0.1:5273",
+    "beforeDevCommand": "pnpm --dir ../.. --filter @casual-pdf/web dev",
+    "beforeBuildCommand": "node scripts/build-web.mjs"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "publisher": "Casual Office",
+    "homepage": "https://pdf.casualoffice.org",
+    "copyright": "Copyright 2026 Casual Office. Apache-2.0.",
+    "license": "Apache-2.0",
+    "category": "Productivity",
+    "shortDescription": "View, annotate, sign and edit PDFs",
+    "longDescription": "Casual PDF is a fast, private PDF viewer and editor: annotate, fill forms, sign (visible and certified PKCS#7), redact, organize pages, OCR scanned documents and make quick text edits. Files stay on your computer.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "name": "PDF Document",
+        "description": "Portable Document Format",
+        "mimeType": "application/pdf",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/casual-pdf.desktop",
+        "section": "graphics"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/casual-pdf.desktop"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "windows": {
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/CasualOffice/pdf/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk0MDI1RDQ2RDU0MDg1NkQKUldSdGhVRFZSbDBDbERkZEtKV3FLWFlSUmFoUkM3RDRnOWV0K1FQcnpUa2Q5dGl2Z3pzanBac2cK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

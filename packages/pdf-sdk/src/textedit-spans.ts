@@ -30,6 +30,20 @@ export interface SpanStyle {
   fontSizePt: number;
   /** CSS colour, "rgb(r, g, b)". */
   color: string;
+  // ── Text state carried with the style (read from the page; all optional) ──
+  /** Text render mode 0–7 (0 fill, 1 stroke/outline, 2 fill+stroke, 3 invisible …). */
+  renderMode?: number;
+  /** Stroke colour (CSS) and width (points) — outline text. */
+  stroke?: string;
+  strokeWidth?: number;
+  /** Fill opacity 0–1 (ExtGState /ca). */
+  opacity?: number;
+  /** Character / word spacing (Tc / Tw), unscaled text-space units. */
+  tc?: number;
+  tw?: number;
+  /** Id of the document's own embedded face registered for the inline editor
+   *  (textedit-fontface.ts). Not part of the style identity. */
+  faceId?: string;
 }
 
 /** A span of a run as found on the page. */
@@ -42,6 +56,12 @@ export interface PdfTextSpan extends SpanStyle {
   right: number;
   /** True when the span's font is an embedded subset ("ABCDEF+Name"). */
   subsetted: boolean;
+  /** Extent along the run's baseline (run frame, see textedit-geom.ts); for
+   *  upright text u = x − run origin x. */
+  u0?: number;
+  u1?: number;
+  /** Identity of the PDF font object (base name + embedded program size). */
+  fontKey?: string;
 }
 
 /** A span of the edited text (what the editor produces). */
@@ -55,7 +75,10 @@ export const isBold = (s: Pick<SpanStyle, 'fontWeight'>) => s.fontWeight >= 600;
 /** Identity of a style for diffing / merging: the face (family + bold + italic),
  *  size to 0.1 pt and colour. */
 export function styleKey(s: SpanStyle): string {
-  return [s.fontBaseName.toLowerCase(), isBold(s) ? 'b' : 'r', s.fontItalic ? 'i' : 'n', Math.round(s.fontSizePt * 10), s.color.replace(/\s+/g, '')].join('|');
+  return [
+    s.fontBaseName.toLowerCase(), isBold(s) ? 'b' : 'r', s.fontItalic ? 'i' : 'n', Math.round(s.fontSizePt * 10), s.color.replace(/\s+/g, ''),
+    (s.renderMode ?? 0) % 4, Math.round((s.opacity ?? 1) * 100), (s.stroke ?? '').replace(/\s+/g, ''),
+  ].join('|');
 }
 export const sameStyle = (a: SpanStyle, b: SpanStyle) => styleKey(a) === styleKey(b);
 
@@ -77,7 +100,11 @@ export function toEditSpans(spans: PdfTextSpan[]): EditSpan[] {
 }
 
 export function pickStyle(s: SpanStyle): SpanStyle {
-  return { fontBaseName: s.fontBaseName, fontFamily: s.fontFamily, fontWeight: s.fontWeight, fontItalic: s.fontItalic, fontSizePt: s.fontSizePt, color: s.color };
+  const out: SpanStyle = { fontBaseName: s.fontBaseName, fontFamily: s.fontFamily, fontWeight: s.fontWeight, fontItalic: s.fontItalic, fontSizePt: s.fontSizePt, color: s.color };
+  for (const k of ['renderMode', 'stroke', 'strokeWidth', 'opacity', 'tc', 'tw', 'faceId'] as const) {
+    if (s[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = s[k];
+  }
+  return out;
 }
 
 export const spansText = (spans: { text: string }[]) => spans.map((s) => s.text).join('');
@@ -119,7 +146,7 @@ export function diffSpans(orig: { text: string; style: SpanStyle }[], out: EditS
 /** Group a run's objects (left→right, with their per-object style and text
  *  piece) into spans: adjacent objects with the same style merge. */
 export function buildSpans(
-  members: { index: number; piece: string; left: number; right: number; style: SpanStyle; subsetted: boolean }[],
+  members: { index: number; piece: string; left: number; right: number; style: SpanStyle; subsetted: boolean; u0?: number; u1?: number; fontKey?: string }[],
 ): PdfTextSpan[] {
   const out: PdfTextSpan[] = [];
   for (const m of members) {
@@ -128,12 +155,16 @@ export function buildSpans(
     // followed by a gap, while the next object may start with its own (real)
     // space — keep the real one (it is part of that object's advance).
     if (last && /\s$/.test(last.text) && /^\s/.test(m.piece)) last.text = last.text.replace(/\s+$/, '');
-    if (last && sameStyle(last, m.style) && last.subsetted === m.subsetted) {
+    if (last && sameStyle(last, m.style) && last.subsetted === m.subsetted && last.fontKey === m.fontKey) {
       last.text += m.piece;
       last.indices.push(m.index);
       last.right = Math.max(last.right, m.right);
+      if (m.u1 !== undefined) last.u1 = Math.max(last.u1 ?? m.u1, m.u1);
     } else {
-      out.push({ ...pickStyle(m.style), text: m.piece, indices: [m.index], left: m.left, right: m.right, subsetted: m.subsetted });
+      const sp: PdfTextSpan = { ...pickStyle(m.style), text: m.piece, indices: [m.index], left: m.left, right: m.right, subsetted: m.subsetted };
+      if (m.u0 !== undefined) { sp.u0 = m.u0; sp.u1 = m.u1; }
+      if (m.fontKey !== undefined) sp.fontKey = m.fontKey;
+      out.push(sp);
     }
   }
   // The run's text is trimmed (PDFium appends a generated space after an object

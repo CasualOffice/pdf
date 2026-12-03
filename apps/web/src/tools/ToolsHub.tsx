@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Casual Office
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useRef, useState } from 'react';
-import { Icon, useModalDialog } from '@casualoffice/pdf';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { EmptyState, Guide, Icon, markGuideDone, useModalDialog, type DemoName, type IllustrationName } from '@casualoffice/pdf';
 import { TOOLS, CATEGORY_LABEL } from './registry';
 import type { ToolContext, ToolDef } from './types';
 
@@ -11,12 +11,67 @@ import type { ToolContext, ToolDef } from './types';
  * place. The open document is the input; results replace it or download.
  * Badge: everything runs on this device.
  */
+/** What to do first in each tool — one plain, active-voice line. Tools that
+ *  need an input before anything happens also get a spot illustration. */
+const TOOL_GUIDE: Record<string, { hint: string; illustration?: IllustrationName; demo?: DemoName }> = {
+  split: { hint: 'Choose how to split, check the files listed, then click Split.' },
+  'remove-blank': { hint: 'Check the blank pages found, then remove them.' },
+  'alternate-mix': { hint: 'Pick the second PDF, choose the order, then mix the pages.', illustration: 'organize' },
+  'n-up': { hint: 'Choose how many pages per sheet, then make the sheets.' },
+  booklet: { hint: 'Choose the sheet size and binding, then make the booklet.' },
+  resize: { hint: 'Choose a page size and how to fit the content, then resize.' },
+  'pdf-to-images': { hint: 'Pick a format and quality, then convert.' },
+  'images-to-pdf': { hint: 'Choose or drop images, put them in order, then click Create PDF.', illustration: 'images' },
+  'scan-to-pdf': { hint: 'Use your camera or pick photos of the pages. Each photo becomes a page.', illustration: 'scan' },
+  rotate: { hint: 'Pick the pages and a direction, then rotate.' },
+  crop: { hint: 'Choose the area to keep on the page, then crop.' },
+  'page-numbers': { hint: 'Choose where the numbers go and how they look, then number the pages.' },
+  attachments: { hint: 'Add files to attach, or save the ones already inside this PDF.', illustration: 'attachments' },
+  flatten: { hint: 'Choose what to flatten, then click Flatten.' },
+  properties: { hint: 'Edit the title and author, or remove hidden data, then save.' },
+  compress: { hint: 'Pick a level — Recommended suits most files — then compress.' },
+  compare: { hint: 'Choose the other version of this PDF, then click Compare.', illustration: 'compare', demo: 'compare' },
+  protect: { hint: 'Type a password twice, then protect and download.', illustration: 'protect' },
+  unlock: { hint: 'Type the file’s password, then unlock it.', illustration: 'protect' },
+};
+
+/** Steps for a hub tool: options → run → result. Watches the panel for its
+ *  result box (`.tool-result`) so the indicator advances on success. */
+function HubToolGuide({ tool, busy, panelRef }: { tool: ToolDef; busy: boolean; panelRef: React.RefObject<HTMLDivElement> }) {
+  const [hasResult, setHasResult] = useState(false);
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const check = () => {
+      const r = !!el.querySelector('.tool-result[role="status"]');
+      setHasResult(r);
+      if (r) markGuideDone(`hub-${tool.id}`);
+    };
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(el, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, [panelRef, tool.id]);
+  const g = TOOL_GUIDE[tool.id] ?? { hint: tool.description };
+  return (
+    <Guide
+      id={`hub-${tool.id}`}
+      steps={['Choose options', 'Run', 'Save the result']}
+      current={hasResult ? 2 : busy ? 1 : 0}
+      hint={hasResult ? undefined : g.hint}
+      illustration={g.illustration}
+      demo={g.demo}
+    />
+  );
+}
+
 export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: ToolContext; hasDocument: boolean; initialTool?: string; onClose: () => void }) {
   const [active, setActive] = useState<ToolDef | null>(() => TOOLS.find((t) => t.id === initialTool) ?? null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
   const abortRef = useRef<AbortController>(new AbortController());
   const dialogRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   // Keep the ref in step immediately, so a tool that clears busy and then closes works.
@@ -74,13 +129,16 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
           </button>
         </div>
         {active ? (
-          <div className="tools-hub__panel">
+          <div className="tools-hub__panel" ref={panelRef}>
+            <HubToolGuide key={active.id} tool={active} busy={busy} panelRef={panelRef} />
             <active.Panel key={active.id} ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setToolBusy} input={input} />
           </div>
         ) : (
           <div className="tools-hub__body">
             <input className="tools-hub__search" type="search" placeholder="Search tools" aria-label="Search tools" value={query} onChange={(e) => setQuery(e.target.value)} />
-            {groups.length === 0 && <p className="tools-hub__empty">No tool matches “{query}”.</p>}
+            {groups.length === 0 && (
+              <EmptyState illustration="tools" testId="empty-tools" title={`No tool matches “${query}”`} hint="Try another word, like split, compress or sign." />
+            )}
             {groups.map(({ c, tools }) => (
               <section key={c} className="tools-hub__group" aria-label={CATEGORY_LABEL[c]}>
                 <h3 className="tools-hub__cat">{CATEGORY_LABEL[c]}</h3>

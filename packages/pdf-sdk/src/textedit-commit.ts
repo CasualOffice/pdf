@@ -22,9 +22,12 @@
 import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib';
 import type { PdfTextRun } from './textedit-pdfium';
 import { diffSpans, normalizeSpans, sameStyle, spansText, type EditSpan, type SpanStyle } from './textedit-spans';
+import { pdfiumStandardName } from './textedit-direct';
 
 export interface ResolvedFace {
   bytes: Uint8Array;
+  /** Display name of the face (for the banner). */
+  name?: string;
   /** true = the run's own / metric-compatible typeface; false = a Unicode fallback. */
   preserved: boolean;
 }
@@ -50,6 +53,20 @@ export interface RunEditResult {
   residual: boolean;
   /** Nothing changed. */
   unchanged: boolean;
+  /** Text the run's own font couldn't draw, and what drew it instead. */
+  fallbacks?: FontFallback[];
+}
+
+export interface FontFallback {
+  /** The run's own font (subset tag stripped). */
+  font: string;
+  /** Characters that font has no glyph for (empty for a bold / italic change). */
+  missing: string[];
+  /** The face that drew them. */
+  used: string;
+  /** 'same' = the document's own font program (full embed) — exact face;
+   *  'match' = an installed / metric-compatible face; 'substitute' = a generic one. */
+  quality: 'same' | 'match' | 'substitute';
 }
 
 interface Face {
@@ -64,14 +81,8 @@ function parseRgb(css: string): [number, number, number] {
 }
 
 function standardName(style: SpanStyle): string {
-  const f = `${style.fontFamily} ${style.fontBaseName}`.toLowerCase();
-  const mono = /courier|mono|consol/.test(f);
-  const serif = !mono && /times|serif|georgia|roman|garamond|minion|tinos|cambria|caladea/.test(f) && !/sans/.test(style.fontBaseName.toLowerCase());
-  const bold = style.fontWeight >= 600;
-  const it = style.fontItalic;
-  if (mono) return bold ? (it ? 'CourierBoldOblique' : 'CourierBold') : (it ? 'CourierOblique' : 'Courier');
-  if (serif) return bold ? (it ? 'TimesRomanBoldItalic' : 'TimesRomanBold') : (it ? 'TimesRomanItalic' : 'TimesRoman');
-  return bold ? (it ? 'HelveticaBoldOblique' : 'HelveticaBold') : (it ? 'HelveticaOblique' : 'Helvetica');
+  // pdf-lib's StandardFonts keys: "Helvetica-Bold" → "HelveticaBold", "Times-Bold" → "TimesRomanBold".
+  return pdfiumStandardName(style).replace(/^Times-(?!Roman)/, 'TimesRoman-').replace(/-/g, '');
 }
 
 /** A face that can draw `text` in `style` into `doc`: the resolved embedded face
@@ -149,7 +160,7 @@ const FAST_LOAD = { parseSpeed: Infinity, updateMetadata: false } as const;
 const FAST_SAVE = { objectsPerTick: Infinity } as const;
 
 /** Apply one span-level text edit to `src`. */
-export async function commitRunEdit(src: Uint8Array, req: RunEditRequest & { noInplace?: boolean }): Promise<RunEditResult> {
+export async function commitRunEdit(src: Uint8Array, req: RunEditRequest): Promise<RunEditResult> {
   const { run, pageIndex } = req;
   const lib = await import('pdf-lib');
   const orig = run.spans.map((s) => ({ text: s.text, style: s as SpanStyle }));
@@ -184,6 +195,8 @@ export async function commitRunEdit(src: Uint8Array, req: RunEditRequest & { noI
   }
 
   const d = diffSpans(orig, out);
+  // Direct (default) — and any rotated / skewed run, which the overlay can't follow.
+  if (req.mode === 'direct' || !run.upright) return (await import('./textedit-direct')).commitDirect(src, req, d);
   const oldMid = d.oldMiddle.map((i) => run.spans[i]);
   const suffixSpans = run.spans.slice(run.spans.length - d.suffix);
   const startX = oldMid.length
@@ -192,29 +205,14 @@ export async function commitRunEdit(src: Uint8Array, req: RunEditRequest & { noI
       ? suffixSpans[0].left
       : (run.spans[d.prefix - 1]?.right ?? run.left);
 
-  // In place: one span → one span, same style, the font fully embedded, one
-  // object, and every character already drawn by THAT span (an untagged subset
-  // may hold nothing else) → keep the exact original face.
-  const spanChars = new Set(oldMid.length ? oldMid[0].text : '');
-  const inplace =
-    !req.noInplace &&
-    req.mode === 'direct' &&
-    oldMid.length === 1 &&
-    d.newMiddle.length === 1 &&
-    oldMid[0].indices.length === 1 &&
-    !oldMid[0].subsetted &&
-    sameStyle(oldMid[0], d.newMiddle[0].style) &&
-    d.newMiddle[0].text.trim().length > 0 &&
-    [...d.newMiddle[0].text].every((c) => spanChars.has(c) || c === ' ');
-
   // Measure (a scratch document — the faces' metrics are what get drawn).
   const scratch = await lib.PDFDocument.create();
   const measureItems = [...d.newMiddle, ...oldMid.map((s) => ({ text: s.text, style: s as SpanStyle }))];
-  const mFaces = inplace ? [] : await facesFor(scratch, measureItems, req);
-  const wNew = inplace ? 0 : d.newMiddle.reduce((w, s, i) => w + mFaces[i].width(s.text, s.style.fontSizePt), 0);
-  const wOld = inplace ? 0 : oldMid.reduce((w, s, i) => w + mFaces[d.newMiddle.length + i].width(s.text, s.fontSizePt), 0);
+  const mFaces = await facesFor(scratch, measureItems, req);
+  const wNew = d.newMiddle.reduce((w, s, i) => w + mFaces[i].width(s.text, s.style.fontSizePt), 0);
+  const wOld = oldMid.reduce((w, s, i) => w + mFaces[d.newMiddle.length + i].width(s.text, s.fontSizePt), 0);
   let dx = wNew - wOld;
-  if (!inplace && suffixSpans.length) {
+  if (suffixSpans.length) {
     // Never let the new GLYPHS run into the kept text after it (a trailing
     // space is layout — the gap to the next span is already in its position).
     const tail = d.newMiddle.length ? d.newMiddle[d.newMiddle.length - 1] : null;
@@ -224,7 +222,7 @@ export async function commitRunEdit(src: Uint8Array, req: RunEditRequest & { noI
     if (dx < minDx) dx = minDx;
   }
 
-  if (req.mode === 'overlay') {
+  {
     const doc = await lib.PDFDocument.load(src, FAST_LOAD);
     const page = doc.getPage(pageIndex);
     const [br, bg, bb] = req.bgColor ?? [255, 255, 255];
@@ -244,33 +242,4 @@ export async function commitRunEdit(src: Uint8Array, req: RunEditRequest & { noI
     });
     return { bytes: await doc.save(FAST_SAVE), substituted, residual: true, unchanged: false };
   }
-
-  // Direct: remove the changed glyphs, shift what follows, draw the new spans.
-  const { applyRunObjectPlan } = await import('./textedit-pdfium');
-  let res: Awaited<ReturnType<typeof applyRunObjectPlan>>;
-  try {
-    res = await applyRunObjectPlan(src, pageIndex, {
-      blank: oldMid.flatMap((s) => s.indices),
-      inplace: inplace ? { index: oldMid[0].indices[0], text: d.newMiddle[0].text } : undefined,
-      shift: suffixSpans.flatMap((s) => s.indices),
-      dx,
-    });
-  } catch (e) {
-    // The original font couldn't take the text after all → draw it instead.
-    if (inplace) return commitRunEdit(src, { ...req, noInplace: true });
-    throw e;
-  }
-  if (inplace || !d.newMiddle.some((s) => !WS.test(s.text))) {
-    return { bytes: res.bytes, substituted: false, residual: res.residual, unchanged: false };
-  }
-  const doc = await lib.PDFDocument.load(res.bytes, FAST_LOAD);
-  const page = doc.getPage(pageIndex);
-  const faces = await facesFor(doc, d.newMiddle, req);
-  let x = startX;
-  let substituted = false;
-  d.newMiddle.forEach((s, i) => {
-    if (!WS.test(s.text)) { faces[i].draw(page, s.text, x, run.baseline, s.style.fontSizePt, s.style.color); substituted ||= faces[i].substituted; }
-    x += faces[i].width(s.text, s.style.fontSizePt);
-  });
-  return { bytes: await doc.save(FAST_SAVE), substituted, residual: res.residual, unchanged: false };
 }

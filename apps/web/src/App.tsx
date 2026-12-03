@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 import { boundVersions } from './versions';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
@@ -935,6 +935,37 @@ export function App() {
     certify: { id: 'certify', label: 'Certify with digital ID…', group: 'Sign & protect', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', disabled: !src, onSelect: () => setCertSigning(true) },
     restrict: { id: 'restrict', label: 'Restrict permissions…', group: 'Protect', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', disabled: !src, onSelect: () => setRestricting(true) },
   } satisfies Record<string, Omit<TaskAction, 'task'>>;
+  // Desktop native menu (apps/desktop, macOS menu bar): the shell dispatches a
+  // DOM `deskapp:menu` { command } event; map it onto the same host commands /
+  // editor commands the in-window menus use. Ref so the listener sees fresh state.
+  const menuCommandRef = useRef<(command: string) => void>(() => {});
+  menuCommandRef.current = (command) => {
+    const host = (hostCmd as Record<string, { disabled?: boolean; onSelect: () => void }>)[command];
+    if (host) { if (!host.disabled) host.onSelect(); return; }
+    const el = document.activeElement as HTMLElement | null;
+    const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+    if (command === 'undo' || command === 'redo') {
+      // The native menu consumes ⌘Z, so text fields get their own undo here.
+      if (typing) { document.execCommand(command); return; }
+      if (command === 'undo') {
+        if (api.current?.canUndo()) api.current.undo();
+        else if (undoStack.current.length > 0) void versionUndo();
+      } else if (api.current?.canRedo()) api.current.redo();
+      else if (redoStack.current.length > 0) void versionRedo();
+      return;
+    }
+    if (command === 'find') { api.current?.openSearch(); return; }
+    api.current?.runCommand(command);
+  };
+  useEffect(() => {
+    if (!desktop) return;
+    const onMenu = (e: Event) => {
+      const command = (e as CustomEvent<{ command?: string }>).detail?.command;
+      if (command) menuCommandRef.current(command);
+    };
+    window.addEventListener('deskapp:menu', onMenu);
+    return () => window.removeEventListener('deskapp:menu', onMenu);
+  }, [desktop]);
   const taskActions: TaskAction[] = [
     { task: 'read', ...hostCmd.open },
     { task: 'read', ...hostCmd.download },
@@ -1331,7 +1362,7 @@ export function App() {
             <div className="welcome__dropzone" role="button" tabIndex={0} aria-label="Open PDF — click or drop a file"
               onClick={() => fileRef.current?.click()}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}>
-              <Icon name="open" size={32} />
+              <Illustration name="document" size={112} />
               <span className="welcome__drop-label">Drop a PDF here</span>
               <span className="welcome__drop-hint">or click to browse</span>
             </div>
