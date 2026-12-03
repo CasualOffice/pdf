@@ -148,7 +148,7 @@ export const MCP_TOOLS: McpTool[] = [
   },
   {
     name: 'verify_signatures',
-    description: 'Verify the PKCS#7 digital signatures in a PDF (digest + signature). Returns signer, validity window, and a trust verdict.',
+    description: 'Verify the PKCS#7 digital signatures in a PDF (digest + signature). Returns signer, validity window and a verdict that keeps integrity (bytes intact, nothing appended) separate from identity (no trust list is configured, so signer names are reported as unverified).',
     inputSchema: {
       type: 'object',
       properties: { input: pdfPath },

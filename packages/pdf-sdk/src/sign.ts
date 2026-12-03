@@ -240,7 +240,9 @@ export async function signPdfWithP12(
   const mod = signpdfMod as any;
   const SignPdf = mod.SignPdf ?? mod.default?.SignPdf;
   const signpdf = SignPdf ? new SignPdf() : (mod.default?.default ?? mod.default ?? mod);
-  const signerName = opts.signerName ?? 'Casual PDF Signer';
+  // The signer's identity is the name the user gave, else the certificate's own
+  // CN — never a document title or a product default (BUG-16).
+  const signerName = opts.signerName?.trim() || p12CommonName(p12, passphrase) || 'Unknown signer';
 
   const placeholderOpts = {
     reason: opts.reason ?? 'Signed in Casual PDF',
@@ -254,6 +256,24 @@ export async function signPdfWithP12(
   const signer = new P12Signer(Buffer.from(p12), { passphrase });
   const signed = await signpdf.sign(withPlaceholder, signer);
   return new Uint8Array(signed);
+}
+
+/** The subject CN of the (first key-matching) certificate in a PKCS#12, or null. */
+export function p12CommonName(p12: Uint8Array, passphrase: string): string | null {
+  try {
+    const asn1 = forge.asn1.fromDer(forge.util.binary.raw.encode(p12));
+    const bag = forge.pkcs12.pkcs12FromAsn1(asn1, passphrase);
+    const certs = bag.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] ?? [];
+    const keys = bag.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] ?? [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const key = keys[0]?.key as any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const match = certs.find((b) => key && (b.cert?.publicKey as any)?.n?.equals?.(key.n)) ?? certs[0];
+    const cn = match?.cert?.subject.getField('CN')?.value as string | undefined;
+    return cn?.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 /** Matches an existing signature dictionary (`/Type /Sig` or a `/ByteRange`). */

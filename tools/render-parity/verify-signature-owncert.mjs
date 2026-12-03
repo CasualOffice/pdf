@@ -73,11 +73,11 @@ try {
   await p2.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await p2.waitForTimeout(700);
   const badge = p2.locator('.appbar__sigstatus');
-  assert((await badge.textContent())?.trim() === 'Certified', 'badge shows Certified for the own-cert signature');
+  assert((await badge.textContent())?.trim() === 'Signed · unverified', 'badge: signed, identity unverified (no trusted root configured)');
   await badge.click(); await p2.waitForTimeout(1500);
   const dlgText = (await p2.locator('.dialog--form').textContent()) || '';
   console.log('dialog:', dlgText.replace(/\s+/g, ' ').slice(0, 260));
-  assert(/Signature valid/i.test(dlgText), 'dialog reports Signature valid');
+  assert(/identity is NOT verified/i.test(dlgText), 'dialog: intact, identity NOT verified');
   assert(/Content digest matches/i.test(dlgText), 'digest matches (document intact)');
   assert(/Alice Tester/.test(dlgText), 'details show the UPLOADED cert’s signer name (own-cert path used)');
   assert(errs.length === 0, `no page errors (${errs.length})`);

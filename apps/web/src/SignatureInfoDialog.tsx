@@ -2,7 +2,56 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from 'react';
-import type { SignatureInfo } from '@casualoffice/pdf/verify';
+import type { SignatureInfo, SignatureTrust } from '@casualoffice/pdf/verify';
+
+const TRUST_LABEL: Record<SignatureTrust, string> = {
+  trusted: 'Verified by a trusted authority',
+  'self-signed': 'Not verified — self-signed certificate',
+  'unknown-issuer': 'Not verified — issuer unknown',
+  'untrusted-root': 'Not verified — authority not trusted here',
+  'chain-invalid': 'Not verified — certificate chain broken',
+};
+
+/** One honest headline per signature (audit SEC-2/4): integrity and identity
+ *  are separate — green needs BOTH an intact, whole-file signature AND an
+ *  identity chained to a trusted authority (none is configured by default). */
+function verdictCopy(s: SignatureInfo): { tone: 'ok' | 'warn' | 'bad'; headline: string; detail?: string } {
+  switch (s.verdict) {
+    case 'unreadable':
+      return { tone: 'bad', headline: 'Signature present but could not be verified' };
+    case 'invalid':
+      return {
+        tone: 'bad',
+        headline: !s.byteRangeValid
+          ? 'Signature invalid — the signed range does not match the file'
+          : !s.digestValid
+            ? 'Signature invalid — the content changed after signing'
+            : !s.keyUsageOk
+              ? 'Signature invalid — this certificate is not allowed to sign'
+              : 'Signature invalid — it does not match the signer’s certificate',
+      };
+    case 'modified':
+      return {
+        tone: 'warn',
+        headline: 'Document changed after signing',
+        detail: 'The part that was signed is intact, but content was added to the file after this signature was applied.',
+      };
+    case 'trusted':
+      return { tone: 'ok', headline: 'Signature valid — signed by a verified identity' };
+    default: {
+      const who = `“${s.signerName}”`;
+      const why =
+        s.trust === 'self-signed'
+          ? `The certificate is self-signed: whoever signed made it themselves, so ${who} is just the name they entered.`
+          : s.trust === 'unknown-issuer'
+            ? `The certificate says it was issued by “${s.issuerName}”, but that authority’s certificate isn’t included and none is trusted here, so ${who} can’t be confirmed. Anyone can put any name in a certificate.`
+            : s.trust === 'untrusted-root'
+              ? `The certificate chain ends at “${s.chain[s.chain.length - 1]?.name ?? 'an unknown root'}”, which is not a trusted authority here.`
+              : 'The certificate chain does not check out, so the name can’t be confirmed.';
+      return { tone: 'warn', headline: 'Signature intact, but the signer’s identity is NOT verified', detail: why };
+    }
+  }
+}
 import { useModalDialog } from '@casualoffice/pdf';
 
 /**
@@ -71,48 +120,55 @@ export function SignatureInfoDialog({
         )}
 
         {state === 'done' && sigs.map((s) => {
-          const intact = s.digestValid && s.signatureValid;
+          const v = verdictCopy(s);
           return (
-            <div className="signinfo__card" key={s.index}>
-              <div className={`signinfo__verdict signinfo__verdict--${intact ? 'ok' : 'bad'}`}>
+            <div className="signinfo__card" key={s.index} data-verdict={s.verdict}>
+              <div className={`signinfo__verdict signinfo__verdict--${v.tone}`}>
                 <span className="signinfo__verdict-dot" aria-hidden="true" />
-                {intact
-                  ? 'Signature valid — the document is intact since it was signed'
-                  : s.signerName === '(unreadable)'
-                    ? 'Signature present but could not be verified'
-                    : 'Signature invalid — the content changed after signing'}
+                {v.headline}
               </div>
+              {v.detail && <p className="signinfo__note">{v.detail}</p>}
 
               <dl className="signinfo__rows">
-                <div><dt>Signed by</dt><dd>{s.signerName}</dd></div>
-                <div><dt>Issued by</dt><dd>{s.issuerName || '—'}</dd></div>
-                <div><dt>Signed at</dt><dd>{fmt(s.signedAt)}</dd></div>
-                <div><dt>Algorithm</dt><dd>{s.digestAlgorithm || '—'}</dd></div>
+                <div><dt>Signed by</dt><dd>{s.signerName}{s.verdict !== 'trusted' && s.signerName !== '(unreadable)' ? ' (not verified)' : ''}</dd></div>
+                <div><dt>Issued by</dt><dd>{s.issuerName || '—'}{s.trust === 'unknown-issuer' ? ' (claimed — not checked)' : ''}</dd></div>
+                <div><dt>Signed at</dt><dd>{fmt(s.signedAt)}{s.signedAt ? ' (signer’s clock)' : ''}</dd></div>
+                <div><dt>Algorithm</dt><dd>{s.digestAlgorithm || '—'}{s.weakDigest && s.digestAlgorithm ? ' — weak' : ''}</dd></div>
                 <div><dt>Certificate</dt><dd>{fmt(s.certValidFrom)} → {fmt(s.certValidTo)}</dd></div>
                 <div>
                   <dt>Integrity</dt>
-                  <dd>{s.digestValid ? 'Content digest matches' : 'Content digest MISMATCH'}</dd>
+                  <dd>
+                    {!s.byteRangeValid
+                      ? 'Signed range is malformed'
+                      : !s.digestValid
+                        ? 'Content digest MISMATCH'
+                        : s.changedAfterSigning
+                          ? 'Signed part intact — more was added after signing'
+                          : 'Content digest matches; covers the whole file'}
+                  </dd>
                 </div>
                 <div>
                   <dt>Signature</dt>
-                  <dd>{s.signatureValid ? 'Cryptographically valid' : 'Invalid'}</dd>
+                  <dd>{s.signatureValid ? (s.keyUsageOk ? 'Cryptographically valid' : 'Valid, but the certificate may not sign') : 'Invalid'}</dd>
                 </div>
+                <div><dt>Identity</dt><dd>{TRUST_LABEL[s.trust]}</dd></div>
               </dl>
 
-              {s.selfSigned && intact && (
-                <p className="signinfo__note">
-                  Identity not independently verified — this is a <strong>self-signed</strong> certificate.
-                  The signature is cryptographically valid, but no trusted authority vouches for who signed it.
+              {s.changedAfterSigning && s.laterChanges && (
+                <p className="signinfo__note signinfo__note--warn">
+                  After this signature, {s.laterChanges.objects || 'some'} object{s.laterChanges.objects === 1 ? ' was' : 's were'} added
+                  {s.laterChanges.signatures ? ', including another signature' : ''}
+                  {s.laterChanges.annotations ? ', touching comments or form fields' : ''}. What you see may differ from what was signed.
                 </p>
               )}
-              {!s.coversWholeDocument && s.signerName !== '(unreadable)' && (
+              {s.weakDigest && s.digestAlgorithm && s.valid && (
                 <p className="signinfo__note signinfo__note--warn">
-                  This signature does not cover the whole file — the document was modified after it was signed.
+                  Signed with {s.digestAlgorithm}, which is no longer considered secure.
                 </p>
               )}
-              {!s.certCurrentlyValid && s.certValidTo && (
+              {!s.certValidAtSigning && s.certValidTo && (
                 <p className="signinfo__note signinfo__note--warn">
-                  The signing certificate is outside its validity window.
+                  The signing certificate was not valid at the time it says it signed.
                 </p>
               )}
             </div>
