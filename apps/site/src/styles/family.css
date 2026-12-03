@@ -172,11 +172,11 @@ figure { margin: 0; }
 @media (max-width: 40em) { .header-cta, .search-open .kbd { display: none; } .search-open { width: var(--os-target-touch); height: var(--os-target-touch); justify-content: center; padding: 0; background: transparent; box-shadow: none; } .theme-toggle { width: var(--os-target-touch); height: var(--os-target-touch); } }
 
 /* Logos and screenshots per theme. */
-.logo-dark, .shot__dark { display: none; }
-:root[data-theme="dark"] .logo-light, :root[data-theme="dark"] .shot__light { display: none; }
+.logo-dark, .shot.shot__dark { display: none; } /* .shot.: beats the later `.shot { display: block }` */
+:root[data-theme="dark"] .logo-light, :root[data-theme="dark"] .shot.shot__light { display: none; }
 :root[data-theme="dark"] .logo-dark, :root[data-theme="dark"] .shot__dark { display: block; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .logo-light, :root:not([data-theme="light"]) .shot__light { display: none; }
+  :root:not([data-theme="light"]) .logo-light, :root:not([data-theme="light"]) .shot.shot__light { display: none; }
   :root:not([data-theme="light"]) .logo-dark, :root:not([data-theme="light"]) .shot__dark { display: block; }
 }
 

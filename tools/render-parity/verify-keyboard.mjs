@@ -152,9 +152,9 @@ try {
 
   // ── ⌘K: the new commands are there and run.
   await page.keyboard.press('Control+k');
-  const pal = dialog('Search tools');
+  const pal = dialog('Find text or tools');
   await pal.waitFor();
-  const has = async (q) => { await page.keyboard.press('Control+a'); await page.keyboard.type(q); return pal.getByRole('option', { name: new RegExp(q, 'i') }).count(); };
+  const has = async (q) => { await page.keyboard.press('Control+a'); await page.keyboard.type(q); return pal.getByRole('option', { name: new RegExp(q, 'i') }).filter({ hasNotText: /^Search document for/ }).count(); };
   for (const q of ['Open', 'Download', 'Print', 'Dark theme', 'Zoom in', 'Fit page', 'Keyboard shortcuts', 'About Casual PDF', 'Apply redactions']) {
     assert((await has(q)) > 0, `⌘K finds "${q}"`);
   }
@@ -165,6 +165,18 @@ try {
   await page.waitForTimeout(400);
   const zoomAfter = (await page.locator('.cpdf__zoomlabel').textContent()).trim();
   assert(zoomAfter !== zoomBefore, `⌘K "Zoom in" zooms (${zoomBefore} → ${zoomAfter})`);
+  // UXD-9: "Find text or tools" finds TEXT too — a word with no tool match
+  // offers "Search document for …", which runs Find pre-filled.
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('alpha');
+  const findRow = pal.getByRole('option', { name: /^Search document for “alpha”/ });
+  assert((await findRow.count()) === 1, '⌘K offers "Search document for “alpha”"');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1200);
+  const findVal = await page.getByRole('textbox', { name: 'Find in document' }).inputValue().catch(() => '');
+  const findCount = (await page.locator('.cpdf__search-count').textContent().catch(() => '')) || '';
+  assert(findVal === 'alpha' && /\/[1-9]/.test(findCount), `…and runs Find in the document ("${findVal}", ${findCount})`);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k');
   await page.keyboard.type('Keyboard shortcuts');
   await page.keyboard.press('Enter');

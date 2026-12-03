@@ -54,3 +54,11 @@
 .foot-grid { grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr)); }
 @media (max-width: 60em) { .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .foot-brand .brand img { width: 1.5rem; }
+
+/* Below-the-fold sections skip layout and paint until they are near the viewport
+   (mobile TBT: the home page has ~1,300 elements and 125 inline icons). The intrinsic
+   size is remembered once rendered, so nothing shifts. */
+@supports (content-visibility: auto) {
+  main > section:not(.hero):not(.standards) { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+  @media print { main > section { content-visibility: visible; } }
+}

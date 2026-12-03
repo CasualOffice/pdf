@@ -219,6 +219,14 @@ export function init() {
   theme();
   menus();
   search();
-  reveals();
+  // The hero story is above the fold, so it is set up now (it starts on a timer). The
+  // scroll reveals only touch content below the fold, so they wait until the page has
+  // loaded and the main thread is idle (mobile TBT).
   if (motionOK && 'IntersectionObserver' in window) for (const el of $$('[data-story]')) story(el);
+  const later = () => {
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const go = () => reveals();
+    if (idle) idle(go, { timeout: 1500 }); else setTimeout(go, 200);
+  };
+  if (document.readyState === 'complete') later(); else addEventListener('load', later, { once: true });
 }

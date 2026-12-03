@@ -500,7 +500,7 @@ function Features() {
             items={[
               [Signpost, 'Guided tools', 'Each tool shows its steps and what to do next, with a short animated example the first time. Save, Apply and Done always stay on screen, even on a small laptop or a phone.'],
               [MousePointerClick, 'Right-click menus', 'Context menus on text, annotations, the page and thumbnails, also by long-press and Shift+F10.'],
-              [Smartphone, 'Works on a phone', 'A bottom toolbar with Undo and Redo always in reach, colours one tap away, bottom-sheet panels, and press-and-hold to select text.'],
+              [Smartphone, 'Works on a phone', 'A bottom toolbar with Undo and Redo always in reach, colors one tap away, bottom-sheet panels, and press-and-hold to select text.'],
               [Volume2, 'Read aloud', 'Listen to a page or from the text you selected, with the sentence highlighted as it is read. Pick the speed and voice; it carries on to the next page.'],
               [Printer, 'Print with options', 'Print all pages, the current page or a range, 1, 2 or 4 per sheet, fit to paper or actual size, with or without comments.'],
               [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, callouts, freehand ink with an eraser, and images.'],
@@ -660,7 +660,7 @@ function Redact() {
               <I icon={Scissors} />
             </span>
             <strong>Character by character</strong>
-            <span>Only the glyphs under each mark are removed; neighbouring words stay where they were.</span>
+            <span>Only the glyphs under each mark are removed; neighboring words stay where they were.</span>
           </li>
           <li>
             <span className="cell-icon">
@@ -870,7 +870,7 @@ function Tools() {
             <span className="shot">
               <Shot
                 name="tools"
-                alt="The All tools hub in the Casual PDF editor: Split PDF and Rotate pages under Organize, Compress PDF under Optimize, PDF to images and Images to PDF under Convert, and Crop pages, Flatten and Compare under Edit, with a note that tools run on this device."
+                alt="The All tools hub in the Casual PDF editor: a Batch banner for many files at once, then Split PDF, Remove blank pages, Alternate &amp; mix, Pages per sheet, Make a booklet, Resize and Rotate pages under Organize, and Compress PDF under Optimize, marked Runs on this device."
               />
             </span>
           </Window>
@@ -896,12 +896,12 @@ function Ocr() {
           <Points
             items={[
               [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with Convert to editable and Make searchable offers.'],
-              [FileText, 'Recreate as digital', 'Perspective, rotation, skew and page order fixed; paragraphs re-flow; words the recogniser is unsure of are flagged for review.'],
+              [FileText, 'Recreate as digital', 'Perspective, rotation, skew and page order fixed; paragraphs re-flow; words the recognizer is unsure of are flagged for review.'],
               [Table, 'Tables out, as data', 'Tables are found even without ruling lines, rebuilt as real cells, and exported as CSV or Markdown, from scans and from digital PDFs.'],
               [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
-              [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
+              [Globe, 'Many scripts', 'A multilingual recognizer, with Latin and CJK fonts for the text layer.'],
               [Camera, 'Scan paper too', 'Scan to PDF uses your camera or photos, straightens each page and can make the result searchable in one step.'],
-              [Type, 'Fix scanned words', 'Edit a recognised line: the old words are lifted off the scan and the new ones drawn to match.'],
+              [Type, 'Fix scanned words', 'Edit a recognized line: the old words are lifted off the scan and the new ones drawn to match.'],
             ]}
           />
         </div>
