@@ -195,15 +195,28 @@ export async function commitRunEdit(src: Uint8Array, req: RunEditRequest): Promi
   }
 
   const d = diffSpans(orig, out);
-  // Direct (default) — and any rotated / skewed run, which the overlay can't follow.
-  if (req.mode === 'direct' || !run.upright) return (await import('./textedit-direct')).commitDirect(src, req, d);
+  // Direct (default); vertical text always commits directly (it is drawn by its
+  // own vertical font, which an overlay can't reproduce).
+  if (req.mode === 'direct' || run.vertical) return (await import('./textedit-direct')).commitDirect(src, req, d);
   const oldMid = d.oldMiddle.map((i) => run.spans[i]);
   const suffixSpans = run.spans.slice(run.spans.length - d.suffix);
+
+  // Overlay works in the run's own frame: the cover box and the retyped text are
+  // drawn under the run's matrix (rotation / skew / horizontal scale, font size
+  // divided out), so rotated and skewed text is covered and retyped at its angle.
+  const m = run.matrix ?? [1, 0, 0, 1, run.spans[0]?.left ?? run.left, run.baseline];
+  const vs = Math.hypot(m[2], m[3]) || 1;
+  const hsr = (Math.hypot(m[0], m[1]) || 1) / vs;
+  const ox = m[4];
+  // Local x of a span edge (frame u ÷ horizontal scale); upright runs without
+  // frame data fall back to page x.
+  const lx = (sp: { u0?: number; u1?: number; left: number; right: number }, edge: 'l' | 'r') =>
+    ((edge === 'l' ? sp.u0 : sp.u1) ?? (edge === 'l' ? sp.left : sp.right) - ox) / hsr;
   const startX = oldMid.length
-    ? oldMid[0].left
+    ? lx(oldMid[0], 'l')
     : suffixSpans.length
-      ? suffixSpans[0].left
-      : (run.spans[d.prefix - 1]?.right ?? run.left);
+      ? lx(suffixSpans[0], 'l')
+      : run.spans[d.prefix - 1] ? lx(run.spans[d.prefix - 1], 'r') : (run.u0 ?? 0) / hsr;
 
   // Measure (a scratch document — the faces' metrics are what get drawn).
   const scratch = await lib.PDFDocument.create();
@@ -218,28 +231,31 @@ export async function commitRunEdit(src: Uint8Array, req: RunEditRequest): Promi
     const tail = d.newMiddle.length ? d.newMiddle[d.newMiddle.length - 1] : null;
     const tailWs = tail ? tail.text.length - tail.text.trimEnd().length : 0;
     const wTrim = tail && tailWs ? wNew - mFaces[d.newMiddle.length - 1].width(tail.text.slice(tail.text.length - tailWs), tail.style.fontSizePt) : wNew;
-    const minDx = startX + wTrim - suffixSpans[0].left;
+    const minDx = startX + wTrim - lx(suffixSpans[0], 'l');
     if (dx < minDx) dx = minDx;
   }
 
-  {
-    const doc = await lib.PDFDocument.load(src, FAST_LOAD);
-    const page = doc.getPage(pageIndex);
-    const [br, bg, bb] = req.bgColor ?? [255, 255, 255];
-    const pad = Math.max(0.5, run.fontSizePt * 0.06);
-    const coverRight = suffixSpans.length && Math.abs(dx) > 0.01 ? run.right : (oldMid.length ? oldMid[oldMid.length - 1].right : startX);
-    if (coverRight > startX) {
-      page.drawRectangle({ x: startX - pad, y: run.bottom - pad, width: coverRight - startX + 2 * pad, height: run.top - run.bottom + 2 * pad, color: lib.rgb(br / 255, bg / 255, bb / 255) });
-    }
-    const redraw = [...d.newMiddle, ...(Math.abs(dx) > 0.01 ? suffixSpans.map((s) => ({ text: s.text, style: s as SpanStyle })) : [])];
-    const faces = await facesFor(doc, redraw, req);
-    let x = startX;
-    let substituted = false;
-    redraw.forEach((s, i) => {
-      if (i === d.newMiddle.length) x = suffixSpans[0].left + dx;
-      if (!WS.test(s.text)) { faces[i].draw(page, s.text, x, run.baseline, s.style.fontSizePt, s.style.color); substituted ||= faces[i].substituted; }
-      x += faces[i].width(s.text, s.style.fontSizePt);
-    });
-    return { bytes: await doc.save(FAST_SAVE), substituted, residual: true, unchanged: false };
+  const doc = await lib.PDFDocument.load(src, FAST_LOAD);
+  const page = doc.getPage(pageIndex);
+  const [br, bg, bb] = req.bgColor ?? [255, 255, 255];
+  const pad = Math.max(0.5, run.fontSizePt * 0.06);
+  const runRight = (run.u1 ?? run.right - ox) / hsr;
+  const coverRight = suffixSpans.length && Math.abs(dx) > 0.01 ? runRight : (oldMid.length ? lx(oldMid[oldMid.length - 1], 'r') : startX);
+  const v0 = run.v0 ?? run.bottom - run.baseline;
+  const v1 = run.v1 ?? run.top - run.baseline;
+  page.pushOperators(lib.pushGraphicsState(), lib.concatTransformationMatrix(m[0] / vs, m[1] / vs, m[2] / vs, m[3] / vs, m[4], m[5]));
+  if (coverRight > startX) {
+    page.drawRectangle({ x: startX - pad, y: v0 - pad, width: coverRight - startX + 2 * pad, height: v1 - v0 + 2 * pad, color: lib.rgb(br / 255, bg / 255, bb / 255) });
   }
+  const redraw = [...d.newMiddle, ...(Math.abs(dx) > 0.01 ? suffixSpans.map((s) => ({ text: s.text, style: s as SpanStyle })) : [])];
+  const faces = await facesFor(doc, redraw, req);
+  let x = startX;
+  let substituted = false;
+  redraw.forEach((s, i) => {
+    if (i === d.newMiddle.length) x = lx(suffixSpans[0], 'l') + dx;
+    if (!WS.test(s.text)) { faces[i].draw(page, s.text, x, 0, s.style.fontSizePt, s.style.color); substituted ||= faces[i].substituted; }
+    x += faces[i].width(s.text, s.style.fontSizePt);
+  });
+  page.pushOperators(lib.popGraphicsState());
+  return { bytes: await doc.save(FAST_SAVE), substituted, residual: true, unchanged: false };
 }

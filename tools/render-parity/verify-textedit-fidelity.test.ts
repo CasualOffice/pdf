@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyDecoration, decorationCss, editorTransform, frameBox, fromFrame, mapU, matrixInfo, stretchAlong, toFrame, type Matrix,
 } from '../../packages/pdf-sdk/src/textedit-geom.ts';
-import { cmapTable, readSfnt, withUnicodeCmap, writeSfnt } from '../../packages/pdf-sdk/src/textedit-sfnt.ts';
-import { pdfiumStandardName, sameFace, subsetForPdfium } from '../../packages/pdf-sdk/src/textedit-direct.ts';
+import { buildCffWebFont, cmapTable, readSfnt, type2Charstring, withUnicodeCmap, writeSfnt, type OutlineGlyph } from '../../packages/pdf-sdk/src/textedit-sfnt.ts';
+import { kernsFor, pdfiumStandardName, sameFace, subsetForPdfium } from '../../packages/pdf-sdk/src/textedit-direct.ts';
 import { pickStyle, sameStyle, styleKey, type SpanStyle } from '../../packages/pdf-sdk/src/textedit-spans.ts';
 import fontkit from '../../packages/pdf-sdk/src/fontkit.ts';
 
@@ -190,4 +190,61 @@ test('subsetForPdfium: a small TrueType subset with a Unicode cmap and the real 
   for (const ch of 'zone ') assert.ok(f.glyphForCodePoint(ch.codePointAt(0)!).id > 0, `"${ch}" present`);
   assert.equal(f.glyphForCodePoint(0x51).id, 0, '"Q" not included');
   assert.equal(await subsetForPdfium(lora, '漢'), null, 'a character the font lacks → null (caller falls back)');
+});
+
+// ── CFF synthesis (bare CFF / Type 1 programs → OpenType-CFF web font) ───────
+test('buildCffWebFont: outlines of a CFF font round-trip into a loadable OpenType-CFF face', () => {
+  // The "program" is the bare CFF of a fonttools-built fixture; its outlines are
+  // what PDFium hands back (here read with fontkit), and must come out identical.
+  const otf = readFileSync(join(here, 'fixtures/lora-cff-test.otf'));
+  type G = { id: number; advanceWidth: number; path: { commands: { command: string; args: number[] }[]; cbox: { minX: number; minY: number; maxX: number; maxY: number } } };
+  const src = fontkit.create(otf as never) as never as { glyphForCodePoint(cp: number): G; unitsPerEm: number };
+  assert.equal(src.unitsPerEm, 1000);
+  const glyphs: OutlineGlyph[] = [];
+  for (const ch of 'Bare CFF caption') {
+    const cp = ch.codePointAt(0)!;
+    if (glyphs.some((g) => g.cp === cp)) continue;
+    const g = src.glyphForCodePoint(cp);
+    const path: OutlineGlyph['path'] = [];
+    let cx = 0, cy = 0;
+    for (const c of g.path.commands) {
+      if (c.command === 'moveTo') { path.push(['M', c.args[0], c.args[1]]); [cx, cy] = c.args; }
+      else if (c.command === 'lineTo') { path.push(['L', c.args[0], c.args[1]]); [cx, cy] = c.args; }
+      else if (c.command === 'bezierCurveTo') { path.push(['C', ...(c.args as [number, number, number, number, number, number])]); cx = c.args[4]; cy = c.args[5]; }
+      else if (c.command === 'quadraticCurveTo') {
+        const [qx, qy, x, y] = c.args;
+        path.push(['C', cx + (2 / 3) * (qx - cx), cy + (2 / 3) * (qy - cy), x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), x, y]);
+        cx = x; cy = y;
+      }
+    }
+    glyphs.push({ cp, advance: g.advanceWidth, path });
+  }
+  const web = buildCffWebFont(glyphs, { family: 'cpdf-emb-cff', postscript: 'cpdf-emb-cff' });
+  const t = readSfnt(web)!;
+  assert.equal(t.flavor, 0x4f54544f, 'OTTO');
+  for (const tag of ['CFF ', 'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post']) assert.ok(t.tables.has(tag), `has ${tag}`);
+  const out = fontkit.create(Buffer.from(web) as never) as never as { glyphForCodePoint(cp: number): G; postscriptName: string };
+  assert.equal(out.postscriptName, 'cpdf-emb-cff');
+  for (const g of glyphs) {
+    const a = src.glyphForCodePoint(g.cp), b = out.glyphForCodePoint(g.cp);
+    assert.ok(b.id > 0, `U+${g.cp.toString(16)} mapped`);
+    assert.equal(b.advanceWidth, a.advanceWidth, `"${String.fromCodePoint(g.cp)}" advance`);
+    if (g.path.length) for (const k of ['minX', 'minY', 'maxX', 'maxY'] as const) close(b.path.cbox[k], a.path.cbox[k], 1);
+  }
+});
+
+test('type2Charstring: width, relative moves, curves, endchar', () => {
+  const cs = Array.from(type2Charstring({ advance: 500, path: [['M', 10, 0], ['L', 110, 0], ['C', 110, 50, 60, 100, 10, 100]] }));
+  // 500 → 2-byte int; 10 0 rmoveto; 100 0 rlineto; 0 50 -50 50 -50 0 rrcurveto; endchar
+  assert.deepEqual(cs, [248, 136, 149, 139, 21, 239, 139, 5, 139, 189, 89, 189, 89, 139, 8, 14]);
+});
+
+// ── Pair kerning for new characters ─────────────────────────────────────────
+test('kernsFor: standard-14 AFM pairs and a font program', async () => {
+  const k = await kernsFor('AVAW', { std: 'Helvetica-Bold' });
+  assert.deepEqual(k, [0, -80, -80, -60], `Helvetica-Bold AFM KPX (got ${k})`);
+  assert.deepEqual(await kernsFor('xy', { std: 'NotAFont' }), [0, 0]);
+  const arimo = new Uint8Array(readFileSync(join(here, '../../packages/pdf-sdk/src/fonts/Arimo.ttf')));
+  const ka = await kernsFor('AV', { bytes: arimo });
+  assert.ok(ka[1] < 0, `Arimo kerns "AV" (got ${ka[1]})`);
 });

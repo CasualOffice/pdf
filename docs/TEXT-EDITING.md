@@ -137,15 +137,52 @@ by `verify-textedit-fidelity` (E2E: PyMuPDF texttrace / fonts / bbox log /
 drawings + editor computed styles) and `verify-textedit-fidelity.test.ts`
 (matrix → CSS, frames, decoration classification / stretching, sfnt surgery).
 
-**Remaining limits.** Bare CFF (`FontFile3/Type1C`) and Type 1 programs can't be
-rebuilt as web fonts or re-embedded — the editor shows the matched face and new
-letters use the fallback chain. A subset can never gain glyphs: letters it never
-contained use another face (disclosed). TJ kerning inside a rewritten object is
-replaced by the font's advances (PDFium's `SetText`). Decorations are found only
-for simple line / rectangle paths (≤ 12 segments) along the run. Overlay mode
-covers + redraws upright text only — rotated runs always commit directly; Secure
-(flatten) draws with the run's matrix.
-Vertical writing mode (`Identity-V`) is untested. No reflow (unchanged).
+**Follow-ups (2026-12-03, same day): the earlier limits, covered.**
+
+- **Bare CFF / Type 1 programs in the editor.** `FontFile3 /Type1C`,
+  `CIDFontType0C` and Type 1 (`FontFile`, PFB/PFA with eexec) programs can't be
+  loaded by a browser, and Type 1 isn't CFF at all. Rather than parse and convert
+  every program format, the face is rebuilt from the outlines PDFium already
+  decodes for any program (`FPDFFont_GetGlyphPath`). Each character becomes a
+  Type 2 charstring in a freshly written CFF, wrapped as OpenType (`OTTO` + CFF +
+  cmap / head / hhea / hmtx / maxp / name / OS/2 / post), with advances from the
+  PDF's widths (`buildCffWebFont` in [`textedit-sfnt.ts`](../packages/pdf-sdk/src/textedit-sfnt.ts)).
+  The result is unhinted, which is fine at screen sizes. Used for any embedded
+  program that isn't a loadable TrueType/OpenType.
+- **Kerning.** `applyRunEdit` now lays out each character itself. Characters the
+  edit keeps stay at their exact original positions, read per character from the
+  text layer, so TJ kerning survives (kept prefix: absolute positions; kept
+  suffix: original gaps). New characters are placed by advance + Tc / Tw + the
+  face's own pair kerning (`kernsFor`: kern / GPOS via fontkit for a program, AFM
+  KPX for standard-14 fonts). Kerning is only added where the original line was
+  kerned, so text set without kerning stays that way. Consecutive characters
+  share one object while the object's natural layout puts them where they
+  belong; a kerned pair starts a new object.
+- **Overlay on rotated / skewed text.** The cover box and the retyped text are
+  drawn under the run's matrix (`cm`, font size divided out), and Secure
+  (flatten) draws its cover in the run's frame too.
+- **Vertical writing** (`Identity-V` and other vertical CMaps). An object is
+  vertical when its characters step down the column (from text-layer origins).
+  Such runs use a frame whose u axis points down the column, so grouping, diff,
+  shift and decorations work unchanged. The inline editor uses
+  `writing-mode: vertical-rl` + `text-orientation: upright`. Commits use PDFium's
+  own vertical layout for the run's font (W2 / DW2 applied; per-character
+  vertical advance measured from it). A horizontal fallback face is placed one
+  character per object, centred on the column at the DW2 default (0.88 em, 1 em
+  advance).
+
+Gated by `verify-textedit-fidelity` (now also: CFF + Type 1 editor faces with
+ink match, "AVATAR Wave" kerning, overlay at 30°, vertical Japanese) and
+`verify-textedit-fidelity.test.ts` (CFF synthesis round-trip, Type 2 encoding,
+AFM / GPOS kerning).
+
+**Remaining limits.** A subset can never gain glyphs: letters it never contained
+use another face (disclosed). Fonts rebuilt from outlines are unhinted. Kerning
+for new characters comes from the face's tables; if the original typesetter used
+different (e.g. optical) spacing, only kept characters reproduce it. Vertical
+fallback faces use DW2's default metrics (per-CID W2 overrides apply only to the
+run's own font). Decorations are found only for simple line / rectangle paths
+(≤ 12 segments) along the run. No reflow (unchanged).
 
 **Root cause (not bugs):** PDF stores *positioned glyphs, not text*, and
 embedded fonts are *subsets missing the glyphs you type*. Real editing therefore

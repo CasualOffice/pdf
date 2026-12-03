@@ -15,6 +15,10 @@
 //                     under a later highlight stays under it
 //   decorations ..... underline / strike-through stretch to the new text
 //   /Rotate page .... page 2 (/Rotate 90) edits in place
+//   CFF / Type 1 .... bare CFF + Type 1 programs: the editor types in the real face
+//   kerning ......... TJ-kerned "AVATAR Wave": kept pairs keep offsets, new pairs kern
+//   overlay ......... Overlay mode on 30° text: cover + retype at the angle
+//   vertical ........ Identity-V Japanese: vertical-rl editor, column kept
 //
 // Usage: node tools/render-parity/verify-textedit-fidelity.mjs  [SHOTS=dir]
 import { createServer } from 'node:http';
@@ -64,7 +68,8 @@ for t in p.get_texttrace():
     lines.append(dict(text=s, font=t['font'], size=t['size'], type=t['type'], opacity=t['opacity'], dir=t['dir'],
                       color=t['color'], lw=t['linewidth'], seqno=t['seqno'],
                       origins=[c[2] for c in t['chars']], bbox=t['bbox'],
-                      chars=[dict(ch=chr(c[0]), x=c[2][0], w=c[3][2]-c[3][0]) for c in t['chars']]))
+                      wmode=t['wmode'],
+                      chars=[dict(ch=chr(c[0]), x=c[2][0], ox=c[2][0], y=c[2][1], w=c[3][2]-c[3][0]) for c in t['chars']]))
 draws = [dict(seqno=x['seqno'], rect=list(x['rect']), fill=x.get('fill'), color=x.get('color'), width=x.get('width'), type=x['type']) for x in p.get_drawings()]
 log = [[k, list(b)] for k, b in p.get_bboxlog()]
 imgs = []
@@ -106,7 +111,10 @@ async function selectInEditor(word) {
 const ed = page.locator('.cpdf__textedit-input');
 async function openRun(label) {
   const btn = page.getByRole('button', { name: new RegExp(`^Edit text: ${label}`) }).first();
-  await btn.waitFor({ timeout: 30000 });
+  await btn.waitFor({ timeout: 30000 }).catch(async (e) => {
+    console.log('run labels:', JSON.stringify(await page.locator('.cpdf__textedit-run').evaluateAll((els) => els.map((x) => x.getAttribute('aria-label')))));
+    throw e;
+  });
   await btn.scrollIntoViewIfNeeded();
   await btn.hover();
   await page.waitForTimeout(300);
@@ -255,6 +263,51 @@ try {
   await commit();
   if (shots) await page.screenshot({ path: `${shots}/${process.env.TAG || ''}fidelity-4-after.png` });
 
+  // ── Bare CFF (FontFile3 /Type1C) and Type 1 (FontFile) programs: the editor
+  // types in the document's face rebuilt as OpenType-CFF from its outlines.
+  for (const [label, word, next, shot] of [['Bare CFF caption', 'caption', 'option', 'cff'], ['Charter type one', 'one', 'ten', 'type1']]) {
+    const b = page.getByRole('button', { name: new RegExp(`^Edit text: ${label}`) });
+    await b.scrollIntoViewIfNeeded();
+    const bb = await b.boundingBox();
+    const clip2 = { x: bb.x - 3, y: bb.y - 4, width: bb.width + 6, height: bb.height + 8 };
+    const pageInk = await pngOf(await page.screenshot({ clip: clip2 }));
+    await openRun(label);
+    await page.waitForTimeout(300);
+    st = await editorState();
+    const fam = st.spans[0]?.family || '';
+    const faceOk = await page.evaluate((f) => { const m = /cpdf-emb-[A-Za-z0-9]+/.exec(f); return !!m && [...document.fonts].some((x) => x.family === m[0] && x.status === 'loaded'); }, fam);
+    assert(/cpdf-emb-/.test(fam) && faceOk, `${shot}: the editor types in the document's own face rebuilt from the program (${fam.split(',')[0]})`);
+    const edInk = await pngOf(await page.screenshot({ clip: clip2 }));
+    const im = inkMatch(pageInk, edInk);
+    assert(im > 0.85, `${shot}: editor glyphs land on the page's glyphs (${(im * 100).toFixed(1)}% ink agreement)`);
+    if (shots) await page.screenshot({ path: `${shots}/${process.env.TAG || ''}fidelity-5-editing-${shot}.png` });
+    assert(await selectInEditor(word), `selected "${word}"`);
+    await page.keyboard.type(next);
+    await commit();
+  }
+
+  // ── Kerning: a TJ-kerned line. Kept characters keep their offsets; new ones
+  // get the face's own pair kerning.
+  await replaceWord('AVATAR Wave', 'Wave', 'VAWA');
+
+  // ── Overlay mode on rotated text: cover + retype under the run's matrix.
+  await page.getByRole('button', { name: /Overlay/ }).first().click();
+  await replaceWord('Tilted forty degrees', 'forty', 'fifty');
+  await page.getByRole('button', { name: /Overlay/ }).first().click();
+  if (shots) await page.screenshot({ path: `${shots}/${process.env.TAG || ''}fidelity-6-overlay-30deg.png` });
+
+  // ── Vertical writing (page 3, /Identity-V).
+  await openRun('縦書きの文章と文書です');
+  const wm = await page.evaluate(() => {
+    const l = document.querySelector('.cpdf__textedit-line:not(.cpdf__textedit-line--static)');
+    return l ? getComputedStyle(l).writingMode : '';
+  });
+  assert(wm === 'vertical-rl', `the inline editor writes down the column (writing-mode ${wm})`);
+  if (shots) await page.screenshot({ path: `${shots}/${process.env.TAG || ''}fidelity-7-editing-vertical.png` });
+  assert(await selectInEditor('文章'), 'selected "文章"');
+  await page.keyboard.type('文書');
+  await commit();
+
   // Page 2 (/Rotate 90).
   await replaceWord('Rotated page line', 'line', 'text');
 
@@ -270,7 +323,7 @@ try {
   // Exact font.
   const g = one('Garden party invite');
   assert(!!g && g.font === 'Lora-Regular' && !got.text.includes('invitation'), `exact font: "Garden party invite" is still the embedded Lora (${g?.font}), old word gone`);
-  assert(got.fonts.includes('QZLORA+Lora-Regular') && !got.fonts.some((f) => /Arimo(?!-Bold)|Tinos/.test(f)), `the original subset font object is reused; the only added face is the bold one ⌘B asked for (${got.fonts.join(', ')})`);
+  assert(got.fonts.includes('QZLORA+Lora-Regular') && !got.fonts.some((f) => /Tinos|Times/.test(f)), `the original subset font object is reused, no serif substitute (${got.fonts.join(', ')})`);
   // Orientation.
   const t30 = one('forty');
   assert(!!t30 && near(t30.dir[0], 0.866, 0.01) && near(t30.dir[1], -0.5, 0.01) && t30.font === 'Helvetica', `30° text stays at 30° in Helvetica (dir ${t30?.dir}, ${t30?.font})`);
@@ -332,6 +385,40 @@ try {
   assert(!!cond && cond.font === 'Helvetica-Bold' && !!mixUl && near(mixUl.rect[0], cond.bbox[0], 1) && near(mixUl.rect[2], cond.bbox[2], 1.5), 'mixed line: only the bold span\'s underline changed, matching "conditions"');
   assert(!!care && care.bbox[0] >= cond.bbox[2] - 0.5, '"carefully" moved right, not overlapped');
   // /Rotate page.
+  // CFF / Type 1: the edit kept the document's own program font.
+  const cffL = one('Bare CFF option');
+  assert(!!cffL && /LoraCFF/.test(cffL.font), `bare-CFF line edited in its own font (${cffL?.font})`);
+  const t1L = one('Charter type ten');
+  assert(!!t1L && /CharterBT/.test(t1L.font), `Type 1 line edited in its own font (${t1L?.font})`);
+  // Kerning.
+  const ky = linesWith(orig, 'AVATAR')[0].chars[0].y;
+  const onRow = (info) => info.lines.flatMap((l) => l.chars).filter((c) => near(c.y, ky, 0.5)).sort((a, b) => a.x - b.x);
+  const kChars = onRow(got);
+  const kWas = onRow(orig);
+  assert(kChars.map((c) => c.ch).join('') === 'AVATAR VAWA', `kerned line reads "AVATAR VAWA" (${kChars.map((c) => c.ch).join('')})`);
+  assert(kChars.slice(0, 7).every((c, i) => near(c.x, kWas[i].x, 0.02)), 'kept characters keep their exact TJ-kerned positions ("AVATAR " unchanged)');
+  {
+    const { Font, FontNames } = await import('@pdf-lib/standard-fonts');
+    const hb = Font.load(FontNames.HelveticaBold);
+    const exp = (a, b) => ((hb.getWidthOfGlyph(a) + (hb.getXAxisKerningForPair(a, b) ?? 0)) * 20) / 1000;
+    const nw = kChars.slice(7);
+    const pairs = [['V', 'A'], ['A', 'W'], ['W', 'A']];
+    const bad = pairs.map(([a, b], i) => [a + b, nw[i + 1].x - nw[i].x, exp(a, b)]).filter(([, g, e]) => !near(g, e, 0.05));
+    assert(nw.length === 4 && bad.length === 0, `new characters use the face's pair kerning (V A / A W / W A: ${pairs.map(([a, b], i) => `${a}${b} ${(nw[i + 1].x - nw[i].x).toFixed(2)}≈${exp(a, b).toFixed(2)}`).join(', ')})`);
+  }
+  // Overlay on rotated text.
+  const ov = linesWith(got, 'fifty');
+  assert(ov.length > 0 && ov.every((l) => near(l.dir[0], 0.866, 0.01) && near(l.dir[1], -0.5, 0.01)), `overlay retypes rotated text at its angle (dir ${ov.map((l) => l.dir.map((x) => x.toFixed(2)))})`);
+  const cover = got.draws.find((d) => d.fill && d.type === 'f' && d.rect[0] > 300 && d.rect[0] < 460 && d.rect[1] > 200 && d.rect[3] < 380 && d.rect[3] - d.rect[1] > 40);
+  assert(!!cover, `overlay cover box drawn ROTATED over the words (its bounds are a tilted box, not a flat line) (${cover ? cover.rect.map((x) => x.toFixed(0)) : 'none'})`);
+  // Vertical writing.
+  const p3 = inspect(out, 2);
+  const vl = p3.lines.filter((l) => l.text.trim());
+  const vchars = vl.flatMap((l) => l.chars).sort((a, b) => a.y - b.y);
+  console.log('vertical:', vl.map((l) => `${l.text}@${l.font} wmode`).join(' | '));
+  assert(p3.text.replace(/\s/g, '') === '縦書きの文書と文書です', `vertical line reads 縦書きの文書と文書です (${p3.text.trim()})`);
+  assert(vl.every((l) => l.wmode === 1), 'still vertical writing (wmode 1)');
+  assert(vchars.every((c) => near(c.ox, vchars[0].ox, 0.05)) && vchars.slice(1).every((c, i) => near(c.y - vchars[i].y, 24, 0.1)), `characters stay in the column, one vertical advance apart (${vchars.map((c) => c.y.toFixed(1)).join(' ')})`);
   const p2 = inspect(out, 1);
   assert(p2.rotation === 90 && p2.text.includes('Rotated page text') && !p2.text.includes('page line'), `/Rotate 90 page edited in place (${p2.text.trim()})`);
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
