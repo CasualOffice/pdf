@@ -12,7 +12,7 @@
  * only in Edit/Suggest. Every control is wired to a verified EmbedPDF plugin
  * hook and renders inside the <EmbedPDF> provider (see CasualPdf.tsx).
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useFloating, windowBox, placeFloating, type Box } from './floating';
 import { Viewport } from '@embedpdf/plugin-viewport/react';
@@ -24,7 +24,6 @@ import { Rotate, useRotate } from '@embedpdf/plugin-rotate/react';
 import { useSpread, SpreadMode } from '@embedpdf/plugin-spread/react';
 import { useFullscreen } from '@embedpdf/plugin-fullscreen/react';
 import { usePan } from '@embedpdf/plugin-pan/react';
-import { useSearch, SearchLayer } from '@embedpdf/plugin-search/react';
 import { SelectionLayer, useSelectionCapability, useSelectionPlugin } from '@embedpdf/plugin-selection/react';
 import { ThumbnailsPane, ThumbImg } from '@embedpdf/plugin-thumbnail/react';
 import { useBookmarkCapability } from '@embedpdf/plugin-bookmark/react';
@@ -59,6 +58,7 @@ import type { Mode, CasualPdfApi, OutlineNode, CollabConfig, Identity, TaskId, T
 import { useModalDialog, setFocusReturn, isModalOpen } from './use-dialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useCollab } from '../use-collab';
+import { SearchController, type SearchEngineLike } from '../search-controller';
 import { useComments, type CommentsState } from '../use-comments';
 import { useSigning, type SigningState, type NewRecipient } from '../use-signing';
 import { canSign, type SigningEnvelope, type EnvelopeStatus, type Signer } from '../signing';
@@ -2775,8 +2775,47 @@ function useViewEntries(
 }
 
 /* ── Find bar (floats top-right of the canvas) ────────────────────────────── */
+/** Search highlights for ONE page. Subscribes to just that page's slice of the
+ *  search controller, so streaming results for other pages never re-render it;
+ *  only mounted (visible ± buffer) pages render any highlight DOM at all. */
+const MAX_PAGE_HIGHLIGHTS = 400;
+const SearchHighlights = memo(function SearchHighlights({ ctl, pageIndex, pageWidth, pageHeight }: { ctl: SearchController; pageIndex: number; pageWidth: number; pageHeight: number }) {
+  const page = useSyncExternalStore(ctl.subscribe, () => ctl.getPage(pageIndex));
+  if (!page.hits.length || !pageWidth || !pageHeight) return null;
+  const activeHit = page.activeOnPage >= 0 ? page.hits[page.activeOnPage] : null;
+  // Cap pathological pages ("e" on a dense page) — keep the active hit visible.
+  const hits =
+    page.hits.length > MAX_PAGE_HIGHLIGHTS
+      ? page.hits.slice(0, MAX_PAGE_HIGHLIGHTS).concat(activeHit && page.activeOnPage >= MAX_PAGE_HIGHLIGHTS ? [activeHit] : [])
+      : page.hits;
+  return (
+    <div className="cpdf__searchhits" aria-hidden="true">
+      {hits.map((h) =>
+        h.rects.map((r, ri) => (
+          <div
+            key={`${h.charIndex}-${ri}`}
+            data-search-hit={h === activeHit ? 'active' : 'true'}
+            style={{
+              position: 'absolute',
+              left: `${(r.origin.x / pageWidth) * 100}%`,
+              top: `${(r.origin.y / pageHeight) * 100}%`,
+              width: `${(r.size.width / pageWidth) * 100}%`,
+              height: `${(r.size.height / pageHeight) * 100}%`,
+              background: h === activeHit ? '#FFBF00' : '#FFFF00',
+              mixBlendMode: 'multiply',
+              transform: 'scale(1.02)',
+              transformOrigin: 'center',
+            }}
+          />
+        )),
+      )}
+    </div>
+  );
+});
+
 function SearchPanel({
   documentId,
+  ctl,
   onClose,
   canRedact,
   onRedactMatches,
@@ -2784,6 +2823,8 @@ function SearchPanel({
   seed,
 }: {
   documentId: string;
+  /** The document's search controller (streams results; owned by the Viewer). */
+  ctl: SearchController;
   onClose: () => void;
   /** Query to run (context menu "Search for …"); re-applied when `n` changes. */
   seed?: { q: string; n: number } | null;
@@ -2792,42 +2833,36 @@ function SearchPanel({
   canRedact?: boolean;
   onRedactMatches?: (results: { pageIndex: number; rects: { origin: { x: number; y: number }; size: { width: number; height: number } }[] }[]) => void;
 }) {
-  const { state, provides } = useSearch(documentId);
+  const snap = useSyncExternalStore(ctl.subscribe, ctl.getSnapshot);
   const { provides: scrollApi } = useScroll(documentId);
   const [q, setQ] = useState(seed?.q ?? '');
   useEffect(() => { if (seed) setQ(seed.q); }, [seed]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef(state?.results);
-  resultsRef.current = state?.results;
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, [focusTick]);
-  // Clear match highlights when the find bar closes (this panel unmounts).
-  // The SearchLayer is mounted per-page unconditionally, so without stopSearch
-  // the last query's highlights stay painted after dismiss. Ref so the unmount
-  // cleanup calls the latest capability without re-running on every provides change.
-  const providesRef = useRef(provides);
-  providesRef.current = provides;
-  useEffect(() => () => providesRef.current?.stopSearch(), []);
-  // Search as you type (debounced) so results appear without pressing Enter.
+  // Clear match highlights when the find bar closes (this panel unmounts) — the
+  // highlight layers are mounted per page unconditionally. Ref so the unmount
+  // cleanup reaches the latest controller (the document can be swapped in place).
+  const ctlRef = useRef(ctl);
+  ctlRef.current = ctl;
+  useEffect(() => () => ctlRef.current.clear(), []);
+  // Opening the find bar starts the background text index (prunes pages that
+  // can't match, so later searches only visit the pages that can).
+  useEffect(() => ctl.prepareIndex(), [ctl]);
+  // Search as you type (debounced) so results appear without pressing Enter. A
+  // new query cancels the running one; results stream in page by page.
   useEffect(() => {
-    if (!provides) return;
     const term = q.trim();
-    const id = setTimeout(() => {
-      if (term) provides.searchAllPages(term);
-      else provides.stopSearch();
-    }, 250);
+    const id = setTimeout(() => ctl.search(term), term ? 200 : 0);
     return () => clearTimeout(id);
-  }, [q, provides]);
+  }, [q, ctl]);
   // Scroll the page to the active match whenever it changes (first/next/prev).
   useEffect(() => {
-    if (!provides) return;
-    return provides.onActiveResultChange((ev: number | { index: number }) => {
-      const idx = typeof ev === 'number' ? ev : ev.index;
-      const r = resultsRef.current?.[idx];
-      const rect = r?.rects?.[0];
-      if (r && rect && scrollApi) {
+    return ctl.onActiveChange((r) => {
+      const rect = r.rects?.[0];
+      if (rect && scrollApi) {
         // Land the match a third of the way down, horizontally centred — with
         // reading context above it, not half-clipped at the top edge.
         scrollApi.scrollToPage({
@@ -2838,11 +2873,13 @@ function SearchPanel({
         });
       }
     });
-  }, [provides, scrollApi]);
-  const total = state?.total ?? 0;
-  const active = total > 0 ? (state?.activeResultIndex ?? 0) + 1 : 0;
+  }, [ctl, scrollApi]);
+  const total = snap.total;
+  const active = total > 0 ? Math.max(0, snap.active) + 1 : 0;
+  const searching = snap.status === 'searching';
+  const pct = snap.pagesTotal ? Math.round((snap.pagesDone / snap.pagesTotal) * 100) : 0;
   return (
-    <div className="cpdf__search" role="search">
+    <div className="cpdf__search" role="search" data-searching={searching ? 'true' : undefined}>
       <Icon name="search" size={16} />
       <input
         ref={inputRef}
@@ -2852,21 +2889,36 @@ function SearchPanel({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') e.shiftKey ? provides?.previousResult() : provides?.nextResult();
+          if (e.key === 'Enter') {
+            // Enter before the debounce fired: search now rather than step a stale list.
+            if (q.trim() !== snap.query) ctl.search(q.trim());
+            else if (e.shiftKey) ctl.previous();
+            else ctl.next();
+          }
           if (e.key === 'Escape') onClose();
         }}
       />
-      <span className="cpdf__search-count">{state?.loading ? '…' : `${active}/${total}`}</span>
-      <IconButton icon="chevron-left" label="Previous match" disabled={total === 0} onClick={() => provides?.previousResult()} />
-      <IconButton icon="chevron-right" label="Next match" disabled={total === 0} onClick={() => provides?.nextResult()} />
+      {/* "active/total" — partial while searching (the total keeps climbing). */}
+      <span className="cpdf__search-count" data-partial={searching ? 'true' : undefined} title={searching ? `Searching… ${pct}% of pages` : undefined}>{`${active}/${total}`}</span>
+      {searching && (
+        <span className="cpdf__search-progress" aria-hidden="true">
+          <span style={{ width: `${pct}%` }} />
+        </span>
+      )}
+      <span className="cpdf__sr-only" role="status" aria-live="polite">
+        {snap.query && snap.status === 'done' ? (total ? `${total} match${total === 1 ? '' : 'es'}` : 'No matches') : ''}
+      </span>
+      <IconButton icon="chevron-left" label="Previous match" disabled={total === 0} onClick={() => ctl.previous()} />
+      <IconButton icon="chevron-right" label="Next match" disabled={total === 0} onClick={() => ctl.next()} />
       {canRedact && onRedactMatches && (
         <>
           <span className="cpdf__sep" aria-hidden="true" />
           <IconButton
             icon="redact"
-            label={`Redact all ${total} match${total === 1 ? '' : 'es'}`}
-            disabled={total === 0}
-            onClick={() => onRedactMatches(state?.results ?? [])}
+            label={searching ? 'Redact all matches (still searching…)' : `Redact all ${total} match${total === 1 ? '' : 'es'}`}
+            // Only once the search is complete — "all" has to mean all.
+            disabled={total === 0 || searching}
+            onClick={() => onRedactMatches(ctl.results())}
           />
         </>
       )}
@@ -4293,6 +4345,81 @@ function SuggestionsPanel({
 }
 
 /* ── The viewer ───────────────────────────────────────────────────────────── */
+type AnnoSelectionMenu = NonNullable<React.ComponentProps<typeof AnnotationLayer>['selectionMenu']>;
+const ANNO_LAYER_STYLE = { position: 'absolute', inset: 0 } as const;
+/** One page's annotation layer, memoised: with 2,000 annotations every
+ *  re-render of a page's layer re-renders all of its annotation components, so
+ *  only re-render when this page's own inputs change (the layer still updates
+ *  itself on annotation state changes via its internal subscription). */
+const PageAnnotationLayer = memo(function PageAnnotationLayer({ documentId, pageIndex, selectionMenu }: { documentId: string; pageIndex: number; selectionMenu: AnnoSelectionMenu; menuKey: string }) {
+  return (
+    <AnnotationLayer
+      documentId={documentId}
+      pageIndex={pageIndex}
+      style={ANNO_LAYER_STYLE}
+      data-annotation-layer=""
+      annotationRenderers={formRenderers}
+      selectionOutline={SELECTION_OUTLINE}
+      groupSelectionOutline={GROUP_OUTLINE}
+      resizeUI={RESIZE_UI}
+      vertexUI={RESIZE_UI}
+      rotationUI={ROTATION_UI}
+      selectionMenu={selectionMenu}
+    />
+  );
+});
+
+/** Which page indexes are within `margin` pages of the viewport. Re-renders the
+ *  caller only when that range changes (not on every scroll tick). Until the
+ *  first scroll metrics arrive every page counts as near. */
+function useNearPages(documentId: string, margin: number): (pageIndex: number) => boolean {
+  const { provides: scrollCap } = useScrollCapability();
+  const [range, setRange] = useState<[number, number] | null>(null);
+  useEffect(() => {
+    setRange(null);
+    if (!scrollCap) return;
+    const apply = (visible: number[] | undefined) => {
+      if (!visible?.length) return;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const n of visible) {
+        if (n < lo) lo = n;
+        if (n > hi) hi = n;
+      }
+      // visiblePages are 1-based page numbers.
+      const next: [number, number] = [lo - 1 - margin, hi - 1 + margin];
+      setRange((cur) => (cur && cur[0] === next[0] && cur[1] === next[1] ? cur : next));
+    };
+    const reread = () => {
+      try {
+        apply(scrollCap.forDocument(documentId).getMetrics().visiblePages);
+      } catch {
+        /* not laid out yet */
+      }
+    };
+    reread();
+    // A relayout without a scroll (rotate, spread, zoom, page ops) changes which
+    // pages are on screen too — re-read once the new layout has settled.
+    let raf = 0;
+    const rereadSoon = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => { raf = requestAnimationFrame(reread); });
+    };
+    const offs = [
+      scrollCap.onScroll((e) => {
+        if (e.documentId === documentId) apply(e.metrics?.visiblePages);
+      }),
+      scrollCap.onLayoutChange((e) => { if (e.documentId === documentId) rereadSoon(); }),
+      scrollCap.onLayoutReady((e) => { if (e.documentId === documentId) rereadSoon(); }),
+    ];
+    return () => {
+      cancelAnimationFrame(raf);
+      offs.forEach((off) => off());
+    };
+  }, [scrollCap, documentId, margin]);
+  return useCallback((i: number) => !range || (i >= range[0] && i <= range[1]), [range]);
+}
+
 export function Viewer({
   documentId,
   mode,
@@ -4535,6 +4662,50 @@ export function Viewer({
   // access the latest docCap without listing it as an effect dependency.
   const docCapRef = useRef(docCap);
   docCapRef.current = docCap;
+  // Full-text search: one streaming controller per open document (see
+  // search-controller.ts). A reload mints a new documentId → a fresh controller;
+  // the old one is disposed (cancels its task, drops its cache + text index).
+  const searchCtl = useMemo(
+    () =>
+      new SearchController(engine as unknown as SearchEngineLike, () => docCapRef.current?.getDocument(documentId) as unknown as { id: string; pages: { index: number }[] } | null),
+    [engine, documentId],
+  );
+  useEffect(() => () => searchCtl.dispose(), [searchCtl]);
+  // In-place reloads (text-edit exit, redaction, OCR, form fill, page tools, …)
+  // open the new bytes as a NEW engine document and activate it. Close the one
+  // it replaced, or every edit leaves a full copy of the PDF in the engine's
+  // wasm memory for the rest of the session. Closing waits until the new
+  // document has been active for a moment (in-flight renders / reads of the old
+  // one drain first; the view-state snapshot is already captured live), and
+  // never touches the document that is active when the timer fires. Undo/redo
+  // keep bytes, not engine documents, so nothing needs the old one back.
+  const liveDocIdRef = useRef(documentId);
+  liveDocIdRef.current = documentId;
+  const prevDocIdRef = useRef(documentId);
+  useEffect(() => {
+    const prev = prevDocIdRef.current;
+    prevDocIdRef.current = documentId;
+    if (prev === documentId) return;
+    const timer = setTimeout(() => {
+      const cap = docCapRef.current;
+      if (!cap || prev === liveDocIdRef.current) return;
+      try {
+        if (cap.getActiveDocumentId() === prev || !cap.getDocumentState(prev)) return; // live, or already closed
+        cap.closeDocument(prev).wait(() => {}, () => {});
+      } catch {
+        /* engine gone (unmount) — its destroy closes everything */
+      }
+    }, 1500);
+    // No cleanup cancel: a quick follow-up swap must still close this one (the
+    // timer's own guards keep the live document safe).
+    void timer;
+  }, [documentId]);
+  // Diagnostics for the perf/leak budget (verify-perf.mjs): how many documents
+  // the engine currently holds open.
+  useEffect(() => {
+    const g = globalThis as { __casualPdfDebug?: { openDocuments: () => number } };
+    g.__casualPdfDebug = { openDocuments: () => docCapRef.current?.getDocumentCount() ?? 0 };
+  }, []);
   // Refs so the imperative apiRef methods (below) read the latest scroll/bookmark
   // capabilities without rebuilding the API on every scroll-state change.
   const scrollProvidesRef = useRef(scrollProvides);
@@ -6874,6 +7045,56 @@ export function Viewer({
   const phoneToolIcon: IconName = textEditing ? 'text-edit' : redacting ? 'redact' : pendingImage ? 'image' : activeToolId ? (activeDef?.icon ?? (activeToolId === 'link' ? 'link' : 'cursor')) : isPanning ? 'hand' : 'cursor';
   // Colour (and size) row above the bar while a markup / draw / text tool is on.
   const phoneStyleTool = phone && editing && activeToolId && (MARKUP_TOOLS.has(activeToolId) || STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId)) && activeToolId !== 'eraser' ? activeToolId : null;
+  // Annotation selection menu. The per-page annotation layers are memoised (see
+  // PageAnnotationLayer) so a scroll or an unrelated Viewer re-render doesn't
+  // re-render every page's annotations; they get ONE stable callback that always
+  // runs the latest closure (and `menuKey` re-renders them when the mode changes).
+  const annoSelectionMenuImpl: AnnoSelectionMenu = ({ context, menuWrapperProps, selected }) => {
+    // EmbedPDF calls selectionMenu for EVERY annotation on the
+    // page; only the selected one gets UI (no orphaned / stacked
+    // bars after deselect, Esc, undo/redo or creating another).
+    if (!selected) return null;
+    // Read-only sticky for viewing a comment on the page (View
+    // mode). In Edit/Suggest the editable field lives in the
+    // panel — EmbedPDF's selection-menu container can't reliably
+    // host a focusable textarea.
+    const obj = context.annotation.object;
+    if (mode === 'view') {
+      if (annoApi?.findToolForAnnotation(obj)?.id !== 'textComment') return null;
+      return (
+        <div ref={menuWrapperProps.ref} style={{ ...menuWrapperProps.style, zIndex: 50 }}>
+          <StickyComment note={obj} />
+        </div>
+      );
+    }
+    // A link: what it does, not how it looks.
+    if ((obj as { type?: number }).type === 2) {
+      return (
+        <AnnotationObjectBar wrapperProps={menuWrapperProps} label="Link actions">
+          <IconButton icon="pencil" label="Edit link" onClick={() => editLink(obj.pageIndex, obj.id)} />
+          <IconButton icon="open" label={`Follow link — ${describeTarget((obj as { target?: LinkTarget }).target)}`} onClick={() => followLink(obj.id)} />
+          <span className="cpdf__tools-sep" aria-hidden="true" />
+          <IconButton icon="trash" label="Remove link" onClick={() => removeLink(obj.pageIndex, obj.id)} />
+        </AnnotationObjectBar>
+      );
+    }
+    // Edit / Suggest: ONE small bar for the selected object (Acrobat /
+    // Edge pattern) — quick colour, delete, and the full properties.
+    return (
+      <AnnotationObjectBar wrapperProps={menuWrapperProps}>
+        <QuickStyle documentId={documentId} />
+        <span className="cpdf__tools-sep" aria-hidden="true" />
+        <IconButton icon="properties" label="More properties" onClick={() => setRightPanel('props')} />
+        <IconButton icon="trash" label="Delete annotation" onClick={() => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history ? () => history.undo() : undefined)} />
+      </AnnotationObjectBar>
+    );
+  };
+  const annoSelectionMenuRef = useRef(annoSelectionMenuImpl);
+  annoSelectionMenuRef.current = annoSelectionMenuImpl;
+  const annoSelectionMenu = useCallback<AnnoSelectionMenu>((args) => annoSelectionMenuRef.current(args), []);
+  // Annotation layers only on the visible pages ±1 (the page scroller keeps a
+  // wider buffer of mounted pages for the bitmaps).
+  const annoNear = useNearPages(documentId, 1);
   // Opening a sheet closes the other one (one sheet at a time on a phone).
   useEffect(() => { if (phone && toolsPanel && dock) setToolsPanel(null); }, [phone, dock]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -7135,7 +7356,7 @@ export function Viewer({
                     {pagePatches[pageIndex] && (
                       <img className="cpdf__pagepatch" src={pagePatches[pageIndex]} alt="" aria-hidden="true" data-testid="page-patch" />
                     )}
-                    <SearchLayer documentId={documentId} pageIndex={pageIndex} />
+                    <SearchHighlights ctl={searchCtl} pageIndex={pageIndex} pageWidth={pageSizePt(pageIndex)?.width ?? 0} pageHeight={pageSizePt(pageIndex)?.height ?? 0} />
                     {readAloud.open && readAloud.pageIndex === pageIndex && <ReadAloudHighlight rects={readAloud.rects} />}
                     {/* Text selection is needed in View mode (read/copy) and when a
                         text-markup tool is active (highlight/underline/… select text
@@ -7184,57 +7405,9 @@ export function Viewer({
                         }
                       />
                     )}
-                    <AnnotationLayer
-                      documentId={documentId}
-                      pageIndex={pageIndex}
-                      style={{ position: 'absolute', inset: 0 }}
-                      annotationRenderers={formRenderers}
-                      selectionOutline={SELECTION_OUTLINE}
-                      groupSelectionOutline={GROUP_OUTLINE}
-                      resizeUI={RESIZE_UI}
-                      vertexUI={RESIZE_UI}
-                      rotationUI={ROTATION_UI}
-                      selectionMenu={({ context, menuWrapperProps, selected }) => {
-                        // EmbedPDF calls selectionMenu for EVERY annotation on the
-                        // page; only the selected one gets UI (no orphaned / stacked
-                        // bars after deselect, Esc, undo/redo or creating another).
-                        if (!selected) return null;
-                        // Read-only sticky for viewing a comment on the page (View
-                        // mode). In Edit/Suggest the editable field lives in the
-                        // panel — EmbedPDF's selection-menu container can't reliably
-                        // host a focusable textarea.
-                        const obj = context.annotation.object;
-                        if (mode === 'view') {
-                          if (annoApi?.findToolForAnnotation(obj)?.id !== 'textComment') return null;
-                          return (
-                            <div ref={menuWrapperProps.ref} style={{ ...menuWrapperProps.style, zIndex: 50 }}>
-                              <StickyComment note={obj} />
-                            </div>
-                          );
-                        }
-                        // A link: what it does, not how it looks.
-                        if ((obj as { type?: number }).type === 2) {
-                          return (
-                            <AnnotationObjectBar wrapperProps={menuWrapperProps} label="Link actions">
-                              <IconButton icon="pencil" label="Edit link" onClick={() => editLink(obj.pageIndex, obj.id)} />
-                              <IconButton icon="open" label={`Follow link — ${describeTarget((obj as { target?: LinkTarget }).target)}`} onClick={() => followLink(obj.id)} />
-                              <span className="cpdf__tools-sep" aria-hidden="true" />
-                              <IconButton icon="trash" label="Remove link" onClick={() => removeLink(obj.pageIndex, obj.id)} />
-                            </AnnotationObjectBar>
-                          );
-                        }
-                        // Edit / Suggest: ONE small bar for the selected object (Acrobat /
-                        // Edge pattern) — quick colour, delete, and the full properties.
-                        return (
-                          <AnnotationObjectBar wrapperProps={menuWrapperProps}>
-                            <QuickStyle documentId={documentId} />
-                            <span className="cpdf__tools-sep" aria-hidden="true" />
-                            <IconButton icon="properties" label="More properties" onClick={() => setRightPanel('props')} />
-                            <IconButton icon="trash" label="Delete annotation" onClick={() => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history ? () => history.undo() : undefined)} />
-                          </AnnotationObjectBar>
-                        );
-                      }}
-                    />
+                    {annoNear(pageIndex) && (
+                      <PageAnnotationLayer documentId={documentId} pageIndex={pageIndex} selectionMenu={annoSelectionMenu} menuKey={mode} />
+                    )}
                     <CommentMarkersLayer
                       documentId={documentId}
                       pageIndex={pageIndex}
@@ -7331,6 +7504,7 @@ export function Viewer({
         {searchOpen && (
           <SearchPanel
             documentId={documentId}
+            ctl={searchCtl}
             onClose={() => setSearchOpen(false)}
             focusTick={searchFocusTick}
             seed={searchSeed}
