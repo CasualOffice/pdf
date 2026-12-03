@@ -1005,6 +1005,24 @@ fn redact_show(
     } else {
         StringFormat::Literal
     };
+    // No glyph metrics for this font (e.g. a non-embedded standard font without
+    // /Widths): positions would be guesses, so glyphs under a mark could be kept
+    // (under-redaction) and survivors shifted. If the run could reach any mark —
+    // over-approximated as 1 em per glyph — leave it untouched and flag the page
+    // for flattening (fail closed).
+    if info.is_none() {
+        let n = decode_codes(s, two_byte).len() as f64;
+        if n > 0.0 && glyph_hits(1000.0 * n.max(1.0), ts, ctm, rects) {
+            *confident = false;
+        }
+        for code in decode_codes(s, two_byte) {
+            ts.tm = mul(
+                translation(glyph_advance(DEFAULT_WIDTH, ts, code, two_byte), 0.0),
+                ts.tm,
+            );
+        }
+        return Operation::new("Tj", vec![Object::String(s.to_vec(), fmt)]);
+    }
     let mut items: Vec<Object> = Vec::new();
     let mut cur: Vec<u8> = Vec::new();
     let mut removed_adv = 0.0; // accumulated advance of a contiguous removed run
@@ -1066,6 +1084,37 @@ fn redact_show_array(
     } else {
         StringFormat::Literal
     };
+    // No metrics → see `redact_show`: leave untouched, flag the page if the run
+    // could reach a mark (1 em per glyph, ignoring the array's adjustments).
+    if info.is_none() {
+        let n: usize = items
+            .iter()
+            .map(|it| match it {
+                Object::String(s, _) => decode_codes(s, two_byte).len(),
+                _ => 0,
+            })
+            .sum();
+        if n > 0 && glyph_hits(1000.0 * n as f64, ts, ctm, rects) {
+            *confident = false;
+        }
+        for it in items {
+            match it {
+                Object::String(s, _) => {
+                    for code in decode_codes(s, two_byte) {
+                        ts.tm = mul(
+                            translation(glyph_advance(DEFAULT_WIDTH, ts, code, two_byte), 0.0),
+                            ts.tm,
+                        );
+                    }
+                }
+                other => {
+                    let adj = -num(other) / 1000.0 * ts.size * ts.h_scale;
+                    ts.tm = mul(translation(adj, 0.0), ts.tm);
+                }
+            }
+        }
+        return Operation::new("TJ", vec![Object::Array(items.to_vec())]);
+    }
     let mut out_items: Vec<Object> = Vec::new();
     let mut cur: Vec<u8> = Vec::new();
     let mut removed_adv = 0.0;
@@ -1603,6 +1652,30 @@ mod tests {
         assert!(
             ok.low_confidence_pages.is_empty(),
             "page background → surgical is fine"
+        );
+    }
+
+    #[test]
+    fn text_in_a_font_without_metrics_under_a_mark_flags_the_page() {
+        // A standard font without /Widths (what pdf-lib writes): glyph positions
+        // would be guesses → under-redaction risk → the page must be flattened.
+        let (pdf, adv) = build_pdf("SECRET PUBLIC");
+        let mut doc = Document::load_mem(&pdf).unwrap();
+        for obj in doc.objects.values_mut() {
+            if let Object::Dictionary(d) = obj {
+                if d.has(b"Widths") {
+                    d.remove(b"Widths");
+                }
+            }
+        }
+        let mut stripped = Vec::new();
+        doc.save_to(&mut stripped).unwrap();
+        let hit = redact_one(&stripped, frac(95.0, 695.0, 100.0 + 6.0 * adv + 1.0, 730.0));
+        assert_eq!(hit.low_confidence_pages, vec![0]);
+        let miss = redact_one(&stripped, frac(95.0, 100.0, 300.0, 130.0));
+        assert!(
+            miss.low_confidence_pages.is_empty(),
+            "a mark elsewhere is fine"
         );
     }
 

@@ -131,7 +131,66 @@ self-signed, real chain with and without an anchor, same-name fake root, key
 usage, expiry, a fake `/ByteRange`, appended bytes, wrapping, signer name),
 `verify-signature-tamper.test.ts`, and `verify-signature-{details,owncert,openssl}.mjs`.
 
-## 5. Dependency audit
+## 5. Redaction (what "removed" means)
+
+Applying redaction runs three steps in `chrome.tsx` `applyRedactions`. Each step
+fails closed.
+
+1. **Scrub what isn't page content** (`redact.ts` `scrubUnderMarks`). This
+   removes every annotation whose `/Rect` touches a mark, together with its
+   popup. That covers notes, free text, highlights, stamps and signature images,
+   and links. It also removes the whole form field behind any widget under a
+   mark: its value and every widget. The words that were under the marks (read
+   by PDFium) are then removed wherever else they appear:
+   - document Info entries are deleted;
+   - XMP metadata is dropped;
+   - bookmark titles and the comment text of surviving annotations are rewritten
+     to `[redacted]`;
+   - free-text and stamp annotations that draw the words, and links whose URL
+     holds them, are removed;
+   - structure-tree `/Alt`, `/ActualText` and `/E` entries are deleted.
+
+   Non-embedded standard fonts get explicit `/Widths` from the standard metrics,
+   which doesn't change rendering, so the core can place their glyphs.
+2. **Remove the content.**
+   - **Remove text** (the default): the Rust core removes the glyphs under each
+     mark. It flags the page for flattening when it can't prove removal: an
+     image or inline image under a mark, a small vector drawing mostly inside a
+     mark, a font without metrics, an undecodable CMap, or a shared Form
+     XObject. Unreachable objects are pruned before save. Earlier, a page whose
+     content was an array of streams kept the old streams, with the text, in
+     the file.
+   - **Flatten pages**: every marked page becomes an image. The page is
+     rendered without annotations, so the surviving annotations stay live.
+3. **Re-check independently with PDFium** (`redact-check.ts`
+   `findRedactionLeaks`). Any character, annotation or image (including one
+   inside a grouped graphic) still intersecting a mark causes that page to be
+   flattened and checked again. A page that still fails aborts the whole
+   redaction, and the document is left unchanged.
+
+Flattening replaces only the page's `/Contents` and `/Resources` in the loaded
+document (`buildRedactedPdf`). Bookmarks, form fields elsewhere, attachments,
+page labels, layers, the structure tree and metadata therefore survive, and
+garbage collection removes the old content from the bytes. The Secure text-edit
+bake uses the same path.
+
+**Known limits:**
+
+- A vector drawing that is mostly outside a mark but crosses it, such as a
+  chart line, stays under the black box. Use **Flatten pages** for graphics.
+- The redacted words are scrubbed from document-level text only when PDFium
+  reads them as whole words of three or more characters.
+
+Gates:
+
+- `verify-redact-leaks.mjs`: covers text over an image, comments, a filled
+  field, Form-XObject text, and a highlight and link that quote the text. It
+  checks PyMuPDF output and every decoded object and stream, in both modes.
+- `verify-redact-selection.mjs`
+- `verify-redact-structure.test.ts`
+- `cargo test redact::tests`
+
+## 6. Dependency audit
 
 The `security` job runs `pnpm audit`. The full report is non-blocking, and any
 **critical** advisory **fails** the build. It also runs `cargo audit` on the
