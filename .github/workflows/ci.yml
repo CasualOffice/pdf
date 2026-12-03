@@ -80,6 +80,14 @@ jobs:
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-features
       - run: cargo build --target wasm32-unknown-unknown
+      # Desktop conversion crate (spawns an installed LibreOffice; no deps). The
+      # real-conversion test skips with a message when soffice isn't installed.
+      - name: casual-pdf-convert (fmt, clippy, test)
+        working-directory: crates/casual-pdf-convert
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
 
   # UX-F1 render parity: a page rendered by web PDFium-WASM (EmbedPDF) must match
   # the same page rendered by native pdfium-render. Activates once both the web
