@@ -99,6 +99,26 @@
     "./tools/compare": {
       "types": "./src/tools/compare-pdf.ts",
       "import": "./src/tools/compare-pdf.ts"
+    },
+    "./tools/split-more": {
+      "types": "./src/tools/split-more.ts",
+      "import": "./src/tools/split-more.ts"
+    },
+    "./tools/layout": {
+      "types": "./src/tools/layout.ts",
+      "import": "./src/tools/layout.ts"
+    },
+    "./tools/pages-mix": {
+      "types": "./src/tools/pages-mix.ts",
+      "import": "./src/tools/pages-mix.ts"
+    },
+    "./tools/attachments": {
+      "types": "./src/tools/attachments.ts",
+      "import": "./src/tools/attachments.ts"
+    },
+    "./tools/bundled-fonts": {
+      "types": "./src/tools/bundled-fonts.ts",
+      "import": "./src/tools/bundled-fonts.ts"
     }
   },
   "scripts": {

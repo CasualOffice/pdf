@@ -264,6 +264,7 @@
   --hue-protect: #1d5fd6;
   --hue-convert: #0b7a5c;
   --hue-optimize: #4b43c2;
+  --hue-forms: #b4501f;
 }
 [data-theme='dark'] {
   --color-bg: #1b1b1b;
@@ -298,5 +299,6 @@
   --hue-ocr: #5fd0db;
   --hue-protect: #86aefc;
   --hue-convert: #5fd3ad;
+  --hue-forms: #f2a07a;
   --hue-optimize: #a9a3ff;
 }

@@ -34,6 +34,7 @@ import {
   KeyRound,
   LayoutGrid,
   Layers,
+  Link2,
   Lock,
   LockOpen,
   Menu,
@@ -51,6 +52,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Stamp,
+  Ruler,
+  Shapes,
   Sun,
   TextCursorInput,
   TriangleAlert,
@@ -370,7 +373,7 @@ function Hero() {
           </h1>
           <p className="lede">
             Casual PDF is a free, open-source PDF editor for your browser and desktop. Mark up, fill
-            forms, sign verifiably, redact for real, make scans searchable,
+            and create forms, sign verifiably, redact for real, make scans searchable,
             and split, compress or convert, all on your own machine.
           </p>
           <div className="cta-row">
@@ -488,11 +491,17 @@ function Features() {
             items={[
               [MousePointerClick, 'Right-click menus', 'Context menus on text, annotations, the page and thumbnails, also by long-press and Shift+F10.'],
               [Smartphone, 'Works on a phone', 'A bottom toolbar, bottom-sheet panels and a page that fits the screen.'],
-              [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand ink, shapes and images.'],
+              [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, callouts, freehand ink with an eraser, and images.'],
+              [Shapes, 'Shapes', 'Lines, arrows, rectangles, ellipses, polylines, polygons and clouds, with fill, opacity and solid, dashed or cloudy borders.'],
+              [Stamp, 'Stamps', 'Approved, Draft, Confidential and more, dynamic stamps with your name and the date, or your own image as a stamp.'],
+              [Ruler, 'Measure', 'Distance, perimeter and area at a scale you set, such as 1 in = 10 ft, labelled on the page.'],
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
+              [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself.'],
               [Type, 'Quick text edits', 'Fix a typo or a value in place. Bold, italic and colour stay where they were, in a matching typeface.'],
+              [Image, 'Edit images', 'Move, resize, crop, rotate, flip, replace or delete the pictures already in a PDF, or save one out as its original file.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
+              [Link2, 'Links and bookmarks', 'Turn text or any area into a link to a website, a page or an email address. Build a nested bookmark outline by dragging. Both are saved in the file.'],
             ]}
           />
         </div>
@@ -767,7 +776,13 @@ function Tools() {
     [SlidersHorizontal, 'Properties & clean-up', 'Edit title and author; strip metadata, scripts and attachments.'],
     [FileLock2, 'Protect with password', 'AES-256 encryption with an open password and permissions.'],
     [LockOpen, 'Unlock PDF', 'Remove a password you know, or printing and copying restrictions.'],
-    [Hash, 'Watermark, header & Bates', 'Stamp text across pages, number them, add headers and footers.'],
+    [Hash, 'Page numbers', 'Any corner or edge, “Page 1 of 9” formats, skip a cover, mirror for facing pages.'],
+    [LayoutGrid, 'N-up & booklets', 'Print 2, 4, 6 or 9 pages per sheet, or impose a fold-and-staple booklet.'],
+    [ZoomIn, 'Resize pages', 'A4, Letter, A3 or custom; fit, fill or stretch, keeping links and comments.'],
+    [Files, 'Remove blank pages', 'Find empty scan backs with a preview and a sensitivity slider.'],
+    [Combine, 'Alternate & mix', 'Fix a double-sided scan’s page order, or interleave two PDFs.'],
+    [Bookmark, 'Attachments', 'See, save, add and delete files embedded in the PDF.'],
+    [Stamp, 'Watermark, header & Bates', 'Stamp text across pages, add headers, footers and Bates numbers.'],
   ];
   return (
     <section className="section" id="tools" aria-labelledby="tools-h">
@@ -783,7 +798,7 @@ function Tools() {
         <div className="bento">
           <article className="cell c-7 cell--pad reveal">
             <h3>Split and merge PDFs</h3>
-            <p>Custom ranges, every N pages, one file per page, or pull chosen pages into one PDF. Merge another PDF in.</p>
+            <p>Custom ranges, every N pages, one file per page, by bookmarks, by file size, or cut scanned spreads in half. Merge another PDF in.</p>
             <IllusSplit />
           </article>
           <article className="cell c-5 cell--pad reveal reveal-d1">

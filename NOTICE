@@ -12,8 +12,9 @@ for the full dependency/license inventory. No (A)GPL components are included.
 
 Editor UI icons are Adobe Spectrum 2 workflow icons (path data taken from
 @react-spectrum/s2 1.8.2, src icons; Copyright 2015-2024 Adobe; Apache-2.0),
-vendored as packages/pdf-sdk/src/ui/spectrum-icons.ts. The "redact" glyph in
-that file is original to Casual PDF. No Adobe logos, product icons or other
+vendored as packages/pdf-sdk/src/ui/spectrum-icons.ts. The "redact" and "link"
+glyphs in that file are original to Casual PDF; "bookmark-add" is the Spectrum
+bookmark glyph with an added plus sign. No Adobe logos, product icons or other
 trademarks are used.
 
 Bundled fonts for metric-compatible text editing (docs/TEXT-EDITING.md, Option C)

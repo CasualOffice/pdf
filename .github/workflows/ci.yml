@@ -230,7 +230,12 @@ jobs:
             verify-tool-security \
             verify-redact-text \
             verify-tool-pageedit \
+            verify-edit-images \
+            verify-page-tools-2 \
             verify-context-menus \
+            verify-form-authoring \
+            verify-links-bookmarks \
+            verify-stamps-shapes \
             verify-perf; do
             echo "::group::$t"
             node "$t.mjs" || { echo "::error::$t failed"; fail=1; }

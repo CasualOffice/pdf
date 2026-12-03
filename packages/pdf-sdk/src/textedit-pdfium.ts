@@ -47,7 +47,7 @@ interface Heap {
 /** The wrapped PDFium module: cwrapped `FPDF_` / `PDFiumExt_` functions at the
  *  top level, the Emscripten module under `.pdfium`. Runtime shape; the published
  *  types don't declare the cwrapped members, so we assert this. */
-interface Pdfium {
+export interface Pdfium {
   pdfium: Heap;
   PDFiumExt_Init(): void;
   FPDF_LoadMemDocument(data: number, size: number, password: string): number;
@@ -100,7 +100,11 @@ interface Pdfium {
 }
 
 let modulePromise: Promise<Pdfium> | null = null;
-async function ensurePdfium(): Promise<Pdfium> {
+/** Drop the cached module after a WASM trap (its heap state is unknown). */
+export function resetPdfium(): void {
+  modulePromise = null;
+}
+export async function ensurePdfium(): Promise<Pdfium> {
   if (!modulePromise) {
     // Fetch the locally-bundled WASM. The render engine already fetched this
     // same URL so the browser HTTP cache serves it instantly on the second call.
@@ -160,7 +164,7 @@ function allocUtf16(p: Pdfium, text: string): number {
 }
 
 /** Serialize the (edited) document to bytes via PDFium's file writer. */
-function saveDoc(p: Pdfium, doc: number): Uint8Array {
+export function saveDoc(p: Pdfium, doc: number): Uint8Array {
   const m = p.pdfium;
   const writer = p.PDFiumExt_OpenFileWriter();
   try {
@@ -179,7 +183,7 @@ function saveDoc(p: Pdfium, doc: number): Uint8Array {
 }
 
 /** Run `fn` with a loaded document + page, cleaning up all PDFium handles. */
-async function withPage<T>(
+export async function withPage<T>(
   src: Uint8Array,
   pageIndex: number,
   fn: (p: Pdfium, doc: number, page: number, textPage: number) => T | Promise<T>,

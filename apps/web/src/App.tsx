@@ -111,7 +111,7 @@ const WELCOME_TASKS: { task: TaskId; label: string; hint: string; icon: 'sign' |
  *  the handlers' owners: app keys here, tool keys in the SDK's TOOLS table. */
 const SHORTCUTS: { title: string; items: [string, string][] }[] = [
   { title: 'General', items: [['Open', '⌘O'], ['Save / Download', '⌘S'], ['Print', '⌘P'], ['Find', '⌘F'], ['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Shortcuts', '?']] },
-  { title: 'Annotations', items: [['Select', 'V'], ['Highlight · Underline', 'H · U'], ['Strike · Squiggly', 'K · G'], ['Pen · Text box · Note', 'D · T · N'], ['Rectangle · Ellipse · Arrow', 'R · O · A'], ['Copy · Paste · Duplicate', '⌘C · ⌘V · ⌘D'], ['Select all', '⌘A'], ['Nudge (×10 with ⇧)', '← ↑ ↓ →'], ['Delete', '⌫'], ['Cancel / deselect', 'Esc']] },
+  { title: 'Annotations', items: [['Select', 'V'], ['Highlight · Underline', 'H · U'], ['Strike · Squiggly', 'K · G'], ['Pen · Text box · Note', 'D · T · N'], ['Rectangle · Ellipse · Arrow', 'R · O · A'], ['Line · Eraser · Measure distance', 'L · E · M'], ['Copy · Paste · Duplicate', '⌘C · ⌘V · ⌘D'], ['Select all', '⌘A'], ['Nudge (×10 with ⇧)', '← ↑ ↓ →'], ['Delete', '⌫'], ['Cancel / deselect', 'Esc']] },
   { title: 'Organize pages', items: [['Move focus', '← ↑ ↓ →'], ['Select · add · range', 'Space · ⌘-click · ⇧-click'], ['Move selected pages', '⌥ + arrows / drag'], ['Rotate right / left', 'R / ⇧R'], ['Delete selected', '⌫']] },
 ];
 
