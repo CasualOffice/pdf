@@ -767,7 +767,13 @@ function Tools() {
     [SlidersHorizontal, 'Properties & clean-up', 'Edit title and author; strip metadata, scripts and attachments.'],
     [FileLock2, 'Protect with password', 'AES-256 encryption with an open password and permissions.'],
     [LockOpen, 'Unlock PDF', 'Remove a password you know, or printing and copying restrictions.'],
-    [Hash, 'Watermark, header & Bates', 'Stamp text across pages, number them, add headers and footers.'],
+    [Hash, 'Page numbers', 'Any corner or edge, “Page 1 of 9” formats, skip a cover, mirror for facing pages.'],
+    [LayoutGrid, 'N-up & booklets', 'Print 2, 4, 6 or 9 pages per sheet, or impose a fold-and-staple booklet.'],
+    [ZoomIn, 'Resize pages', 'A4, Letter, A3 or custom; fit, fill or stretch, keeping links and comments.'],
+    [Files, 'Remove blank pages', 'Find empty scan backs with a preview and a sensitivity slider.'],
+    [Combine, 'Alternate & mix', 'Fix a double-sided scan’s page order, or interleave two PDFs.'],
+    [Bookmark, 'Attachments', 'See, save, add and delete files embedded in the PDF.'],
+    [Stamp, 'Watermark, header & Bates', 'Stamp text across pages, add headers, footers and Bates numbers.'],
   ];
   return (
     <section className="section" id="tools" aria-labelledby="tools-h">
@@ -783,7 +789,7 @@ function Tools() {
         <div className="bento">
           <article className="cell c-7 cell--pad reveal">
             <h3>Split and merge PDFs</h3>
-            <p>Custom ranges, every N pages, one file per page, or pull chosen pages into one PDF. Merge another PDF in.</p>
+            <p>Custom ranges, every N pages, one file per page, by bookmarks, by file size, or cut scanned spreads in half. Merge another PDF in.</p>
             <IllusSplit />
           </article>
           <article className="cell c-5 cell--pad reveal reveal-d1">

@@ -13,13 +13,25 @@ import { tool as compress } from './compress';
 import { tool as compare } from './compare';
 import { tool as protect } from './protect';
 import { tool as unlock } from './unlock';
+import { tool as pageNumbers } from './page-numbers';
+import { nupTool, bookletTool, resizeTool } from './layout';
+import { tool as removeBlank } from './remove-blank';
+import { tool as alternateMix } from './alternate-mix';
+import { tool as attachments } from './attachments';
 
 export const TOOLS: ToolDef[] = [
   split,
+  removeBlank,
+  alternateMix,
+  nupTool,
+  bookletTool,
+  resizeTool,
   pdfToImages,
   imagesToPdf,
   rotate,
   crop,
+  pageNumbers,
+  attachments,
   flatten,
   properties,
   compress,

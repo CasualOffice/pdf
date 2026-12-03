@@ -235,3 +235,125 @@ export async function addBatesNumbers(src: Uint8Array, opts: BatesOptions): Prom
 
   return doc.save();
 }
+
+// ─── Page numbers (iLovePDF-parity options) ──────────────────────────────────
+
+export type NumberPosition =
+  | 'top-left' | 'top-center' | 'top-right'
+  | 'middle-left' | 'middle-center' | 'middle-right'
+  | 'bottom-left' | 'bottom-center' | 'bottom-right';
+
+export const NUMBER_POSITIONS: NumberPosition[] = [
+  'top-left', 'top-center', 'top-right',
+  'middle-left', 'middle-center', 'middle-right',
+  'bottom-left', 'bottom-center', 'bottom-right',
+];
+
+export interface PageNumberOptions {
+  /** 3×3 grid cell, default 'bottom-center'. */
+  position?: NumberPosition;
+  /** Distance from the page edge in pt, default 28 (≈10 mm). */
+  margin?: number;
+  /** Facing pages (book layout): left/right positions mirror on even pages. */
+  facing?: boolean;
+  /** Number printed on the first numbered page, default 1. */
+  firstNumber?: number;
+  /** Leave the first N pages unnumbered (e.g. a cover), default 0. */
+  skipFirst?: number;
+  /** 1-based pages to number; omit for all. Intersected with `skipFirst`. */
+  pages?: number[];
+  /** Text format: `{n}` = this number, `{p}` = the last number. Default '{n}'. */
+  format?: string;
+  /** Font size in pt, default 11. */
+  fontSize?: number;
+  /** Hex colour, default '#000000'. */
+  color?: string;
+  /** Standard-14 face (pdf-lib StandardFonts value), default Helvetica. */
+  standardFont?: string;
+  /** TrueType bytes of a bundled face; wins over `standardFont`. */
+  fontBytes?: Uint8Array;
+}
+
+export interface PageNumberStamp {
+  /** 0-based page index. */
+  pageIndex: number;
+  text: string;
+  /** Baseline-left anchor in visual space (pt, origin bottom-left). */
+  u: number;
+  v: number;
+  /** Text width in pt (for previews). */
+  width: number;
+}
+
+/** `{n}`/`{p}` (+ `{page}`/`{pages}` aliases) → text. */
+export function formatPageNumber(format: string, n: number, last: number): string {
+  return (format || '{n}')
+    .replace(/\{(n|page)\}/gi, String(n))
+    .replace(/\{(p|pages|total)\}/gi, String(last));
+}
+
+/**
+ * Pure: which pages get which number, and where (visual space). `sizes` are the
+ * displayed page sizes; `measure(text, size)` is the font's advance width.
+ */
+export function planPageNumbers(
+  sizes: { vw: number; vh: number }[],
+  opts: PageNumberOptions,
+  measure: (text: string, size: number) => number,
+): PageNumberStamp[] {
+  const size = Math.max(4, opts.fontSize ?? 11);
+  const margin = Math.max(0, opts.margin ?? 28);
+  const first = Math.trunc(opts.firstNumber ?? 1);
+  const skip = Math.max(0, Math.trunc(opts.skipFirst ?? 0));
+  const pick = opts.pages ? new Set(opts.pages) : null;
+  const numbered: number[] = [];
+  for (let i = 0; i < sizes.length; i++) {
+    const n1 = i + 1;
+    if (n1 <= skip) continue;
+    if (pick && !pick.has(n1)) continue;
+    numbered.push(i);
+  }
+  const last = first + numbered.length - 1;
+  const [row, col0] = (opts.position ?? 'bottom-center').split('-') as ['top' | 'middle' | 'bottom', 'left' | 'center' | 'right'];
+  const cap = size * 0.72;
+  return numbered.map((i, k) => {
+    const { vw, vh } = sizes[i]!;
+    const text = formatPageNumber(opts.format ?? '{n}', first + k, last);
+    const width = measure(text, size);
+    // Facing pages: even physical pages are left-hand pages → mirror horizontally.
+    const col = opts.facing && (i + 1) % 2 === 0 ? (col0 === 'left' ? 'right' : col0 === 'right' ? 'left' : col0) : col0;
+    const u = col === 'left' ? margin : col === 'right' ? vw - margin - width : (vw - width) / 2;
+    const v = row === 'top' ? vh - margin - cap : row === 'bottom' ? margin : (vh - cap) / 2;
+    return { pageIndex: i, text, u, v, width };
+  });
+}
+
+/** Stamp page numbers. Returns the bytes + how many pages were numbered. */
+export async function addPageNumbers(src: Uint8Array, opts: PageNumberOptions): Promise<{ bytes: Uint8Array; numbered: number; missing: string[] }> {
+  const { PDFDocument, rgb } = await import('pdf-lib');
+  let doc: Awaited<ReturnType<typeof PDFDocument.load>>;
+  try {
+    doc = await PDFDocument.load(src, { updateMetadata: false });
+  } catch (e) {
+    if (/encrypt/i.test(String((e as Error)?.message))) throw new Error('This PDF is password-protected, so page numbers can’t be added. Remove the protection first.');
+    throw new Error('This file couldn’t be read as a PDF. It may be damaged.');
+  }
+  const pages = doc.getPages();
+  const size = Math.max(4, opts.fontSize ?? 11);
+  // Place within the VISIBLE area (CropBox), as readers display it.
+  const placer = (p: (typeof pages)[number]) => visualPlacer({ getMediaBox: () => p.getCropBox(), getRotation: () => p.getRotation() });
+  const sizes = pages.map((p) => { const { vw, vh } = placer(p); return { vw, vh }; });
+  // Every string that will be drawn (so fallback fonts are fetched once, up front).
+  const probe = planPageNumbers(sizes, opts, (t) => t.length * size * 0.5);
+  if (!probe.length) throw new Error('No pages match these settings, so nothing would be numbered. Check “skip first pages” and the page range.');
+  const font = await textWriter(doc, probe.map((s) => s.text), { standardFont: opts.standardFont, fontBytes: opts.fontBytes });
+  const { r, g, b } = hexToRgb(opts.color ?? '#000000');
+  const plan = planPageNumbers(sizes, opts, (t, s) => font.width(t, s));
+  for (const s of plan) {
+    const page = pages[s.pageIndex]!;
+    const { rot, toPage } = placer(page);
+    const { x, y } = toPage(s.u, s.v);
+    font.draw(page, s.text, { x, y, size, color: rgb(r, g, b), rotateDeg: rot });
+  }
+  return { bytes: await doc.save(), numbered: plan.length, missing: [...font.missing] };
+}
