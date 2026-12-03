@@ -5,7 +5,10 @@
  * PdfOpsBridge — executes AI tool calls against the imperative `CasualPdfApi`
  * (the same handle host menus use). The LLM never touches the viewer directly;
  * every tool goes through here and returns a discriminated result. See
- * `docs/AI.md` §5. Phase A is read-only + navigation.
+ * `docs/AI.md` §5. Reads + navigation run directly; the one tool that changes the
+ * document (`fill_form`) only proposes — the viewer refuses it in View mode and
+ * otherwise applies it only after the user approves the field → value list.
+ * Redaction tools only add MARKS the user must Apply.
  */
 
 import type { CasualPdfApi } from '../modes';
@@ -24,6 +27,9 @@ const bad = (code: string, message: string, retryable = false): PdfOpsResult => 
   message,
   retryable,
 });
+
+class ReadOnly extends Error {}
+const READ_ONLY = 'This person can only view the document, so nothing can be marked for redaction.';
 
 function asPageIndex(args: Record<string, unknown>): number | null {
   const p = Number((args as { page?: unknown }).page);
@@ -97,7 +103,9 @@ export class PdfOpsBridge {
         if (!pt) return bad('NOT_READY', 'Text extraction is not ready yet.', true);
         const runs = findRunsForText(pt.runs, text);
         if (runs.length === 0) return { ok: true, data: { page, highlighted: 0, note: 'text not found on that page' } };
-        api.highlightRegion(page, runs.map((r) => r.userSpace));
+        if (api.highlightRegion(page, runs.map((r) => r.userSpace)) === false) {
+          return { ok: true, data: { page, highlighted: 0, shown: true, note: 'The document is read-only right now (View mode), so no highlight was added — the page is shown instead.' } };
+        }
         return { ok: true, data: { page, highlighted: runs.length } };
       }
       case 'detect_pii': {
@@ -112,9 +120,10 @@ export class PdfOpsBridge {
             for (const r of pt.runs) if (r.charStart < m.end && r.charEnd > m.start) rects.push(r.frac);
             found[m.type] = (found[m.type] ?? 0) + 1; // TYPES only — never echo values
           }
-          if (rects.length) api.addRedactionMarks(pt.pageIndex, rects);
+          if (rects.length && api.addRedactionMarks(pt.pageIndex, rects) === false) throw new ReadOnly();
           return rects.length;
         };
+        try {
         // `page` omitted → scan the WHOLE document in one call.
         if ((args as { page?: unknown }).page == null) {
           const pages = await api.extractAllText();
@@ -130,6 +139,10 @@ export class PdfOpsBridge {
         if (!pt) return bad('NOT_READY', 'Text extraction is not ready yet.', true);
         const marked = scan(pt);
         return { ok: true, data: { page, found, marked, note } };
+        } catch (e) {
+          if (e instanceof ReadOnly) return bad('NOT_ALLOWED', READ_ONLY);
+          throw e;
+        }
       }
       case 'mark_redaction': {
         const page = asPageIndex(args);
@@ -141,7 +154,7 @@ export class PdfOpsBridge {
         if (!pt) return bad('NOT_READY', 'Text extraction is not ready yet.', true);
         const runs = findRunsForText(pt.runs, text);
         if (runs.length === 0) return { ok: true, data: { page, marked: 0, note: 'text not found on that page' } };
-        api.addRedactionMarks(page, runs.map((r) => r.frac));
+        if (api.addRedactionMarks(page, runs.map((r) => r.frac)) === false) return bad('NOT_ALLOWED', READ_ONLY);
         return { ok: true, data: { page, marked: runs.length, note: 'Marked for redaction — the user must review and Apply to remove.' } };
       }
       case 'list_form_fields': {
@@ -159,8 +172,12 @@ export class PdfOpsBridge {
             value: f.value === 'true' ? true : f.value === 'false' ? false : String(f.value ?? ''),
           }));
         if (values.length === 0) return bad('BAD_ARGS', 'no valid {name, value} entries.');
+        // The viewer refuses in View mode / for read-only roles, and otherwise
+        // asks the user to approve the exact field → value list first.
         const res = await api.fillForm(values);
-        return { ok: true, data: res };
+        if (res.refused) return bad('NOT_ALLOWED', res.refused);
+        if (res.declined) return bad('DECLINED', 'The user reviewed the proposed values and declined them. Nothing was changed; do not retry unless they ask.');
+        return { ok: true, data: { filled: res.filled, skipped: res.skipped } };
       }
       case 'search_document': {
         const query = String((args as { query?: unknown }).query ?? '').trim();

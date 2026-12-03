@@ -73,7 +73,8 @@ import { isBold, normalizeSpans, sameStyle, spansText, styleKey, toEditSpans, ty
 import { cssFace, faceAvailable } from '../textedit-fontface';
 import { decorationCss, editorTransform, matrixInfo, type Decoration } from '../textedit-geom';
 import { useScrollState, useViewStateContinuity } from './view-state';
-import { notify, dismissToast } from './toast';
+import { notify, dismissToast, type ToastAction } from './toast';
+import { EditorErrorBoundary } from './error-boundary';
 import { LinkDialog } from './LinkDialog';
 import { BookmarksPanel } from './BookmarksPanel';
 import { describeTarget, isSafeUri, specFromTarget, uriLabel, type LinkSpec, type LinkTarget } from '../tools/links';
@@ -789,6 +790,7 @@ function RunEditor({
   const [fmt, setFmt] = useState<{ bold: boolean; italic: boolean; canBold: boolean; canItalic: boolean }>({ bold: false, italic: false, canBold: true, canItalic: true });
   const [fmtNote, setFmtNote] = useState<string | null>(null);
   const doneRef = useRef(false);
+  const wantFocusRef = useRef(false);
 
   const styleIndex = (s: SpanStyle) => {
     const i = stylesRef.current.findIndex((x) => sameStyle(x, s));
@@ -909,7 +911,18 @@ function RunEditor({
     place();
     let alive = true;
     void Promise.all(readies).then(() => { if (alive) place(); });
-    if (!readOnly) {
+    // Focus waits for the line to be placed: until then it is visibility:hidden,
+    // and focus() on a hidden element is a silent no-op (the first click used to
+    // leave focus on <body> — typing was lost, Home/End scrolled the document).
+    if (!readOnly) wantFocusRef.current = true;
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, readOnly, spans]);
+
+  useLayoutEffect(() => {
+    if (readOnly || top == null || !wantFocusRef.current) return;
+    wantFocusRef.current = false;
+    {
       const el = editRef.current!;
       el.focus({ preventScroll: true });
       let placed = false;
@@ -939,9 +952,8 @@ function RunEditor({
       }
       syncFmt();
     }
-    return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run, readOnly, spans]);
+  }, [top, readOnly]);
 
   /** Style at the caret / selection start (what typing would use). */
   const caretStyle = (): SpanStyle | null => {
@@ -1225,8 +1237,6 @@ function TextEditLayer({
     update();
     return () => ro.disconnect();
   }, [runs === null]);
-  type CommitArgs = [number, PdfTextRun, EditSpan[], RunAnalysis | null];
-  const pendingCommitRef = useRef<CommitArgs | null>(null);
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
   // Optimistic display: a committed-but-not-yet-repainted edit is drawn in
@@ -1283,17 +1293,10 @@ function TextEditLayer({
 
   const commitNow = (run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null) => {
     setPending((cur) => ({ ...cur, [run.index]: { run, spans, analysis } }));
-    const args: CommitArgs = [pageIndex, run, spans, analysis];
-    if (editBusy) pendingCommitRef.current = args;
-    else onCommit(...args);
+    // Always hand it to the parent: it queues commits FIFO while one is running
+    // (a single slot here used to drop the middle one of three quick edits).
+    onCommitRef.current(pageIndex, run, spans, analysis);
   };
-  useEffect(() => {
-    if (!editBusy && pendingCommitRef.current) {
-      const args = pendingCommitRef.current;
-      pendingCommitRef.current = null;
-      onCommitRef.current(...args);
-    }
-  }, [editBusy]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2059,6 +2062,64 @@ function PagePill({ documentId }: { documentId: string }) {
   return <div className="cpdf__pagepill" aria-label={`Page ${page} of ${total}`}>{page} / {total}</div>;
 }
 
+/** Ctrl/⌘ + wheel zoom, tamed: EmbedPDF scales by `1 - deltaY × 0.01` per
+ *  event, so one mouse-wheel notch (deltaY ≈ 100) doubles — or collapses to the
+ *  minimum. Trackpad pinches send small deltas and are fine. In the capture
+ *  phase (before the gesture listener on the viewport) a large delta is
+ *  swallowed and re-sent clamped to ±10 (≈ 10 % per notch). */
+const tamedWheel = new WeakSet<Event>();
+function useTamedCtrlWheel(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || tamedWheel.has(e)) return;
+      const target = e.target as Element | null;
+      if (!target?.closest?.('.cpdf__viewport')) return;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      if (Math.abs(dy) <= 10 && e.deltaMode === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const clamped = Math.sign(dy) * Math.min(10, Math.abs(dy));
+      const ev = new WheelEvent('wheel', {
+        deltaY: clamped, deltaMode: 0, ctrlKey: e.ctrlKey, metaKey: e.metaKey,
+        clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+        bubbles: true, cancelable: true,
+      });
+      tamedWheel.add(ev);
+      target.dispatchEvent(ev);
+    };
+    el.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => el.removeEventListener('wheel', onWheel, { capture: true });
+  }, [ref]);
+}
+
+/** Phone: a visible zoom control (pinch also works) — − · % · +. Tapping the
+ *  percentage goes back to fit width. */
+function PhoneZoom({ documentId }: { documentId: string }) {
+  const { state: zoom, provides: zoomApi } = useZoom(documentId);
+  const pct = Math.round((zoom?.currentZoomLevel ?? 1) * 100);
+  const fitW = zoom?.zoomLevel === ZoomMode.FitWidth;
+  return (
+    <div className="cpdf__phonezoom" role="group" aria-label="Zoom" data-testid="phone-zoom">
+      <button type="button" className="cpdf__phonezoom-btn" aria-label="Zoom out" onClick={() => zoomApi?.zoomOut()}>
+        <Icon name="zoom-out" size={18} />
+      </button>
+      <button
+        type="button"
+        className="cpdf__phonezoom-pct"
+        aria-label={fitW ? `Zoom level ${pct}%, fit to width` : `Zoom level ${pct}%. Tap to fit the page width`}
+        onClick={() => zoomApi?.requestZoom(ZoomMode.FitWidth)}
+      >
+        {pct}%
+      </button>
+      <button type="button" className="cpdf__phonezoom-btn" aria-label="Zoom in" onClick={() => zoomApi?.zoomIn()}>
+        <Icon name="zoom-in" size={18} />
+      </button>
+    </div>
+  );
+}
+
 /* ── Left panel: All tools ⇄ a tool's contextual panel ──────────────────────── */
 function AllToolsPanel({
   categories,
@@ -2256,19 +2317,50 @@ const HIGHLIGHT_COLORS: { c: string; name: string }[] = [
   { c: '#ff6b6b', name: 'red' },
 ];
 
+/** Count of history changes per history capability — lets a toast's "Undo"
+ *  know whether anything happened since the step it names. */
+type HistoryLike = { undo: () => void; onHistoryChange: (cb: () => void) => unknown };
+const historyGens = new WeakMap<object, { n: number }>();
+function historyGen(h: HistoryLike): { n: number } {
+  let g = historyGens.get(h);
+  if (!g) {
+    const gen = { n: 0 };
+    h.onHistoryChange(() => { gen.n += 1; });
+    historyGens.set(h, gen);
+    g = gen;
+  }
+  return g;
+}
+
 /** Delete annotations and offer a one-click Undo (Firefox's undo bar / Docs'
- *  "Undo" toast) — every user-initiated delete path goes through here. */
+ *  "Undo" toast) — every user-initiated delete path goes through here. The
+ *  toast's Undo reverts exactly THIS delete (every history step it made) and is
+ *  disabled as soon as anything else changes the history — it never undoes an
+ *  unrelated later step (audit BUG-8). */
 function deleteWithUndo(
   api: { deleteAnnotations: (l: { pageIndex: number; id: string }[]) => void } | null | undefined,
   list: { pageIndex: number; id: string }[],
-  undo: (() => void) | undefined,
+  history: HistoryLike | null | undefined,
 ) {
   if (!api || !list.length) return;
+  const gen = history ? historyGen(history) : null;
+  const before = gen?.n ?? 0;
   api.deleteAnnotations(list);
+  const after = gen?.n ?? 0;
+  const steps = after - before;
   notify(list.length === 1 ? 'Annotation deleted' : `${list.length} annotations deleted`, {
     kind: 'info',
     testId: 'undo-delete-toast',
-    ...(undo ? { action: { label: 'Undo', onClick: undo } } : {}),
+    ...(history && gen && steps > 0
+      ? {
+          action: {
+            label: 'Undo',
+            valid: () => gen.n === after,
+            invalidReason: 'Other changes were made since — use Undo (⌘Z) to step back',
+            onClick: () => { for (let i = 0; i < steps; i++) history.undo(); },
+          },
+        }
+      : {}),
   });
 }
 
@@ -2543,7 +2635,7 @@ function PropertiesPanel({ documentId, docked, editing = true, onSwitchToEdit, e
     }
   };
   const deleteSelected = () => {
-    if (selected.length && scope) deleteWithUndo(scope, selected.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), propsHistory ? () => propsHistory.undo() : undefined);
+    if (selected.length && scope) deleteWithUndo(scope, selected.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), propsHistory);
   };
 
   return (
@@ -4560,6 +4652,7 @@ function useNearPages(documentId: string, margin: number): (pageIndex: number) =
 }
 
 export function Viewer({
+  sessionId = 'default',
   documentId,
   mode,
   onModeChange,
@@ -4586,6 +4679,8 @@ export function Viewer({
   aiPanel,
   initialViewState,
 }: {
+  /** Editing session — stable across in-place reloads (solo comments live here). */
+  sessionId?: string;
   documentId: string;
   mode: Mode;
   onModeChange?: (m: Mode) => void;
@@ -4764,7 +4859,13 @@ export function Viewer({
   );
   // Threaded comments ride the shared Yjs doc when collab is on (sync peer→peer),
   // or a local per-document doc when solo. Same panel either way.
-  const comments = useComments(documentId, collabModel, identity?.name ?? 'You');
+  // Keyed by the SESSION, not documentId: every in-place reload mints a new
+  // documentId, and solo threads must survive those. A comment change counts as
+  // an edit (unsaved dot, autosave, leave-page guard).
+  const onEditedRef = useRef(onEdited);
+  onEditedRef.current = onEdited;
+  const onCommentChange = useCallback(() => { editGenRef.current += 1; onEditedRef.current?.(); }, []);
+  const comments = useComments(sessionId, collabModel, identity?.name ?? 'You', onCommentChange);
   // Broadcast our current page to peers (presence "where"). No-op in solo mode.
   const currentPage = docScroll?.currentPage;
   useEffect(() => {
@@ -5010,6 +5111,73 @@ export function Viewer({
     },
   };
 
+  // Every edit bumps this (annotation / form events, text-edit commits, comments).
+  const editGenRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  const onUndoRef = useRef(onUndo);
+  onUndoRef.current = onUndo;
+  // "Undo" on the toast of an in-place document update (form fields saved,
+  // bookmarks, redaction): it undoes exactly that update via the host's version
+  // undo — and only while nothing else has happened since (same document, no
+  // edits, no tool session that would take the ⌘Z instead). Otherwise disabled.
+  const docUpdateUndo = (): ToastAction | undefined => {
+    if (!onUndoRef.current) return undefined;
+    const docAt = docCapRef.current?.getActiveDocumentId() ?? null;
+    const genAt = editGenRef.current;
+    return {
+      label: 'Undo',
+      valid: () =>
+        mountedRef.current &&
+        (docCapRef.current?.getActiveDocumentId() ?? null) === docAt &&
+        editGenRef.current === genAt &&
+        !(historyRef.current?.canUndo() ?? false) &&
+        undoOwnerRef.current() === null,
+      onClick: () => onUndoRef.current?.(),
+    };
+  };
+
+  // The bytes that leave the editor. Text edits live in memory until the tool
+  // closes — export those. `comments` writes the threaded comments into the
+  // file; `dropSuggestions` leaves pending (unaccepted) suggestions out.
+  const exportFinalRef = useRef<(opts?: { comments?: boolean; dropSuggestions?: boolean }) => Promise<{ bytes: Uint8Array; dropped: number; threads: number } | null>>(async () => null);
+  exportFinalRef.current = async (opts) => {
+    let bytes: Uint8Array | null;
+    if (editDirtyRef.current && editBytesRef.current) bytes = editBytesRef.current.slice();
+    else {
+      if (!exportCap) return null;
+      const ab = await exportCap.saveAsCopy().toPromise();
+      bytes = ab ? new Uint8Array(ab) : null;
+    }
+    if (!bytes) return null;
+    const threads = opts?.comments ? comments.threads : [];
+    const dropIds = opts?.dropSuggestions ? suggestions.map((x) => x.id) : [];
+    if (!threads.length && !dropIds.length) return { bytes, dropped: 0, threads: 0 };
+    const { finalizeForSave } = await import('../export-final');
+    return finalizeForSave(bytes, { threads, dropIds });
+  };
+  const redactionsRef = useRef(redactions);
+  redactionsRef.current = redactions;
+  // AI form fill awaiting the user's approval (field → value list).
+  const [fillAsk, setFillAsk] = useState<null | { rows: { name: string; from: string; to: string; known: boolean }[]; signed: boolean; resolve: (ok: boolean) => void }>(null);
+  const fillAskRef = useRef(fillAsk);
+  fillAskRef.current = fillAsk;
+  useEffect(() => () => fillAskRef.current?.resolve(false), []);
+  const writeModeRef = useRef(writeMode);
+  writeModeRef.current = writeMode;
+  // Which tool session owns undo right now (so the host's ⌘Z never falls through
+  // to a whole-version undo that would remount and drop the session's state).
+  const undoOwnerRef = useRef<() => string | null>(() => null);
+  undoOwnerRef.current = () => {
+    if (faRef.current.active || faRef.current.fields.length > 0) return 'Prepare a form';
+    if (textEditingRef.current) return 'Edit text';
+    if (redactions.length > 0) return 'Redaction';
+    if (organizing) return 'Organize pages';
+    if (signing) return 'Signature';
+    if (pendingImage) return 'Insert image';
+    return null;
+  };
+
   // Imperative API for host menus.
   useEffect(() => {
     if (!apiRef) return;
@@ -5021,26 +5189,23 @@ export function Viewer({
         c.run();
         return true;
       },
-      download: (fileName) => {
-        const save = (bytes: BlobPart) => {
-          const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName || 'document.pdf';
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 10_000);
-        };
-        if (textEditingRef.current && editDirtyRef.current && editBytesRef.current) {
-          save(editBytesRef.current.slice() as BlobPart);
-          return;
+      // Resolves once the file was handed to the browser; REJECTS when the export
+      // failed — the host keeps its unsaved-changes state and offers Retry.
+      download: async (fileName) => {
+        const out = await exportFinalRef.current({ comments: true, dropSuggestions: true });
+        if (!out) throw new Error('The document isn’t ready to export yet.');
+        const url = URL.createObjectURL(new Blob([out.bytes.slice() as BlobPart], { type: 'application/pdf' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName || 'document.pdf';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        if (out.dropped) {
+          notify(`${out.dropped} pending suggestion${out.dropped === 1 ? ' was' : 's were'} left out of the downloaded file — accept ${out.dropped === 1 ? 'it' : 'them'} first to include ${out.dropped === 1 ? 'it' : 'them'}.`, { kind: 'info', testId: 'suggestions-excluded' });
         }
-        // A named download needs the bytes (the export plugin picks its own name).
-        if (fileName && exportCap) {
-          void exportCap.saveAsCopy().toPromise().then((ab) => { if (ab) save(ab); });
-          return;
-        }
-        exportCap?.download();
+        return true;
       },
+      undoOwner: () => undoOwnerRef.current(),
       // Prepare a form owns undo while authoring (place / move / delete fields).
       canUndo: () => faRef.current.active
         ? faRef.current.canUndo
@@ -5064,7 +5229,7 @@ export function Viewer({
       },
       deleteSelection: () => {
         const sel = annoApi?.getSelectedAnnotations() ?? [];
-        if (annoApi && sel.length) deleteWithUndo(annoApi, sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), history ? () => history.undo() : undefined);
+        if (annoApi && sel.length) deleteWithUndo(annoApi, sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), history);
       },
       setTool: (id) => annoApi?.setActiveTool(id),
       openSearch: openFind,
@@ -5083,13 +5248,7 @@ export function Viewer({
           return toolId === 'signatureStamp' || toolId === 'signatureInk';
         });
       },
-      getBytes: async () => {
-        // Text edits live in memory until the tool closes — export those bytes.
-        if (textEditingRef.current && editDirtyRef.current && editBytesRef.current) return editBytesRef.current.slice();
-        if (!exportCap) return null;
-        const ab = await exportCap.saveAsCopy().toPromise();
-        return ab ? new Uint8Array(ab) : null;
-      },
+      getBytes: async (opts) => (await exportFinalRef.current(opts))?.bytes ?? null,
       getViewState: () => {
         const v = getViewStateRef.current();
         return v ? { ...v, ...panelsRef.current } : { ...panelsRef.current };
@@ -5133,9 +5292,15 @@ export function Viewer({
         return out;
       },
       highlightRegion: (pageIndex, rects) => {
+        // A highlight is a change to the document: not in View mode or for a
+        // read-only role — just show the page there (audit SEC-7).
+        if (modeRef.current === 'view' || writeModeRef.current === null) {
+          scrollProvidesRef.current?.scrollToPage({ pageNumber: pageIndex + 1 });
+          return false;
+        }
         // extractText rects are PDF user space (bottom-left) — the SAME space as
         // annotation rects, so this is just a shape change (no Y-flip).
-        if (!annoApi || !rects.length) return;
+        if (!annoApi || !rects.length) return false;
         const segs = rects.map((r) => ({
           origin: { x: r.left, y: r.bottom },
           size: { width: r.right - r.left, height: r.top - r.bottom },
@@ -5154,11 +5319,14 @@ export function Viewer({
           opacity: 0.4,
         } as Parameters<NonNullable<typeof annoApi>['createAnnotation']>[1]);
         scrollProvidesRef.current?.scrollToPage({ pageNumber: pageIndex + 1 });
+        return true;
       },
       addRedactionMarks: (pageIndex, rects) => {
         // extractText frac is already fractional top-left {x,y,w,h} — the exact
         // RedactRect shape. AI proposes marks only; the user confirms Apply.
-        if (!rects.length) return;
+        // A read-only role can't redact at all.
+        if (writeModeRef.current === null) return false;
+        if (!rects.length) return true;
         // Marks only render (and are reviewable) in Edit — switch out of View so
         // the user actually SEES what will be redacted before Apply.
         if (modeRef.current === 'view') onModeChangeRef.current?.('edit');
@@ -5168,6 +5336,7 @@ export function Viewer({
         ]);
         setRedacting(true);
         scrollProvidesRef.current?.scrollToPage({ pageNumber: pageIndex + 1 });
+        return true;
       },
       listFormFields: async () => {
         if (!exportCap) return [];
@@ -5176,16 +5345,39 @@ export function Viewer({
         const { listFormFields } = await import('../ai/form');
         return listFormFields(new Uint8Array(ab));
       },
+      // AI form fill (audit SEC-7): never in View / for read-only roles, and
+      // only after the user approves the exact field → value list.
       fillForm: async (values) => {
-        if (!exportCap) return { filled: [], skipped: values.map((v) => v.name) };
+        const names = values.map((v) => v.name);
+        if (writeModeRef.current === null) return { filled: [], skipped: names, refused: 'This person can only view the document, so form fields can’t be filled.' };
+        if (modeRef.current !== 'edit') {
+          return {
+            filled: [],
+            skipped: names,
+            refused: modeRef.current === 'view'
+              ? 'The document is open in View mode. Ask the user to switch to Edit if they want the form filled.'
+              : 'Suggest mode can’t propose form values. Ask the user to switch to Edit if they want the form filled.',
+          };
+        }
+        if (!exportCap) return { filled: [], skipped: names };
         const ab = await exportCap.saveAsCopy().toPromise();
-        if (!ab) return { filled: [], skipped: values.map((v) => v.name) };
-        const { fillFormFields } = await import('../ai/form');
-        const res = await fillFormFields(new Uint8Array(ab), values);
+        if (!ab) return { filled: [], skipped: names };
+        const bytes = new Uint8Array(ab);
+        const { listFormFields, fillFormFields } = await import('../ai/form');
+        const current = await listFormFields(bytes);
+        const show = (v: unknown) => (v == null || v === '' ? '(empty)' : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Checked' : 'Unchecked') : String(v));
+        const rows = values.map((v) => {
+          const f = current.find((c) => c.name === v.name);
+          return { name: v.name, from: f ? show(f.value) : 'no such field', to: show(v.value), known: !!f };
+        });
+        const signed = new TextDecoder('latin1').decode(bytes).includes('/ByteRange');
+        const approved = await new Promise<boolean>((resolve) => setFillAsk({ rows, signed, resolve }));
+        if (!approved) return { filled: [], skipped: names, declined: true };
+        const res = await fillFormFields(bytes, values);
         // Reload the viewer with the filled bytes (same path as redact/organize).
         const replaced = onDocumentReplacedRef.current;
         if (replaced) {
-          replaced(res.bytes, new Uint8Array(ab));
+          replaced(res.bytes, bytes);
         } else {
           const buffer = res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength) as ArrayBuffer;
           await docCapRef.current?.openDocumentBuffer({ buffer, name: 'filled.pdf', autoActivate: true }).toPromise();
@@ -5406,35 +5598,71 @@ export function Viewer({
   // the other editors that must be mutually exclusive with text edit (redact,
   // image, sign, organize) so activating one can't leave text-edit stacked
   // underneath it (two placement banners, leaked editBytes).
-  const deactivateTextEdit = () => {
-    if (!textEditing) return;
-    if (editDirtyRef.current && editBytesRef.current) {
-      const b = editBytesRef.current;
+  //
+  // ONE exit path for every way out of text editing (the tool button, another
+  // tool taking over, switching to View): it first waits for in-flight / queued
+  // commits, then hands the edited bytes to the host — in place when the host
+  // takes `onDocumentUpdated`, else as a replacement — and reports a failure
+  // instead of dropping the edits (audit BUG-10).
+  const finishTextEditRef = useRef<() => Promise<boolean>>(async () => true);
+  finishTextEditRef.current = async () => {
+    // Never leave while a commit is running or queued — its result would land
+    // after the session's bytes were handed over (and be lost).
+    for (let waited = 0; (commitInFlightRef.current || commitQueueRef.current.length > 0) && waited < 60_000; waited += 50) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const b = editBytesRef.current;
+    const dirty = editDirtyRef.current && !!b;
+    const before = editStartBytesRef.current ?? undefined;
+    setTextEditing(false);
+    setTextRunsReady(false);
+    textEditUndoStackRef.current = [];
+    textEditRedoStackRef.current = [];
+    if (!dirty || !b) {
+      editBytesRef.current = null; setEditBytes(null);
+      editDirtyRef.current = false;
+      clearPatches();
+      return true;
+    }
+    try {
       if (onDocumentUpdatedRef.current || !onDocumentReplacedRef.current) {
         // Swap the document IN PLACE (no viewer remount): patches stay up until
         // the new pages render, the page position is restored, then the host
         // records the bytes. Nothing visibly re-renders.
-        const done = onDocumentUpdatedRef.current;
-        const before = editStartBytesRef.current ?? undefined;
-        if (syncedBytesRef.current === b) { clearPatches(); done?.(b, before); }
+        if (syncedBytesRef.current === b) clearPatches();
         else {
+          if (!docCapRef.current) throw new Error('The viewer isn’t ready.');
+          await docCapRef.current.openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true }).toPromise();
           syncedBytesRef.current = b;
-          void docCap?.openDocumentBuffer({ buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, name: 'edited.pdf', autoActivate: true })
-            .toPromise()
-            .then(() => { setTimeout(clearPatches, 250); done?.(b, before); });
+          setTimeout(clearPatches, 250);
         }
+        onDocumentUpdatedRef.current?.(b, before);
       } else {
-        onDocumentReplacedRef.current(b, editStartBytesRef.current ?? undefined); // host remounts with the new bytes
+        onDocumentReplacedRef.current(b, before); // host remounts with the new bytes
       }
-    } else {
-      clearPatches();
+      editBytesRef.current = null; setEditBytes(null);
+      editDirtyRef.current = false;
+      return true;
+    } catch {
+      // Keep the edited bytes: a host that can remount takes them as a
+      // replacement; otherwise they stay the document's exported bytes
+      // (getBytes / Download use them) until a retry succeeds.
+      if (onDocumentReplacedRef.current) {
+        onDocumentReplacedRef.current(b, before);
+        editBytesRef.current = null; setEditBytes(null);
+        editDirtyRef.current = false;
+        return true;
+      }
+      notify('Your text edits couldn’t be applied to the view, but they’re kept — Download includes them.', {
+        kind: 'error',
+        action: { label: 'Try again', onClick: () => void finishTextEditRef.current() },
+      });
+      return false;
     }
-    setTextEditing(false);
-    editBytesRef.current = null; setEditBytes(null);
-    editDirtyRef.current = false;
-    setTextRunsReady(false);
-    textEditUndoStackRef.current = [];
-    textEditRedoStackRef.current = [];
+  };
+  const deactivateTextEdit = () => {
+    if (!textEditingRef.current && !editDirtyRef.current) return;
+    void finishTextEditRef.current();
   };
 
   // Close every inline editing tool. Used when opening a modal editor (Sign /
@@ -5545,7 +5773,7 @@ export function Viewer({
       setRedactDone(n);
       markGuideDone('redact');
       notify(`${n} redaction${n === 1 ? '' : 's'} applied — the marked content is removed from the file.`, {
-        action: onUndo ? { label: 'Undo', onClick: onUndo } : undefined,
+        action: docUpdateUndo(),
       });
     } catch (e) {
       // Keep the marks so the user can retry, and surface the failure — never
@@ -5573,6 +5801,9 @@ export function Viewer({
     annoApi?.deselectAnnotation();
     setRedacting(false);
     setPendingImage(null);
+    // A previous exit couldn't apply its edits: resume on those bytes (never
+    // restart from the older document and lose them).
+    if (editDirtyRef.current && editBytesRef.current) { setTextEditing(true); return; }
     // PDFium WASM is already warmed by the useEffect that fires on mode→Edit.
     // Do NOT call preloadPdfium() here again — it would fire a second redundant import.
     const ab = await exportCap.saveAsCopy().toPromise();
@@ -5583,11 +5814,17 @@ export function Viewer({
     setTextEditing(true);
   };
   // Synchronous in-flight guard (set/cleared immediately, unlike the async
-  // editBusy state) + a one-slot queue so a commit that arrives while another is
-  // running is deferred, never dropped. The child's editBusy *prop* can lag a
-  // render behind, so it may call onCommit directly mid-commit; this catches it.
+  // editBusy state) + a FIFO queue so a commit that arrives while another is
+  // running is deferred, never dropped.
   const commitInFlightRef = useRef(false);
-  const pendingParentCommitRef = useRef<[number, PdfTextRun, EditSpan[], RunAnalysis | null] | null>(null);
+  // FIFO (audit BUG-11): every commit that arrives mid-commit waits its turn —
+  // none is overwritten. `bytes` = the bytes its run was listed from, so it can
+  // be re-found if an earlier commit changed the page.
+  const commitQueueRef = useRef<{ args: [number, PdfTextRun, EditSpan[], RunAnalysis | null]; bytes: Uint8Array | null }[]>([]);
+  const drainCommitQueue = () => {
+    const next = commitQueueRef.current.shift();
+    if (next) void commitTextEdit(...next.args, next.bytes);
+  };
   // ── Per-page repaint for text edits ──────────────────────────────────────
   // pageIndex → object URL of that page rendered from the edited bytes, shown
   // over the viewer's (stale) page bitmap until the single reload on exit.
@@ -5650,6 +5887,7 @@ export function Viewer({
     textEditRedoStackRef.current = []; // new commit forks the redo branch
     editBytesRef.current = out; setEditBytes(out); // updated bytes for the next commit
     editDirtyRef.current = true;
+    editGenRef.current += 1;
   };
 
   // Edit images: one PDFium image-object edit (move / resize / rotate / flip /
@@ -5665,7 +5903,21 @@ export function Viewer({
       const r = await editImage(editBytesRef.current, pageIndex, edit);
       await acceptEditBytes(pageIndex, r.bytes);
       setEditNote(r.note ?? done);
-      if (edit.kind === 'delete') notify('Image deleted.', { action: { label: 'Undo', onClick: () => editStepRef.current.undo() } });
+      if (edit.kind === 'delete') {
+        // Undo exactly this delete — only while it's still the latest step.
+        const stack = textEditUndoStackRef.current;
+        const depth = stack.length;
+        const mark = stack[depth - 1];
+        const deletedBytes = editBytesRef.current;
+        notify('Image deleted.', {
+          testId: 'image-deleted',
+          action: {
+            label: 'Undo',
+            valid: () => textEditingRef.current && editBytesRef.current === deletedBytes && textEditUndoStackRef.current.length === depth && textEditUndoStackRef.current[depth - 1] === mark,
+            onClick: () => editStepRef.current.undo(),
+          },
+        });
+      }
       onEdited?.();
       return true;
     } catch (e) {
@@ -5674,24 +5926,33 @@ export function Viewer({
     } finally {
       commitInFlightRef.current = false;
       setEditBusy(false);
-      const queued = pendingParentCommitRef.current;
-      if (queued) {
-        pendingParentCommitRef.current = null;
-        void commitTextEdit(...queued);
-      }
+      drainCommitQueue();
     }
   };
 
-  const commitTextEdit = async (pageIndex: number, run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null) => {
+  const commitTextEdit = async (pageIndex: number, run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null, listedFrom?: Uint8Array | null) => {
     if (!editBytesRef.current || !docCap) return;
     if (commitInFlightRef.current) {
-      pendingParentCommitRef.current = [pageIndex, run, spans, analysis];
+      commitQueueRef.current.push({ args: [pageIndex, run, spans, analysis], bytes: editBytesRef.current });
       return;
     }
     commitInFlightRef.current = true;
     setEditBusy(true);
     setEditError(null);
     try {
+      // Queued behind another commit: the run's object indices came from the
+      // bytes before it. Re-find the run (same text, same place) in the current
+      // bytes — or say so; never apply stale indices blindly.
+      if (listedFrom && listedFrom !== editBytesRef.current) {
+        const [{ listTextRuns }, { reResolveRun }] = await Promise.all([import('../textedit-pdfium'), import('../textedit-queue')]);
+        const fresh = reResolveRun(await listTextRuns(editBytesRef.current, pageIndex), run);
+        if (!fresh) {
+          setEditError(`An edit to “${run.text.slice(0, 40)}” couldn’t be applied because that text changed in the meantime — please make it again.`);
+          return;
+        }
+        run = fresh;
+        if (run.invisible) analysis = null; // re-read against the new bytes below
+      }
       const size = docCap.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
       // A scanned line's commit needs its read-back (erased patch + style).
       if (run.invisible && !analysis && size) {
@@ -5782,13 +6043,9 @@ export function Viewer({
     } finally {
       commitInFlightRef.current = false;
       setEditBusy(false);
-      // Flush a commit that queued while this one ran (chain directly — don't rely
-      // on the not-yet-rendered editBusy state clearing).
-      const queued = pendingParentCommitRef.current;
-      if (queued) {
-        pendingParentCommitRef.current = null;
-        void commitTextEdit(...queued);
-      }
+      // Flush the next commit that queued while this one ran (chain directly —
+      // don't rely on the not-yet-rendered editBusy state clearing).
+      drainCommitQueue();
     }
   };
 
@@ -5811,9 +6068,10 @@ export function Viewer({
           id: nextRedactId(),
           pageIndex: s.pageIndex,
           x: r.origin.x / size.width,
-          // PDF origin is bottom-left; CSS is top-left. Flip so the mark lands
-          // over the selected text in the page overlay (top-left fraction).
-          y: 1 - (r.origin.y + r.size.height) / size.height,
+          // Selection rects are already TOP-LEFT page points (the same space
+          // the search highlights and comment pins draw in) — no y-flip. A flip
+          // mirrored the mark and left the selected text in the file (UXD-2).
+          y: r.origin.y / size.height,
           w: r.size.width / size.width,
           h: r.size.height / size.height,
         });
@@ -5842,8 +6100,9 @@ export function Viewer({
           id: nextRedactId(),
           pageIndex: res.pageIndex,
           x: r.origin.x / size.width,
-          // PDF origin is bottom-left; CSS is top-left. Flip to overlay correctly.
-          y: 1 - (r.origin.y + r.size.height) / size.height,
+          // Search rects are TOP-LEFT page points (SearchHighlights draws them
+          // as-is) — no y-flip (UXD-3).
+          y: r.origin.y / size.height,
           w: r.size.width / size.width,
           h: r.size.height / size.height,
         });
@@ -5877,23 +6136,21 @@ export function Viewer({
     // the page in View, and reappear stale when coming back to Edit).
     annoApi?.deselectAnnotation();
     if (mode === 'view') {
-      // Preserve any text edits made before the mode switch.
-      if (editDirtyRef.current && editBytesRef.current && onDocumentReplacedRef.current) {
-        onDocumentReplacedRef.current(editBytesRef.current, editStartBytesRef.current ?? undefined);
-      }
+      // Preserve any text edits made before the mode switch — the same awaited
+      // exit as the tool button (also for hosts that only take onDocumentUpdated).
+      if (textEditingRef.current || editDirtyRef.current) void finishTextEditRef.current();
       setPendingImage(null);
       setRedacting(false);
-      setRedactions([]);
+      // Unapplied redaction marks are KEPT (hidden in View): switching modes must
+      // never delete work. Back in Edit, the Redact tool shows them again.
+      const kept = redactionsRef.current.length;
+      if (kept) {
+        notify(`${kept} redaction mark${kept === 1 ? ' is' : 's are'} kept — switch to Edit and open Redact to apply ${kept === 1 ? 'it' : 'them'}.`, { kind: 'info', testId: 'redactions-kept' });
+      }
       setRedactError(null);
       setConfirmRedact(false);
       setOrganizing(false);
       setSigning(false);
-      setTextEditing(false);
-      editBytesRef.current = null; setEditBytes(null);
-      editDirtyRef.current = false;
-      setTextRunsReady(false);
-      textEditUndoStackRef.current = [];
-      textEditRedoStackRef.current = [];
       sigCap?.forDocument(documentId).deactivatePlacement();
     }
   }, [mode, sigCap, documentId]);
@@ -5962,18 +6219,26 @@ export function Viewer({
 
   // Mark the document dirty (for host unsaved-changes warnings) on any
   // annotation create/update/delete.
+  // `editGenRef` counts every edit, so a toast's "Undo" can tell whether
+  // anything happened since the step it names (audit BUG-8).
   useEffect(() => {
-    if (!annoApi || !onEdited) return;
+    if (!annoApi) return;
     return annoApi.onAnnotationEvent((ev) => {
-      if (ev.type === 'create' || ev.type === 'update' || ev.type === 'delete') onEdited();
+      if (ev.type === 'create' || ev.type === 'update' || ev.type === 'delete') {
+        editGenRef.current += 1;
+        onEdited?.();
+      }
     });
   }, [annoApi, onEdited]);
 
   // Typing in a form field is an edit too (unsaved dot, autosave, tab-close guard).
   useEffect(() => {
-    if (!formCap || !onEdited) return;
+    if (!formCap) return;
     return formCap.onFieldValueChange((e) => {
-      if (!e?.documentId || e.documentId === documentId) onEdited();
+      if (!e?.documentId || e.documentId === documentId) {
+        editGenRef.current += 1;
+        onEdited?.();
+      }
     });
   }, [formCap, onEdited, documentId]);
 
@@ -6065,7 +6330,7 @@ export function Viewer({
         const sel = annoApi?.getSelectedAnnotations() ?? [];
         if (annoApi && sel.length) {
           e.preventDefault();
-          deleteWithUndo(annoApi, sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), history ? () => history.undo() : undefined);
+          deleteWithUndo(annoApi, sel.map((a) => ({ pageIndex: a.object.pageIndex, id: a.object.id })), history);
         }
       } else if (e.key.startsWith('Arrow')) {
         // Nudge the selection: arrows move by 1pt, Shift+arrow by 10pt.
@@ -6240,7 +6505,7 @@ export function Viewer({
       markGuideDone('forms');
       notify(
         `${count} form field${count === 1 ? '' : 's'} added — the form is ready to fill.${renamed.length ? ` Renamed ${renamed.map((r) => `“${r.from}” → “${r.to}”`).join(', ')} to stay unique.` : ''}`,
-        { testId: 'form-saved', ...(onUndo ? { action: { label: 'Undo', onClick: onUndo } } : {}) },
+        { testId: 'form-saved', action: docUpdateUndo() },
       );
     } catch (e) {
       fa.setError(e instanceof Error ? `Couldn’t add the fields: ${e.message}` : 'Couldn’t add the fields.');
@@ -6313,7 +6578,7 @@ export function Viewer({
   };
   const removeLink = (pageIndex: number, id: string) => {
     ensureWrite();
-    deleteWithUndo(annoApi, [{ pageIndex, id }], history ? () => history.undo() : undefined);
+    deleteWithUndo(annoApi, [{ pageIndex, id }], history);
   };
   const followLink = (id: string) => {
     const t = linkTargetOf(id);
@@ -6430,7 +6695,7 @@ export function Viewer({
       }
       onEdited?.();
       const signed = await countSignatures(await loadPdf(srcBytes)).catch(() => 0);
-      if (signed) notify('Bookmarks saved. This file’s digital signature doesn’t cover the change.', { kind: 'info', action: onUndo ? { label: 'Undo', onClick: onUndo } : undefined });
+      if (signed) notify('Bookmarks saved. This file’s digital signature doesn’t cover the change.', { kind: 'info', action: docUpdateUndo() });
       return true;
     } catch (e) {
       notify(`Couldn’t save the bookmarks: ${e instanceof Error ? e.message : 'unknown error'}`, { kind: 'error' });
@@ -7039,8 +7304,11 @@ export function Viewer({
       ] },
     },
   ];
-  const canUndoNow = viewerHist.canUndo || (hostHistory ? hostHistory.canUndo : !!onUndo);
-  const canRedoNow = viewerHist.canRedo || (hostHistory ? hostHistory.canRedo : !!onRedo);
+  // While a tool session owns undo, the host's document-version steps aren't
+  // reachable from here (they'd discard the session) — don't advertise them.
+  const sessionOwnsUndo = undoOwnerRef.current() !== null;
+  const canUndoNow = viewerHist.canUndo || (!sessionOwnsUndo && (hostHistory ? hostHistory.canUndo : !!onUndo));
+  const canRedoNow = viewerHist.canRedo || (!sessionOwnsUndo && (hostHistory ? hostHistory.canRedo : !!onRedo));
   const historyTools: QuickTool[] = [
     { id: 'undo', label: 'Undo', title: 'Undo (⌘Z)', icon: 'undo', disabled: mode === 'view' || !canUndoNow, onMain: () => (onUndo ? onUndo() : history?.undo()) },
     { id: 'redo', label: 'Redo', title: 'Redo (⌘⇧Z)', icon: 'redo', disabled: mode === 'view' || !canRedoNow, onMain: () => (onRedo ? onRedo() : history?.redo()) },
@@ -7060,6 +7328,8 @@ export function Viewer({
   const viewEntries = useViewEntries(documentId, scrollDir, setScrollDir);
   // ── Context menus ─────────────────────────────────────────────────────────
   const [ctxMenu, setCtxMenu] = useState<CtxMenuState | null>(null);
+  const zoomWrapRef = useRef<HTMLDivElement>(null);
+  useTamedCtrlWheel(zoomWrapRef);
   // Offset copy with a fresh id (same as ⌘D / paste).
   const cloneAnn = (obj: Parameters<NonNullable<typeof annoCap>["transformAnnotation"]>[0], dx: number, dy: number) => {
     const r = obj.rect;
@@ -7168,7 +7438,7 @@ export function Viewer({
         { kind: 'item', id: 'dup', label: 'Duplicate', icon: 'file-plus', keys: '⌘D', disabled: !canEdit || isImage, onSelect: () => { const c = cloneAnn(obj as never, 12, 12); annoApi?.createAnnotation(c.pageIndex, c); } },
         { kind: 'item', id: 'reply', label: 'Add comment', icon: 'comments', disabled: writeMode === null, onSelect: () => { ensureWrite(); openDock('comments'); } },
         { kind: 'sep', id: 's2' },
-        { kind: 'item', id: 'delete', label: 'Delete', icon: 'trash', keys: 'Del', disabled: !canEdit, onSelect: () => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history ? () => history.undo() : undefined) },
+        { kind: 'item', id: 'delete', label: 'Delete', icon: 'trash', keys: 'Del', disabled: !canEdit, onSelect: () => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history) },
       ],
     };
   };
@@ -7407,7 +7677,7 @@ export function Viewer({
         <QuickStyle documentId={documentId} />
         <span className="cpdf__tools-sep" aria-hidden="true" />
         <IconButton icon="properties" label="More properties" onClick={() => setRightPanel('props')} />
-        <IconButton icon="trash" label="Delete annotation" onClick={() => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history ? () => history.undo() : undefined)} />
+        <IconButton icon="trash" label="Delete annotation" onClick={() => deleteWithUndo(annoApi, [{ pageIndex: obj.pageIndex, id: obj.id }], history)} />
       </AnnotationObjectBar>
     );
   };
@@ -7644,10 +7914,14 @@ export function Viewer({
             {suggestions.length > 0 && (
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}
-          <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomwrap">
+          {/* Positioning frame for the floating canvas chrome. The pinch / Ctrl+wheel
+              gesture wrapper lives INSIDE <Viewport> (it takes its scroll container
+              from the viewport context — outside it no listeners attach). */}
+          <div className="cpdf__zoomwrap" ref={zoomWrapRef}>
             {/* Floats over the canvas beside the page, below any task bar. */}
             {!presenting && !phone && <QuickTools tools={quickTools} after={historyTools} />}
             {!presenting && phone && <PagePill documentId={documentId} />}
+            {!presenting && phone && <PhoneZoom documentId={documentId} />}
             {!presenting && <ReadAloudBar ra={readAloud} currentPage={Math.max(0, (currentPage ?? 1) - 1)} />}
             {!presenting && phone && (
               <button
@@ -7669,6 +7943,7 @@ export function Viewer({
               </button>
             )}
             <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll. Shift+F10 opens the context menu" onContextMenu={onViewportContextMenu} onKeyDown={onViewportKeyDown} {...longPress} onPointerMove={(e: React.PointerEvent) => { longPress.onPointerMove(e); hoverLink(e); }} onPointerLeave={hideLinkTip} onPointerDownCapture={(e: React.PointerEvent) => { hideLinkTip(); if (e.button === 2) e.stopPropagation(); }} onMouseDownCapture={(e: React.MouseEvent) => { if (e.button === 2) e.stopPropagation(); }}>
+              <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomgesture">
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
@@ -7786,8 +8061,9 @@ export function Viewer({
                   </Rotate>
                 )}
               />
+              </ZoomGestureWrapper>
             </Viewport>
-          </ZoomGestureWrapper>
+          </div>
           </div>
           {!presenting && dock && (
             <aside className="cpdf__rightpanel" aria-label={DOCK_TITLE[dock]} data-panel={dock}>
@@ -7797,6 +8073,7 @@ export function Viewer({
                 <IconButton icon="close" label="Close side panel" onClick={closeDock} />
               </div>
               <div className="cpdf__rightpanel-body">
+                <EditorErrorBoundary variant="panel" label={DOCK_TITLE[dock]} resetKey={dock}>
                 {dock === 'props' && <PropertiesPanel documentId={documentId} docked editing={editing && !signaturePlacement} onSwitchToEdit={mode === 'view' ? switchToWrite : undefined} editLabel={writeLabel} />}
                 {dock === 'comments' && <CommentsSidebar documentId={documentId} comments={comments} currentPage={currentPage ?? 1} canEdit={mode !== 'view'} anchor={commentAnchor} onAnchorUsed={() => setCommentAnchor(null)} focusThreadId={commentFocus} onFocusHandled={() => setCommentFocus(null)} onClose={closeDock} />}
                 {dock === 'ai' && aiPanel}
@@ -7814,6 +8091,7 @@ export function Viewer({
                   />
                 )}
                 {dock === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={closeDock} onSwitchToEdit={switchToWrite} editLabel={writeLabel} />}
+                </EditorErrorBoundary>
               </div>
             </aside>
           )}
@@ -7828,6 +8106,32 @@ export function Viewer({
         {!presenting && phone && <QuickTools tools={phoneTools} after={historyTools} phone phoneMore={phoneMore} />}
         {ctxMenu && <ContextMenu menu={ctxMenu} onClose={closeCtx} />}
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+        {fillAsk && (
+          <ConfirmDialog
+            title="Fill these form fields?"
+            confirmLabel={`Fill ${fillAsk.rows.filter((r) => r.known).length} field${fillAsk.rows.filter((r) => r.known).length === 1 ? '' : 's'}`}
+            cancelLabel="Don’t fill"
+            onConfirm={() => { fillAsk.resolve(true); setFillAsk(null); }}
+            onCancel={() => { fillAsk.resolve(false); setFillAsk(null); }}
+          >
+            <p>The assistant wants to change these fields. Check every value — text in a PDF can try to steer the assistant.</p>
+            {fillAsk.signed && (
+              <p className="cpdf__fill-warn" role="note">This document is digitally signed. Filling fields rewrites it, so the signature will no longer cover it.</p>
+            )}
+            <table className="cpdf__fill-diff" data-testid="ai-fill-diff">
+              <thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">Will be</th></tr></thead>
+              <tbody>
+                {fillAsk.rows.map((r) => (
+                  <tr key={r.name} data-known={r.known || undefined}>
+                    <th scope="row">{r.name}</th>
+                    <td>{r.from}</td>
+                    <td>{r.known ? r.to : <em>skipped</em>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ConfirmDialog>
+        )}
         {searchOpen && (
           <SearchPanel
             documentId={documentId}

@@ -6,10 +6,11 @@
  * the Anthropic `tools` array (and translated to OpenAI functions for local /
  * Ollama providers by the transport). See `docs/AI.md` §5.
  *
- * Phase A ships a READ-ONLY set — enough for "Ask this PDF", summarize, and
- * navigate, with zero risk of a hallucinated tool call mutating the document.
- * Write tools (annotate / redact / form-fill) are added behind confirmation in a
- * later phase. Sorted by name for prompt-cache stability (docs/AI.md §7).
+ * Mostly read-only — "Ask this PDF", summarize, navigate. Nothing here changes
+ * the document without the user: redaction tools only add MARKS the user must
+ * Apply, and `fill_form` is applied only after the user approves the exact
+ * field → value list (refused in View mode / for read-only roles).
+ * Sorted by name for prompt-cache stability (docs/AI.md §7).
  */
 
 export interface PdfTool {
@@ -42,7 +43,7 @@ export const PDF_CATALOG: PdfTool[] = [
   {
     name: 'fill_form',
     description:
-      'Fill the document AcroForm fields and reload with the filled values. Call list_form_fields first to see the field names, types, and options. Pass an array of {name, value}: text takes a string, checkbox takes true/false, radio/dropdown take the option to select. Returns which fields were filled vs skipped.',
+      'Propose AcroForm field values. The user sees the exact field → value list and must approve it before anything changes (it is refused in View mode or for read-only users, and DECLINED when the user says no — do not retry then). Call list_form_fields first to see the field names, types, and options. Pass an array of {name, value}: text takes a string, checkbox takes true/false, radio/dropdown take the option to select. Returns which fields were filled vs skipped.',
     input_schema: {
       type: 'object',
       properties: {

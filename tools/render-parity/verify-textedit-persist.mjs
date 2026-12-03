@@ -19,6 +19,13 @@ try{
   await run.waitFor({state:'visible',timeout:30000});
   await run.click();
   let input=page.locator('.cpdf__textedit-input');await input.waitFor({state:'visible',timeout:5000});
+  // UXD-4: ONE click focuses the inline editor — keys go to it, not the page
+  // (Home/End used to scroll the document while the editor sat off-screen).
+  await page.waitForTimeout(300);
+  assert(await input.evaluate((el)=>document.activeElement===el), 'first click focuses the inline editor');
+  const sc0=await page.evaluate(()=>document.querySelector('.cpdf__viewport').scrollTop);
+  await page.keyboard.press('End');await page.keyboard.type('Q');
+  assert(/Q$/.test(await input.innerText()) && await page.evaluate(()=>document.querySelector('.cpdf__viewport').scrollTop)===sc0, 'typing after one click edits the text; End stays in the editor');
   const rootBefore = await page.locator('.cpdf').elementHandle();
   await input.fill('first edit done');await input.press('Enter');
   // Optimistic: the new words are on the page immediately (before the repaint).
