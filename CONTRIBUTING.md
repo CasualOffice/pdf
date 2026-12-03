@@ -32,7 +32,7 @@ Casual PDF is a production-grade PDF viewer + editor shipped across **three surf
 
 1. Branch off `main` (`feat/…`, `fix/…`, `docs/…`).
 2. Keep PRs scoped. Reference the relevant `UX-*` gate(s) and roadmap phase.
-3. CI must be green: `docs` (markdown lint + link check) now; `web` + `rust` jobs auto-activate once code lands.
+3. CI must be green: `docs` (markdown lint + link check), `web`, `rust`, `render-parity`, `unit-tests` and `editor-tests` (the `verify-*.mjs` E2Es). Add a test for your feature's gate (see [`docs/BENCHMARK.md`](docs/BENCHMARK.md) §5).
 4. Update docs in the **same** PR when a doc-tracked fact changes (a locked decision, status, gate, phase state). Stale docs poison future work.
 5. Fill in the PR template.
 
@@ -41,9 +41,9 @@ Casual PDF is a production-grade PDF viewer + editor shipped across **three surf
 - Clear, imperative commit subjects. No AI/assistant attribution or co-author trailers on commits or PRs.
 - Squash-merge to `main`.
 
-## Local toolchain (once code lands)
+## Local toolchain
 
-- **Web/SDK:** pnpm + Node 22. `pnpm install`, `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm test`.
+- **Web/SDK:** pnpm + Node 22. `pnpm install`, `pnpm dev` (editor), `pnpm dev:site` (website), `pnpm build`, `pnpm typecheck`, `pnpm test:unit`; E2Es: `pnpm build:web` then `node tools/render-parity/verify-<name>.mjs`.
 - **Rust core:** stable toolchain + `wasm32-unknown-unknown`. `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `cargo build --target wasm32-unknown-unknown`.
-- **Desktop:** Tauri 2 (via the `services/desktop` shell).
+- **Desktop:** Tauri 2 (via the `services/desktop` shell; `scripts/build-pdf.sh` there builds this repo).
 - Don't install software via `curl | bash` from a remote URL without consent — prefer Homebrew / npm / cargo.

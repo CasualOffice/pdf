@@ -1,6 +1,25 @@
 # AI.md — Casual PDF AI (MCP · RAG · Agentic)
 
-**Status: design/architecture (2026-07-05).** Reuse-first plan for the AI layer, grounded in the *actual* source of `services/collab`, `services/desktop`, and `packages/pdf-sdk` (every claim cites `file:line`; produced by a multi-agent, adversarially license-verified research pass). No AI code yet.
+**Status (2026-12-03): shipped — see "Implementation status" below.** This doc began (2026-07-05) as the reuse-first design for the AI layer, grounded in the *actual* source of `services/collab`, `services/desktop`, and `packages/pdf-sdk` (claims cite `file:line` as of that date; line numbers in sibling repos may have moved). Sections 0–13 are the design record.
+
+## Implementation status
+
+| Piece | Status | Where |
+|---|---|---|
+| Ask AI panel (streaming, Stop, Clear, quick prompts, honest "unavailable" state) | ✅ | `packages/pdf-sdk/src/ai/AiPanel.tsx`, lazy-loaded by `apps/web` |
+| Runtimes: desktop (`docops_llm_call`, local llama.cpp) and collab (`/api/ai` WS) — no client-side provider/model picker | ✅ | `ai/transport.ts`, `ai/loop.ts` |
+| Tool catalog + bridge: `detect_pii`, `fill_form`, `get_document_info`, `get_document_text`, `get_page_text`, `goto_page`, `highlight_source`, `list_form_fields`, `mark_redaction`, `search_document` | ✅ | `ai/catalog.ts`, `ai/bridge.ts` |
+| Retrieval: BM25, hybrid dense + RRF when the runtime supplies `embedTexts` | ✅ (dense needs a runtime embed command) | `ai/retrieve.ts` |
+| Citations → jump to source, source highlight | ✅ | `ai/cite.ts`, `ai/highlight.ts` |
+| PII detection (50 structured types with checksums) → redaction **marks** (user applies) | ✅ | `ai/pii.ts` |
+| Form filling | ✅ | `ai/form.ts` |
+| MCP stdio server, 9 pure-bytes tools (`add_bates`, `add_header_footer`, `add_watermark`, `detect_pii`, `fill_form`, `list_form_fields`, `merge_pdfs`, `sign_pdf`, `verify_signatures`); `casual-pdf-mcp` bin | ✅ | `src/mcp/` |
+| Tests | ✅ | `verify-ai-engine.test.ts`, `verify-transport.test.ts`, `verify-mcp.test.ts`, `verify-mcp-stdio.mjs`, `verify-ai-{panel,summarize,highlight,redact}.mjs` |
+| Desktop embed command (lights up hybrid RAG end-to-end) | ⏳ | `services/desktop` |
+| MCP "drive the open document" bridge; consume MCP via collab | ⏳ | — |
+| `/api/ai` authentication (§9 prerequisite) | ⏳ | `services/collab` |
+| Native keychain vault for signing identity (§8) | ✅ | desktop: OS keychain via `window.__deskApp__`; web: IndexedDB, legacy `localStorage` migrated (`sign.ts`) |
+| Translate, structured extract, offline RAG index (sqlite-vec) | ⏳ | — |
 
 > **Overriding goal (user direction):** the AI must feel like **one native product, all made to work together — not stitched-together pieces.** The good news, confirmed from source: both runtimes already exist and Docs/Sheets use them today. Casual PDF adds only its own tool catalog, bridge, RAG, and MCP surface on top.
 

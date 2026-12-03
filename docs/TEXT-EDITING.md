@@ -2,17 +2,22 @@
 
 # Text editing — where it is, and the pragmatic path forward
 
-Status: **design / decision doc** (2026-07-04). Written after a multi-agent
-assessment rated the current in-place text editor *demo-grade*. Nothing here is
-built yet; this scopes the options so a direction can be confirmed before coding.
+Status (2026-12-03): **Option A shipped and extended** — line-level quick edits
+with styled spans, a WYSIWYG inline editor, matched fonts (bundled
+metric-compatible, Google Fonts, the installed font on desktop, Noto for other
+scripts), Unicode, and edits on scanned (OCR) lines. Option C (re-subsetting the
+original font) and Option D (reflow) are **not built**; advanced text editing is
+P1 on the [roadmap](./ROADMAP.md). This doc started (2026-07-04) as the decision
+doc after a multi-agent assessment rated the first in-place editor
+*demo-grade*; §1 describes what ships today, §4–§6 the options.
 
 ## 1. Where it is today
 
-The shipped **Edit text** tool ([`textedit-pdfium.ts`](../packages/pdf-sdk/src/textedit-pdfium.ts))
-edits one reconstructed run at a time via PDFium text objects
+The first **Edit text** tool ([`textedit-pdfium.ts`](../packages/pdf-sdk/src/textedit-pdfium.ts))
+edited one reconstructed run at a time via PDFium text objects
 (`FPDFText_SetText` → `FPDFPage_GenerateContent` → `FPDF_SaveAsCopy`). It works
-in the lab case (ASCII, non-subsetted, absolutely-positioned Latin) and degrades
-in the cases that dominate real PDFs:
+in the lab case (ASCII, non-subsetted, absolutely-positioned Latin) and degraded
+in the cases that dominate real PDFs (all addressed below except reflow):
 
 - **Substitutes a standard-14 font on nearly every real document.** Embedded
   fonts are subsets (`ABCDEF+` tag per ISO 32000 §9.6.4); their glyphs can't be
@@ -122,7 +127,13 @@ what it can't do (reflow, exotic scripts, guaranteed typeface match).
 
 ### Recommended sequence: **A now → C when justified → D only as a deliberate bet.**
 
-## 4. Option A — overlay-replace (the proposed build)
+## 4. Option A — overlay-replace (shipped)
+
+> Shipped 2026-07-04 and since folded into the one commit engine
+> (`textedit-commit.ts`, overlay mode); the font work that followed (matched
+> bundled / Google / system / Noto faces) delivered most of what Option C was
+> meant to fix for the common Office and Google families. The sketch below is
+> kept as the design record.
 
 **Model.** Instead of mutating the content stream, treat an edit as: *hide the
 old run, draw new text over it.* Reuses primitives Casual PDF already ships.
@@ -194,8 +205,8 @@ reflow first; depends on C for glyphs. **XL.** Start only on strong user demand.
 ## 7. Decision
 
 - Keep the honest **"Quick text edits"** framing (done, PR #11).
-- Build **Option A** as the primary quick-edit path (proposed here).
-- Revisit **C** as the accuracy upgrade; treat **D** as a deliberate research
-  bet, not a roadmap commitment.
-
-Confirm Option A and it becomes the next implementation PR.
+- **Option A** — built, then extended into the direct + overlay commit engine
+  with styled spans, matched fonts and scanned-line edits (§1).
+- **C** (re-subset the original embedded font) and **D** (intra-box reflow) are
+  the "advanced text editing" P1 item on the roadmap; D stays a deliberate
+  research bet.

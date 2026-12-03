@@ -4,7 +4,7 @@
 
 Solo / personal project named **Casual PDF** — a production-grade, high-fidelity **PDF viewer + editor** with real-time co-editing, e-signing, public share links, and granular reading/editing rights. Web, desktop, and embeddable. The path contains `melp/` as a **folder name only** — not a company or product. Do not call this project "melp" or imply organizational context.
 
-**As of 2026-06-27 this repo holds design/planning docs only — no code yet, intentionally.** The plan is reuse-first: lean on existing sibling repos (`collab`, `desktop`, `design-system`) and MIT/Apache/BSD open source, not a from-scratch PDF engine.
+**The editor is built and shipping** (website at pdf.casualoffice.org, editor at `/app/`, also bundled into the Casual Office desktop app). It was planned docs-first (2026-06-27); the status log below records what shipped since. The approach is reuse-first: lean on existing sibling repos (`collab`, `desktop`, `design-system`) and MIT/Apache/BSD open source, not a from-scratch PDF engine.
 
 ## Required reading before substantive work
 
@@ -52,18 +52,19 @@ UI (React 18 + Vite + TS, @schnsrw/design-system)
 6. **Don't install software via `curl | bash` from a remote URL without explicit user consent.** Prefer Homebrew / npm / cargo; ask which install method first.
 7. **Docs are first-class.** When a doc-tracked fact changes (a locked decision, status, gate, phase state), update the relevant doc in the same commit. Stale docs poison every future session.
 
-## Where things will live (target layout — see ARCHITECTURE.md §8)
+## Where things live (see ARCHITECTURE.md §8)
 
-- `apps/web/` — Vite React SPA: viewer/editor UI + `desk-bridge-bootstrap.ts`.
-- `apps/site/` — static marketing site (Vite + React); `pnpm build:site`. See its README.
-- `packages/pdf-sdk/` — `@casualoffice/pdf` embeddable SDK (mirror `@casualoffice/sheets`).
-- `crates/casual-pdf-core/` — Rust (pdfium-render + lopdf); `crate-type = ["cdylib","rlib"]`; wasm + native.
-- `collab/` — thin config/override over `services/collab` (or import directly).
-- `docs/` — the planning docs above; keep current.
+- `apps/web/` — Vite React SPA (served at `/app/`): app shell, ☰ menu, dialogs, Tools hub (`src/tools/`), `desk-bridge-bootstrap.ts`.
+- `apps/site/` — prerendered website (served at `/`); `pnpm build:site`. See its README.
+- `packages/pdf-sdk/` — `@casualoffice/pdf`: the editor component (Acrobat-style workspace in `src/ui/chrome.tsx`) + engines (`tools/`, `ocr/`, `ai/`, `mcp/`, text/image edit, redaction, signing, collab bindings). See its README.
+- `crates/casual-pdf-core/` — Rust (lopdf; pdfium-render for the parity harness): char-level redaction, AES-256 restrict/protect/unlock; `crate-type = ["cdylib","rlib"]`; wasm + native.
+- `tools/render-parity/` — UX-F1 harness + all `verify-*.mjs` E2Es and `*.test.ts` unit tests.
+- `docs/` — architecture, features, roadmap, benchmark (gate → test map); keep current.
+- Collab uses `services/collab` directly (no `collab/` override dir).
 
-## Status (2026-06-27)
+## Status (log since 2026-06-27; newest priorities in docs/ROADMAP.md)
 
-- **Planning complete.** README + `docs/{RESEARCH,BENCHMARK,ARCHITECTURE,FEATURES,ROADMAP,OVERVIEW}.md` written.
+- **Planning complete (2026-06-27).** README + `docs/{RESEARCH,BENCHMARK,ARCHITECTURE,FEATURES,ROADMAP,OVERVIEW}.md` written.
 - **Decisions locked** (see above): PDFium-everywhere, CRDT-overlay, reuse collab/desktop/design-system, standalone repo, v1 = Tier 1.
 - **Phase 0 scaffold built & verified.** `apps/web` (Vite+React+TS), `packages/pdf-sdk` (`@casualoffice/pdf`), `crates/casual-pdf-core` are in place. Verified green: JS typecheck + web build (bundles real **PDFium-WASM** via EmbedPDF — engine spike compiles & bundles), Rust `fmt`/`clippy -D warnings`/`test`, and **one crate → both `wasm32` + native** targets. `@schnsrw/design-system` wired as a `vendor/` git submodule (`link:` pnpm override, like `sheet`); App toolbar uses its `Button` + `tokens.css`. Deploy is **live on push to `main`** at **pdf.casualoffice.org** (repo var `PAGES_CUSTOM_DOMAIN` set; CI checkout fetches submodules).
 - **UX-F1 (render parity) green.** `tools/render-parity/` diffs a fixture page rendered by web PDFium-WASM (EmbedPDF, via the app's `?src=` override + Playwright) against native `pdfium-render` (`--example render_page`, libpdfium from bblanchon/pdfium-binaries); **diff 0.217% < 2%** threshold. Wired as a CI job (`render-parity`). Runtime web render also verified live (UX-P1/P2 basic).
