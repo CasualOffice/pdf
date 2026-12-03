@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, Toaster, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 import { boundVersions, serialQueue } from './versions';
 import { decideCollabServer, type CollabDecision } from './collab-allow';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
@@ -781,6 +781,8 @@ export function App() {
   };
   const download = async () => {
     if (!src) return;
+    // ⌘S on the "couldn't open" / password screen: nothing loaded to download.
+    if (document.querySelector('.cpdf--error')) return;
     // Desktop: Save writes the current bytes back to the bound file path (atomic,
     // chunked) via the native bridge — never a browser download.
     if (desktop && window.__deskApp__) {
@@ -1380,7 +1382,7 @@ export function App() {
       <button type="button" className="appbar__icon appbar__theme" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={toggleTheme}>
         <Icon name={dark ? 'sun' : 'moon'} size={20} />
       </button>
-      <div className="appbar__avatar" aria-hidden="true">S</div>
+      {/* No account avatar: there is no account (UXD-40) — collaborators show in the presence stack. */}
     </>
   );
 
@@ -1525,8 +1527,21 @@ export function App() {
             (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'),
           );
           if (file) guardDiscard(() => openFromFile(file));
+          else if (e.dataTransfer.files.length) {
+            // Say why nothing happened, and where such a file CAN go (UXD-32).
+            const f = e.dataTransfer.files[0];
+            const isImage = /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic|avif)$/i.test(f.name);
+            notify(
+              isImage
+                ? `“${f.name}” is an image. Only PDF files open here — turn images into a PDF with Images to PDF.`
+                : `“${f.name}” isn’t a PDF. Only PDF files open here — Office files can be converted with Office to PDF.`,
+              { kind: 'info', action: { label: isImage ? 'Images to PDF' : 'Office to PDF', onClick: () => setToolsHub(isImage ? 'images-to-pdf' : 'office-to-pdf') } },
+            );
+          }
         }}
       >
+        {/* The viewer mounts its own toaster; the welcome screen needs one too. */}
+        {!src && <Toaster />}
         {src ? (
           <>
             {dragOver && (
