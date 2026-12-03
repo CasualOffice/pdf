@@ -15,7 +15,8 @@
 import { PDFDocument, degrees, type PDFImage } from 'pdf-lib';
 import { ZipStoreWriter } from './zip-store.ts';
 
-export type PageSizeOption = 'fit' | 'a4' | 'letter';
+/** `auto` (Scan to PDF): the page takes the image's own proportions, long side = A4's long side. */
+export type PageSizeOption = 'fit' | 'auto' | 'a4' | 'letter';
 export type OrientationOption = 'portrait' | 'landscape' | 'auto';
 export type MarginOption = 'none' | 'small' | 'big';
 export type Rotation = 0 | 90 | 180 | 270;
@@ -23,7 +24,7 @@ export type Rotation = 0 | 90 | 180 | 270;
 export interface LayoutOptions { pageSize: PageSizeOption; orientation: OrientationOption; margin: MarginOption }
 
 /** Portrait sizes in PDF points. */
-export const PAGE_SIZES: Record<Exclude<PageSizeOption, 'fit'>, [number, number]> = {
+export const PAGE_SIZES: Record<Exclude<PageSizeOption, 'fit' | 'auto'>, [number, number]> = {
   a4: [595.28, 841.89],
   letter: [612, 792],
 };
@@ -57,6 +58,13 @@ export function layoutImage(imgW: number, imgH: number, opts: LayoutOptions): { 
     const f = Math.min(1, limit / Math.max(w, h));
     w *= f;
     h *= f;
+    return { pageWidth: w + 2 * m, pageHeight: h + 2 * m, box: { x: m, y: m, width: w, height: h } };
+  }
+  if (opts.pageSize === 'auto') {
+    const long = PAGE_SIZES.a4[1] - 2 * m;
+    const k = long / Math.max(iw, ih);
+    const w = iw * k;
+    const h = ih * k;
     return { pageWidth: w + 2 * m, pageHeight: h + 2 * m, box: { x: m, y: m, width: w, height: h } };
   }
   const [pw, ph] = PAGE_SIZES[opts.pageSize];

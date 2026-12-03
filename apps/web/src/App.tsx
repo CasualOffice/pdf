@@ -3,6 +3,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { CasualPdf, Icon, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { boundVersions } from './versions';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -16,11 +17,25 @@ import { TOOLS } from './tools/registry';
 import { toolSession } from './tools/session';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { RestrictDialog, type RestrictPermissions } from './RestrictDialog';
+import { PrintDialog, type PrintChoice } from './PrintDialog';
 import { ShareDialog } from './ShareDialog';
 import { saveSnapshot, loadSnapshot, clearSnapshot, relativeTime, type RecoverySnapshot } from './recovery';
 import { isDesktop } from './desk-bridge-bootstrap';
 
 const DEFAULT_PDF = 'https://snippet.embedpdf.com/ebook.pdf';
+
+// Every blob: URL the app mints, with its size — so the version history can be
+// bounded by bytes, not just by count (a 60 MB scan × 20 versions is 1.2 GB).
+const blobUrlBytes = new Map<string, number>();
+function objectUrlFor(blob: Blob): string {
+  const url = URL.createObjectURL(blob);
+  blobUrlBytes.set(url, blob.size);
+  return url;
+}
+function revokeObjectUrlFor(url: string): void {
+  blobUrlBytes.delete(url);
+  URL.revokeObjectURL(url);
+}
 // Collab mode: the AI connects to a collab server's /api/ai (the server env —
 // LLM_ENDPOINT/LLM_API_KEY — picks the provider). Set at deploy time; when unset
 // the AI runs in desktop mode (the shell's local model) only.
@@ -110,10 +125,43 @@ const WELCOME_TASKS: { task: TaskId; label: string; hint: string; icon: 'sign' |
 /** Keyboard shortcut reference ("?" or Menu → Keyboard shortcuts). Kept next to
  *  the handlers' owners: app keys here, tool keys in the SDK's TOOLS table. */
 const SHORTCUTS: { title: string; items: [string, string][] }[] = [
-  { title: 'General', items: [['Open', '⌘O'], ['Save / Download', '⌘S'], ['Print', '⌘P'], ['Find', '⌘F'], ['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Shortcuts', '?']] },
+  { title: 'General', items: [['Open', '⌘O'], ['Save / Download', '⌘S'], ['Print', '⌘P'], ['Find', '⌘F'], ['Read aloud', '⌘⇧U'], ['Undo / Redo', '⌘Z / ⌘⇧Z'], ['Shortcuts', '?']] },
   { title: 'Annotations', items: [['Select', 'V'], ['Highlight · Underline', 'H · U'], ['Strike · Squiggly', 'K · G'], ['Pen · Text box · Note', 'D · T · N'], ['Rectangle · Ellipse · Arrow', 'R · O · A'], ['Line · Eraser · Measure distance', 'L · E · M'], ['Copy · Paste · Duplicate', '⌘C · ⌘V · ⌘D'], ['Select all', '⌘A'], ['Nudge (×10 with ⇧)', '← ↑ ↓ →'], ['Delete', '⌫'], ['Cancel / deselect', 'Esc']] },
   { title: 'Organize pages', items: [['Move focus', '← ↑ ↓ →'], ['Select · add · range', 'Space · ⌘-click · ⇧-click'], ['Move selected pages', '⌥ + arrows / drag'], ['Rotate right / left', 'R / ⇧R'], ['Delete selected', '⌫']] },
 ];
+
+/** Print a PDF (blob URL) through a hidden frame: the browser's own PDF viewer
+ *  loads it and opens the system print dialog. Rejects with a plain message if
+ *  the frame never loads (no built-in PDF viewer). */
+function printInFrame(url: string): Promise<void> {
+  document.querySelectorAll('iframe[data-print-frame]').forEach((f) => f.remove());
+  const frame = document.createElement('iframe');
+  frame.dataset.printFrame = 'true';
+  frame.title = 'Print preview';
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+  return new Promise((resolve, reject) => {
+    const fail = window.setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+      reject(new Error('Your browser couldn’t open the print preview. Use Save as print-ready PDF and print it from your PDF reader.'));
+    }, 15_000);
+    frame.onload = () => {
+      window.clearTimeout(fail);
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+        resolve();
+      } catch {
+        reject(new Error('Your browser blocked printing from the page. Use Save as print-ready PDF and print it from your PDF reader.'));
+      }
+      // Keep the frame while the print dialog is open; tidy up later.
+      window.setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 120_000);
+    };
+    frame.src = url;
+    document.body.appendChild(frame);
+  });
+}
 
 /**
  * Professional PDF-editor shell: with a document open, the app's bar merges into
@@ -261,20 +309,21 @@ export function App() {
   // text-edit). Annotation-level undo/redo is handled by EmbedPDF's history plugin.
   const undoStack = useRef<string[]>([]);
   const redoStack = useRef<string[]>([]);
-  const revokeUrl = (url: string) => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); };
+  const revokeUrl = (url: string) => { if (url.startsWith('blob:')) revokeObjectUrlFor(url); };
   const clearStack = (stack: { current: string[] }) => {
     stack.current.forEach(revokeUrl);
     stack.current = [];
   };
   // Bound the version history so a long redact/organize/text-edit session can't
-  // grow blob-URL memory without limit. Evicted (oldest) URLs are revoked.
+  // grow blob-URL memory without limit: at most MAX_VERSIONS entries per stack
+  // AND at most MAX_VERSION_BYTES held by undo + redo together. Evicted (oldest)
+  // URLs are revoked; the newest version is always kept, however large.
   const MAX_VERSIONS = 20;
+  const MAX_VERSION_BYTES = 256 * 1024 * 1024;
   const pushVersion = (stack: { current: string[] }, url: string) => {
     stack.current.push(url);
-    while (stack.current.length > MAX_VERSIONS) {
-      const dropped = stack.current.shift();
-      if (dropped) revokeUrl(dropped);
-    }
+    const sibling = stack === undoStack ? redoStack.current : undoStack.current;
+    boundVersions(stack.current, sibling, (u) => blobUrlBytes.get(u) ?? 0, MAX_VERSIONS, MAX_VERSION_BYTES).forEach(revokeUrl);
   };
 
   // Crash recovery (UX-I5): on load, offer to restore the last unsaved session.
@@ -297,7 +346,7 @@ export function App() {
       try {
         const buf = await bridge.loadDocument();
         if (cancelled) return;
-        const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+        const url = objectUrlFor(new Blob([buf], { type: 'application/pdf' }));
         objectUrl.current = url;
         setSrc(url);
         setTitle(bridge.filePath!.split(/[/\\]/).pop()!.replace(/\.pdf$/i, ''));
@@ -374,7 +423,7 @@ export function App() {
     markEdited();
   };
   const pdfBlobUrl = (b: Uint8Array) =>
-    URL.createObjectURL(new Blob([b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer], { type: 'application/pdf' }));
+    objectUrlFor(new Blob([b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer], { type: 'application/pdf' }));
   // Record the version being left on `stack`. `previous` = that version with the
   // viewer's edits baked in (supplied by the editor, or exported here); without
   // it, the last src is exact (nothing unbaked).
@@ -384,7 +433,7 @@ export function App() {
       pushVersion(stack, pdfBlobUrl(previous));
       // The superseded src is referenced by nothing else now (the mounted viewer
       // may still be on viewerSrc — keep that one).
-      if (cur && cur.startsWith('blob:') && cur !== viewerSrcRef.current) URL.revokeObjectURL(cur);
+      if (cur && cur.startsWith('blob:') && cur !== viewerSrcRef.current) revokeObjectUrlFor(cur);
     } else if (cur) {
       pushVersion(stack, cur);
     }
@@ -399,7 +448,7 @@ export function App() {
     clearStack(redoStack);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     const blob = new Blob([buffer], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
+    const url = objectUrlFor(blob);
     objectUrl.current = url;
     keepViewFor(url);
     setSrc(url);
@@ -413,7 +462,7 @@ export function App() {
     unbakedRef.current = false;
     clearStack(redoStack);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
+    const url = objectUrlFor(new Blob([buffer], { type: 'application/pdf' }));
     objectUrl.current = url;
     inPlaceRef.current = true;
     setSrc(url);
@@ -452,7 +501,7 @@ export function App() {
     revokeObjectUrl();
     clearStack(undoStack);
     clearStack(redoStack);
-    const url = URL.createObjectURL(new Blob([snap.bytes], { type: 'application/pdf' }));
+    const url = objectUrlFor(new Blob([snap.bytes], { type: 'application/pdf' }));
     objectUrl.current = url;
     unbakedRef.current = false;
     setSrc(url);
@@ -483,7 +532,7 @@ export function App() {
 
   const revokeObjectUrl = () => {
     if (objectUrl.current) {
-      URL.revokeObjectURL(objectUrl.current);
+      revokeObjectUrlFor(objectUrl.current);
       objectUrl.current = null;
     }
   };
@@ -518,43 +567,71 @@ export function App() {
     clearStack(undoStack);
     clearStack(redoStack);
     setRecovery(null); // dismiss any stale recovery banner from the prior session
-    const url = URL.createObjectURL(file);
+    const url = objectUrlFor(file);
     objectUrl.current = url;
     setSrc(url);
     setTitle(file.name.replace(/\.pdf$/i, ''));
     setDirty(false);
     setMode('view');
   };
-  // Open a print-ready blob in a new tab so the browser's native print dialog
-  // can be used. Bakes annotations first (same as Download) so annotations
-  // are included. Revokes the URL after 30 s (enough for the browser to load).
-  const printPdf = async () => {
-    if (!src) return;
-    // Print via a browser tab is a web-only path — in the Tauri shell a blob: URL
-    // won't resolve in an external browser and would leak a savable PDF tab that
-    // bypasses native Save. Native print-to-PDF is a follow-up; no-op for now.
-    if (desktop) return;
-    // Open the tab synchronously inside the click gesture — deferring window.open
-    // until after `await getBytes()` puts it outside the gesture, where pop-up
-    // blockers silently block it. We navigate the already-open tab once ready.
-    const win = window.open('', '_blank');
-    if (!win) {
-      alert('Your browser blocked the print tab. Allow pop-ups for this site, or use Download instead.');
-      return;
-    }
+  // Print with options: the dialog's choice → a print-ready PDF built on the
+  // device (pdf-lib, `@casualoffice/pdf/tools/print`) → the browser's print
+  // (a hidden frame) or, in the desktop shell, its native print command.
+  const [printing, setPrinting] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
+  const [printError, setPrintError] = useState<string | null>(null);
+  const openPrint = () => { if (!src) return; setPrintError(null); setPrinting(true); };
+  const buildPrint = async (c: PrintChoice): Promise<Uint8Array> => {
+    let bytes = api.current ? await api.current.getBytes() : null;
+    if (!bytes?.byteLength && src) bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
+    if (!bytes?.byteLength) throw new Error('Couldn’t read the document to print.');
+    const { buildPrintPdf } = await import('@casualoffice/pdf/tools/print');
+    return (await buildPrintPdf(bytes, c)).bytes;
+  };
+  const printName = () => `${(title.trim() || 'document').replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]+/g, '-')}-print.pdf`;
+  const runPrint = async (c: PrintChoice) => {
+    // WebKit (Safari, every iOS browser) and Android can't print a PDF from a
+    // frame: open a tab now, inside the click (pop-up blockers), and show the
+    // PDF there — its own print / share sheet prints it.
+    const ua = navigator.userAgent;
+    const useTab = !desktop && (/iPad|iPhone|iPod|Android/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg/i.test(ua)));
+    const tab = useTab ? window.open('', '_blank') : null;
+    setPrintBusy(true);
+    setPrintError(null);
     try {
-      const bytes = api.current ? await api.current.getBytes() : null;
-      if (bytes) {
-        const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const blob = new Blob([ab], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        win.location.href = url;
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-      } else {
-        win.location.href = src;
+      const bytes = await buildPrint(c);
+      const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      if (desktop && window.__deskApp__) {
+        if (await window.__deskApp__.printPdf(buf)) { setPrinting(false); return; }
       }
-    } catch {
-      win.location.href = src; // fall back to the raw source on a bake failure
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+      if (useTab) {
+        if (!tab) throw new Error('Your browser blocked the print tab. Allow pop-ups for this site, or use Save as print-ready PDF.');
+        tab.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120_000);
+      } else {
+        await printInFrame(url);
+      }
+      setPrinting(false);
+    } catch (e) {
+      tab?.close();
+      setPrintError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPrintBusy(false);
+    }
+  };
+  const savePrint = async (c: PrintChoice) => {
+    setPrintBusy(true);
+    setPrintError(null);
+    try {
+      const bytes = await buildPrint(c);
+      downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), printName());
+      notify('Saved a print-ready copy. The document open here is unchanged.');
+      setPrinting(false);
+    } catch (e) {
+      setPrintError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPrintBusy(false);
     }
   };
 
@@ -568,14 +645,14 @@ export function App() {
       });
       return;
     }
-    const url = URL.createObjectURL(blob);
+    const url = objectUrlFor(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    setTimeout(() => revokeObjectUrlFor(url), 10000);
   };
 
   // The file name a download gets: the document's own name (the editable title),
@@ -653,7 +730,7 @@ export function App() {
       const buffer = signed.buffer.slice(signed.byteOffset, signed.byteOffset + signed.byteLength) as ArrayBuffer;
       revokeObjectUrl();
       const blob = new Blob([buffer], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
+      const url = objectUrlFor(blob);
       objectUrl.current = url;
       keepViewFor(url);
       setSrc(url);
@@ -848,7 +925,7 @@ export function App() {
   const hostCmd = {
     open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
     download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
-    print: { id: 'print', label: desktop ? 'Print' : 'Print / open in new tab', group: 'File', keys: '⌘P', icon: 'print', disabled: !src || desktop, onSelect: () => void printPdf() },
+    print: { id: 'print', label: 'Print…', group: 'File', keys: '⌘P', icon: 'print', disabled: !src, onSelect: openPrint },
     theme: { id: 'theme', label: 'Dark theme', group: 'View', icon: dark ? 'sun' : 'moon', onSelect: toggleTheme },
     shortcuts: { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Help', keys: '?', icon: 'keyboard', onSelect: () => setShortcuts(true) },
     about: { id: 'about', label: 'About Casual PDF', group: 'Help', icon: 'info', onSelect: () => setAbout(true) },
@@ -929,6 +1006,7 @@ export function App() {
         editorItem('outline', 'Outline'),
         editorItem('comments', 'Comments panel'),
         { divider: true },
+        editorItem('read-aloud', 'Read aloud'),
         editorItem('fullscreen', 'Full screen'),
         item(hostCmd.theme, { checked: dark }),
       ],
@@ -976,7 +1054,7 @@ export function App() {
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); openDocument(); }
       else if (k === 's') { e.preventDefault(); void download(); }
-      else if (k === 'p' && !desktop) { e.preventDefault(); void printPdf(); }
+      else if (k === 'p') { e.preventDefault(); openPrint(); }
       else if (k === 'f' && (!isTyping || el.closest('.cpdf__search'))) { e.preventDefault(); api.current?.openSearch(); }
       else if (k === 'z' && !isTyping) {
         // Two-level undo: annotation history first, then document-version undo.
@@ -1264,6 +1342,9 @@ export function App() {
               <button type="button" className="welcome__btn" onClick={() => { setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); }}>
                 Try sample
               </button>
+              <button type="button" className="welcome__btn" onClick={() => setToolsHub('scan-to-pdf')}>
+                <Icon name="camera" size={20} /> Scan a document
+              </button>
             </div>
             <div className="welcome__tasks" role="group" aria-label="Start with a task">
               {WELCOME_TASKS.map((t) => (
@@ -1298,6 +1379,17 @@ export function App() {
           busy={signBusy}
         />
       )}
+      {printing && (
+        <PrintDialog
+          pageCount={Math.max(1, api.current?.pageCount() ?? 1)}
+          currentPage={(api.current?.currentPageIndex() ?? 0) + 1}
+          busy={printBusy}
+          error={printError}
+          onPrint={(c) => void runPrint(c)}
+          onSave={(c) => void savePrint(c)}
+          onClose={() => setPrinting(false)}
+        />
+      )}
       {restricting && (
         <RestrictDialog onRestrict={restrictDocument} onClose={() => setRestricting(false)} busy={restrictBusy} />
       )}
@@ -1328,12 +1420,12 @@ export function App() {
             notify: (message, opts) => { notify(message, opts); },
             download: (data, fileName) => {
               const blob = data instanceof Blob ? data : new Blob([data.slice().buffer as ArrayBuffer], { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' });
-              const url = URL.createObjectURL(blob);
+              const url = objectUrlFor(blob);
               const a = document.createElement('a');
               a.href = url;
               a.download = fileName;
               a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 30_000);
+              setTimeout(() => revokeObjectUrlFor(url), 30_000);
             },
             close: () => setToolsHub(null),
           }}

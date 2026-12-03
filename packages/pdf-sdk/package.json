@@ -56,6 +56,10 @@
       "types": "./src/tools/pdf-to-images.ts",
       "import": "./src/tools/pdf-to-images.ts"
     },
+    "./tools/scan": {
+      "types": "./src/tools/scan-client.ts",
+      "import": "./src/tools/scan-client.ts"
+    },
     "./tools/images-to-pdf": {
       "types": "./src/tools/images-to-pdf.ts",
       "import": "./src/tools/images-to-pdf.ts"
@@ -107,6 +111,10 @@
     "./tools/layout": {
       "types": "./src/tools/layout.ts",
       "import": "./src/tools/layout.ts"
+    },
+    "./tools/print": {
+      "types": "./src/tools/print.ts",
+      "import": "./src/tools/print.ts"
     },
     "./tools/pages-mix": {
       "types": "./src/tools/pages-mix.ts",

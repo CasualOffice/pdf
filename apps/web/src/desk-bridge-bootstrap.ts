@@ -72,6 +72,10 @@ export interface DeskApp {
   writeRecovery(bytes: ArrayBuffer): Promise<void>;
   readRecovery(): Promise<ArrayBuffer | null>;
   clearRecovery(): Promise<void>;
+  /** Send a print-ready PDF to the OS print dialog via the shell's native
+   *  `print_pdf` command. Resolves false when this shell build has no such
+   *  command (the app then prints from the webview, or saves a copy). */
+  printPdf(bytes: ArrayBuffer): Promise<boolean>;
 }
 
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -291,6 +295,17 @@ declare global {
         await inv('clear_recovery', { path: filePath });
       } catch {
         /* best-effort */
+      }
+    },
+    async printPdf(bytes: ArrayBuffer): Promise<boolean> {
+      // Optional shell command: older shells don't register it (invoke rejects
+      // with "command … not found") — report false so the app falls back.
+      try {
+        await inv('print_pdf', { bytes: Array.from(new Uint8Array(bytes)) });
+        return true;
+      } catch (e) {
+        if (/not found|unknown command|not allowed/i.test(String(e))) return false;
+        throw e;
       }
     },
   };
