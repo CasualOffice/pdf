@@ -1348,6 +1348,8 @@ button.appbar__sigstatus:focus-visible {
   color: var(--color-text-on-accent);
 }
 .cpdf__head .appbar__quick--primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
+/* A file that didn't open (damaged, locked, missing) has nothing to download (UXD-31). */
+.cpdf--error .cpdf__head .appbar__quick--primary { display: none; }
 .cpdf__head .appbar__quick--dark {
   border-color: var(--color-text);
   background: var(--color-text);
@@ -1446,6 +1448,8 @@ button.appbar__sigstatus:focus-visible {
 .cv-link { align-self: center; margin-right: auto; background: none; border: 0; padding: 0; color: var(--color-accent, #2563eb); text-decoration: underline; cursor: pointer; font: inherit; font-size: 0.875rem; }
 .cv-enable { display: flex; flex-direction: column; gap: var(--space-2, 0.5rem); font-size: 0.9375rem; }
 .cv-enable p { margin: 0; }
+.cv-admin { margin-top: var(--space-2, 0.5rem); border-top: 1px solid var(--color-border, #e2e5ea); padding-top: var(--space-2, 0.5rem); }
+.cv-admin > summary { cursor: pointer; font-size: 0.875rem; color: var(--color-text-secondary, #555); width: max-content; }
 .cv-enable__list { margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: var(--space-3, 0.75rem); }
 .cv-enable__err { display: block; color: var(--color-danger, #b91c1c); margin-top: 0.25rem; }
 .cv-settings { display: flex; flex-direction: column; gap: var(--space-2, 0.5rem); margin-top: var(--space-2, 0.5rem); }

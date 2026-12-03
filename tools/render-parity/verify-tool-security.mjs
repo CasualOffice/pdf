@@ -142,6 +142,11 @@ try {
       ['/gen/dl1-sample-protected.pdf', 'correct horse battery staple', 1, 'parity', 'dl1-sample-protected'],
     ]) {
       ({ page, errs } = await openApp(src));
+      // UXD-16: a WRONG password must not raise the "Remove password" bar.
+      await page.getByLabel('Document password').fill('definitely-wrong', { timeout: 30000 });
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await page.waitForTimeout(1500);
+      assert((await page.locator('.recoverybar').filter({ hasText: 'password-protected' }).count()) === 0, `${base}: a wrong password shows no “Remove password” bar`);
       await page.getByLabel('Document password').fill(password, { timeout: 30000 });
       await page.getByRole('button', { name: 'Open', exact: true }).click();
       await waitRendered(page);
