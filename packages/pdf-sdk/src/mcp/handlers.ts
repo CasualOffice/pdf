@@ -115,6 +115,13 @@ export async function verifyFile(a: { input: string }) {
   return {
     count: sigs.length,
     signatures: sigs.map((s) => ({
+      // Headline: 'trusted' | 'unverified-identity' | 'modified' | 'invalid' |
+      // 'unreadable'. No trust list is configured here, so identities are never
+      // 'trusted' — "valid" means the bytes are intact, NOT that the name is real.
+      verdict: s.verdict,
+      identityVerified: s.identityVerified,
+      trust: s.trust,
+      changedAfterSigning: s.changedAfterSigning,
       signerName: s.signerName,
       issuerName: s.issuerName,
       valid: s.valid,

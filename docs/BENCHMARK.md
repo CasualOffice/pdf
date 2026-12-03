@@ -120,7 +120,7 @@ Tests live in `tools/render-parity/`. `*.test.ts` run in the CI **unit-tests** j
 | UX-C4 comments | ✅ automated | `verify-comments.test.ts`, `verify-comments-ui.mjs` (anchors survive page reorder: not yet) |
 | UX-S1 sign in ≤ 3 clicks | ✅ automated | `verify-signature-details.mjs`, `verify-collab-signing.mjs`, `verify-signing.test.ts` |
 | UX-S2 verifiable | ✅ automated (OpenSSL) | `verify-signature-openssl.mjs` (independent CMS verify), `verify-signature-owncert.mjs`, `verify-signing-certificate.test.ts`; Acrobat check manual |
-| UX-S3 tamper-evident | ✅ automated | `verify-signature-tamper.test.ts` |
+| UX-S3 tamper-evident | ✅ automated | `verify-signature-tamper.test.ts` (changed bytes), `verify-signature-trust.test.ts` (forged identity, fake `/ByteRange`, appended bytes, wrapping) |
 | UX-S4 rights honoured | 🟡 partial | no client role test yet; permission flags `verify-restrict.mjs`, `verify-tool-security.mjs`; server-side room enforcement lives in `services/collab` |
 | UX-S5 redaction is real | ✅ automated | `verify-redact-text.mjs`, `verify-redact-split.mjs`, `verify-redact-xobject.mjs`, `verify-redact-geom.mjs`, `verify-ai-redact.mjs`, `verify-redact-cover.mjs` (unit job) |
 | UX-F1 render parity | ✅ automated | `run.sh` → `render-web.mjs` + native `render_page` + `compare.mjs` (CI **render-parity** job) |

@@ -1,8 +1,10 @@
-// Generates the demo document shown in the marketing screenshots: a short,
-// plainly fictional rental agreement (no real people or companies). Kept in the
-// repo so `capture-shots.mjs` is reproducible.
+// Generates the demo document: a short, plainly fictional rental agreement (no real
+// people or companies) with a table, text to redact, a fillable form and signature
+// lines. It is both the editor's "Try sample" file (apps/web/public/sample.pdf) and
+// the document in the marketing screenshots, so `capture-shots.mjs` is reproducible.
 //
 // Usage: node apps/site/scripts/make-showcase-pdf.mjs <out.pdf>
+//   (regenerate the sample: … make-showcase-pdf.mjs apps/web/public/sample.pdf)
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
@@ -11,7 +13,14 @@ const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 
 const out = process.argv[2] ?? 'showcase.pdf';
 const doc = await PDFDocument.create();
-doc.setTitle('Studio Equipment Rental Agreement');
+doc.setTitle('Studio Equipment Rental Agreement (sample)');
+doc.setAuthor('Casual PDF sample document');
+doc.setSubject('A fictional agreement for trying out Casual PDF');
+doc.setCreator('Casual PDF (apps/site/scripts/make-showcase-pdf.mjs)');
+doc.setProducer('pdf-lib');
+// Fixed dates: the same input always gives the same bytes.
+doc.setCreationDate(new Date('2026-12-01T00:00:00Z'));
+doc.setModificationDate(new Date('2026-12-01T00:00:00Z'));
 const sans = await doc.embedFont(StandardFonts.Helvetica);
 const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 const serif = await doc.embedFont(StandardFonts.TimesRoman);
@@ -52,6 +61,8 @@ function header(page, n, total) {
     y: H - 48, font: sans, size: 8, color: grey,
   });
   page.drawLine({ start: { x: M, y: H - 56 }, end: { x: W - M, y: H - 56 }, thickness: 0.6, color: rule });
+  const note = 'Sample document for trying Casual PDF. Names, addresses and account numbers are fictional.';
+  page.drawText(note, { x: M, y: 36, font: sans, size: 7.5, color: grey });
 }
 
 const total = 3;
@@ -147,6 +158,31 @@ for (const [i, who] of ['Owner — Harbor Lane Studio', 'Renter — Mara Ellison
   p.drawText('Date', { x, y: y - 64, font: sans, size: 10, color: grey });
   p.drawLine({ start: { x: x + 30, y: y - 64 }, end: { x: x + 210, y: y - 64 }, thickness: 0.5, color: rule });
 }
+
+// A small fillable form (AcroForm): try Fill & Sign on it.
+y -= 120;
+p.drawText('9.  Pickup checklist', { x: M, y, font: bold, size: 13, color: ink });
+y -= 20;
+y = para(p, y, 'Filled in by the Renter at pickup.', { font: sans, size: 10, color: grey });
+const form = doc.getForm();
+const field = (label, name, x, w) => {
+  p.drawText(label, { x, y: y + 4, font: sans, size: 9, color: grey });
+  const f = form.createTextField(name);
+  f.addToPage(p, { x, y: y - 22, width: w, height: 20, font: sans, borderColor: rule, borderWidth: 0.8 });
+  f.setFontSize(10);
+};
+field('Pickup date', 'pickup.date', M, 150);
+field('Vehicle registration', 'pickup.vehicle', M + 180, 150);
+y -= 50;
+const box = (label, name) => {
+  const c = form.createCheckBox(name);
+  c.addToPage(p, { x: M, y: y - 2, width: 12, height: 12, borderColor: grey, borderWidth: 0.8 });
+  p.drawText(label, { x: M + 20, y, font: sans, size: 10, color: ink });
+  y -= 22;
+};
+box('Equipment inspected and in working order', 'pickup.inspected');
+box('Certificate of insurance provided', 'pickup.insured');
+form.updateFieldAppearances(sans);
 
 await writeFile(out, await doc.save());
 console.log(`wrote ${out}`);

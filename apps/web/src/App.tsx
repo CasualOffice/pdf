@@ -24,7 +24,13 @@ import { ShareDialog } from './ShareDialog';
 import { saveSnapshot, listSnapshots, clearSnapshot, claimTabId, pickRecovery, snapshotKey, fileDocKey, relativeTime, type RecoverySnapshot } from './recovery';
 import { isDesktop } from './desk-bridge-bootstrap';
 
-const DEFAULT_PDF = 'https://snippet.embedpdf.com/ebook.pdf';
+// "Try sample": our own fictional agreement (text to redact, a table, a fillable
+// form, signature lines), served with the app. Regenerate with
+// apps/site/scripts/make-showcase-pdf.mjs apps/web/public/sample.pdf.
+// Absolute: the engine fetches it from a worker, where a relative URL would
+// resolve against the worker script (desktop builds use base './').
+const DEFAULT_PDF = typeof document === 'undefined' ? 'sample.pdf' : new URL(`${import.meta.env.BASE_URL}sample.pdf`, document.baseURI).href;
+const SAMPLE_TITLE = 'Sample rental agreement';
 
 // Every blob: URL the app mints, with its size — so the version history can be
 // bounded by bytes, not just by count (a 60 MB scan × 20 versions is 1.2 GB).
@@ -43,32 +49,18 @@ function revokeObjectUrlFor(url: string): void {
 // the AI runs in desktop mode (the shell's local model) only.
 const COLLAB_WS_URL = import.meta.env.VITE_COLLAB_WS_URL as string | undefined;
 
-type SignatureStatus = 'certified' | 'signed' | 'unsigned' | 'unknown';
-
-function bytesInclude(bytes: Uint8Array, ascii: string): boolean {
-  const needle = new TextEncoder().encode(ascii);
-  outer:
-  for (let i = 0; i <= bytes.length - needle.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (bytes[i + j] !== needle[j]) continue outer;
-    }
-    return true;
-  }
-  return false;
-}
-
-
-// A *visible* signature is a stamp annotation, not a cryptographic signature.
-// Detect only stamp subtypes here — NOT the generic `/Type/Annot`, which every
-// PDF with a link/form field/comment carries and would falsely badge as signed.
-// (This still can't distinguish a signature stamp from an inserted-image stamp;
-// the reliable trust signal is hasPdfSignature, the certified badge.)
-function hasVisibleSignatureBytes(bytes: Uint8Array): boolean {
-  return (
-    bytesInclude(bytes, '/Subtype/Stamp') ||
-    bytesInclude(bytes, '/Subtype /Stamp')
-  );
-}
+// Badge states come ONLY from a real, structurally-found signature dictionary
+// (audit SEC-3): 'verified' = intact + identity chained to a trusted authority,
+// 'unverified' = intact but identity not verified (self-signed / unknown issuer),
+// 'modified' = signed part intact but content added afterwards, 'invalid' =
+// does not verify. No signature dictionary → 'unsigned' → no badge.
+type SignatureStatus = 'verified' | 'unverified' | 'modified' | 'invalid' | 'unsigned' | 'unknown';
+const SIGNATURE_BADGE: Partial<Record<SignatureStatus, { label: string; title: string }>> = {
+  verified: { label: 'Signed', title: 'Signed by a verified identity — view details' },
+  unverified: { label: 'Signed · unverified', title: 'Signature intact, but the signer’s identity is not verified — view details' },
+  modified: { label: 'Changed after signing', title: 'Content was added after the document was signed — view details' },
+  invalid: { label: 'Signature invalid', title: 'A signature in this document does not verify — view details' },
+};
 
 function titleFromSrc(value: string | null): string {
   if (!value) return '';
@@ -188,7 +180,9 @@ function printInFrame(url: string): Promise<void> {
 function initialDeepLink(): DeepLink | null {
   if (typeof window === 'undefined') return null;
   try {
-    return resolveDeepLink(new URL(window.location.href).searchParams.get('tool'));
+    const link = resolveDeepLink(new URL(window.location.href).searchParams.get('tool'));
+    if (link?.preset) toolSession.preset = link.preset;
+    return link;
   } catch {
     return null;
   }
@@ -223,13 +217,10 @@ export function App() {
   const [pendingVisibleSignature, setPendingVisibleSignature] = useState(false);
   const [pageFurniture, setPageFurniture] = useState(false);
   // Tools hub: null = closed, '' = the grid, '<id>' = that tool directly.
-  // `?tool=<id>` (e.g. /app/?tool=batch from the website) opens that tool on load.
-  const [toolsHub, setToolsHub] = useState<string | null>(() => {
-    try {
-      const t = new URL(window.location.href).searchParams.get('tool');
-      return t && TOOLS.some((x) => x.id === t) ? t : null;
-    } catch { return null; }
-  });
+  // `?tool=<id>` deep links open it through `deepLink` (deeplink.ts): tools that
+  // need no document right away, the others once the PDF has loaded — never
+  // before (a tool that reads the document on mount would find none).
+  const [toolsHub, setToolsHub] = useState<string | null>(null);
   const [restricting, setRestricting] = useState(false);
   const [restrictBusy, setRestrictBusy] = useState(false);
   // Transient status for file-picker-triggered long ops that have no button to
@@ -847,7 +838,7 @@ export function App() {
   // Sign the current PDF. With no argument → a self-signed identity (managed by
   // the SDK). With an own-cert p12 → sign with the user's CA-issued .p12/.pfx so
   // the signature carries a verified (not self-asserted) identity.
-  const signDocument = async (ownCert?: { p12: Uint8Array; passphrase: string }) => {
+  const signDocument = async (ownCert?: { p12: Uint8Array; passphrase: string }, signerName?: string) => {
     if (!src) return;
     if (signBusy) return;
     setSignBusy(true);
@@ -862,7 +853,10 @@ export function App() {
       }
       if (!bytes) throw new Error('Could not read the current document.');
       const signMod = await import('@casualoffice/pdf/sign'); // lazy: node-forge
-      const opts = { signerName: title || 'Casual PDF Signer', reason: 'Signed in Casual PDF' };
+      // The signer is the person (typed name) or the certificate's CN — never the
+      // document title (BUG-16). signPdfWithP12 reads the CN when no name is given.
+      const opts = { signerName: ownCert ? undefined : signerName?.trim() || undefined, reason: 'Signed in Casual PDF' };
+      if (!ownCert && !opts.signerName) throw new Error('Enter your name to sign.');
       const signed = ownCert
         ? await signMod.signPdfWithP12(bytes, ownCert.p12, ownCert.passphrase, opts)
         : await signMod.signPdf({ pdf: bytes, ...opts });
@@ -1020,7 +1014,7 @@ export function App() {
 
   // Certified document: leaving View needs an explicit "Edit anyway" (an edit
   // changes the bytes the signature covers → it would show as invalid).
-  const signedLock = signatureStatus === 'certified' && !signedEditOk;
+  const signedLock = (signatureStatus === 'verified' || signatureStatus === 'unverified') && !signedEditOk;
   const [signedNudge, setSignedNudge] = useState(0);
   const changeMode = (m: Mode) => {
     if (m !== 'view' && signedLock) { setSignedNudge((n) => n + 1); return; }
@@ -1060,47 +1054,28 @@ export function App() {
     }
     let cancelled = false;
     setSignatureStatus('unsigned');
-    const withTimeout = async <T,>(promise: Promise<T> | undefined, ms: number): Promise<T | null> => {
-      if (!promise) return null;
-      return await Promise.race([
-        promise.then((value) => value ?? null).catch(() => null),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms)),
-      ]);
-    };
     const check = async () => {
-      // "Certified" must mean exactly what the details dialog shows: a real,
-      // parseable cryptographic signature in the PRISTINE loaded bytes. We run
-      // the SAME verifier on the SAME fetch(src) bytes the dialog uses, so the
-      // badge can never claim "Certified" for a signature the dialog then
-      // reports as "not found" (a string-match on the PDFium re-export could —
-      // e.g. an empty/unsigned /Sig field survives the re-export).
+      // The badge runs the SAME verifier on the SAME pristine fetch(src) bytes
+      // the details dialog uses, and only counts signature dictionaries the
+      // document structure points at — a stray "/ByteRange" in a comment or a
+      // stamp annotation is not a signature (audit SEC-3).
       try {
         const res = await fetch(src);
         const pristine = new Uint8Array(await res.arrayBuffer());
         if (cancelled) return;
         const { verifyPdfSignatures } = await import('@casualoffice/pdf/verify');
-        const sigs = await verifyPdfSignatures(pristine);
+        const sigs = (await verifyPdfSignatures(pristine)).filter((s) => s.verdict !== 'unreadable');
         if (cancelled) return;
-        if (sigs.length > 0) {
-          setSignatureStatus('certified');
-          return;
+        if (!sigs.length) return setSignatureStatus('unsigned');
+        if (sigs.some((s) => s.verdict === 'invalid')) return setSignatureStatus('invalid');
+        // The newest signature (last revision) decides "changed after signing".
+        if (sigs.every((s) => s.verdict === 'modified')) return setSignatureStatus('modified');
+        if (sigs.every((s) => s.verdict === 'trusted' || (s.verdict === 'modified' && s.laterChanges?.signatures))) {
+          return setSignatureStatus('verified');
         }
+        setSignatureStatus('unverified');
       } catch {
-        /* fall through to the visible-stamp check */
-      }
-      // A *visible* signature is a stamp annotation in the overlay — check the
-      // live baked bytes (retry while the viewer is still initializing).
-      for (let i = 0; i < 4 && !cancelled; i++) {
-        try {
-          const live = await withTimeout(api.current?.getBytes(), 500);
-          if (live?.byteLength) {
-            if (!cancelled) setSignatureStatus(hasVisibleSignatureBytes(live) ? 'signed' : 'unsigned');
-            return;
-          }
-        } catch {
-          /* retry while the viewer is still initializing */
-        }
-        await new Promise((resolve) => window.setTimeout(resolve, 300));
+        if (!cancelled) setSignatureStatus('unsigned');
       }
     };
     void check();
@@ -1115,7 +1090,7 @@ export function App() {
   const aiAvailable = desktop || !!COLLAB_WS_URL || !!(window as { __casualPdfAiTransport__?: unknown }).__casualPdfAiTransport__;
   // App-owned commands. Each is ONE definition used by the menu bar AND the
   // editor's ⌘K palette (passed in as host actions), so the two never drift.
-  const openSample = () => guardDiscard(() => { beginDocument(`url:${DEFAULT_PDF}`); revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); });
+  const openSample = () => guardDiscard(() => { beginDocument(`url:${DEFAULT_PDF}`); revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); setDirty(false); setMode('view'); });
   const hostCmd = {
     open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
     download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
@@ -1351,15 +1326,15 @@ export function App() {
         onFocus={(e) => src && e.target.select()}
       />
       {dirty && <span className="appbar__dirty" aria-label="Unsaved changes" title="Unsaved changes" />}
-      {src && (signatureStatus === 'certified' || signatureStatus === 'signed') && (
+      {src && SIGNATURE_BADGE[signatureStatus] && (
         <button
           type="button"
           className="appbar__sigstatus"
           data-state={signatureStatus}
           onClick={() => setSigInfo(true)}
-          title="View signature details & verification"
+          title={SIGNATURE_BADGE[signatureStatus]!.title}
         >
-          {signatureStatus === 'certified' ? 'Certified' : 'Signed'}
+          {SIGNATURE_BADGE[signatureStatus]!.label}
         </button>
       )}
     </div>
@@ -1422,7 +1397,7 @@ export function App() {
           {busyMsg}
         </div>
       )}
-      {src && signatureStatus === 'certified' && signedLock && (
+      {src && signedLock && (
         <div className="recoverybar recoverybar--signed" role="status" data-testid="signed-banner" key={signedNudge} data-nudge={signedNudge > 0 ? 'true' : undefined}>
           <Icon name="shield" size={16} />
           <span className="recoverybar__text">
@@ -1634,7 +1609,7 @@ export function App() {
               <button type="button" className="welcome__btn welcome__btn--primary" onClick={() => fileRef.current?.click()}>
                 Open PDF
               </button>
-              <button type="button" className="welcome__btn" onClick={() => { beginDocument(`url:${DEFAULT_PDF}`); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); }}>
+              <button type="button" className="welcome__btn" onClick={() => { beginDocument(`url:${DEFAULT_PDF}`); setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); }}>
                 Try sample
               </button>
               <button type="button" className="welcome__btn" onClick={() => setToolsHub('scan-to-pdf')}>
@@ -1670,7 +1645,7 @@ export function App() {
         <SignDialog
           onClose={() => setCertSigning(false)}
           onAddVisibleSignature={addVisibleSignature}
-          onSignDocument={signDocument}
+          onSignDocument={(name) => signDocument(undefined, name)}
           onSignWithOwnCert={(p12, passphrase) => signDocument({ p12, passphrase })}
           busy={signBusy}
         />
@@ -1705,9 +1680,15 @@ export function App() {
           onClose={() => setToolsHub(null)}
           ctx={{
             getBytes: async () => {
-              const b = await api.current?.getBytes();
-              if (!b) throw new Error('No document is open.');
-              return b;
+              // A deep link (`?tool=extract-tables&src=…`) can open a tool that reads the
+              // document on mount while the viewer is still finishing its load (no export
+              // yet): wait for it briefly instead of failing with "No document is open".
+              for (let i = 0; ; i++) {
+                const b = await api.current?.getBytes().catch(() => null);
+                if (b) return b;
+                if (!src || i >= 100) throw new Error('No document is open.');
+                await new Promise((r) => setTimeout(r, 100));
+              }
             },
             baseName: (title || 'document').replace(/\.pdf$/i, ''),
             pageCount: api.current?.pageCount() ?? 0,

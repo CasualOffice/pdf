@@ -20,7 +20,8 @@ export type Illus =
   | 'edit' | 'annotate' | 'fill' | 'form' | 'watermark' | 'numbers' | 'crop' | 'flatten' | 'attach'
   | 'sign' | 'redact' | 'lock' | 'unlock' | 'clean'
   | 'merge' | 'organize' | 'rotate' | 'blank' | 'mix' | 'nup' | 'booklet' | 'resize'
-  | 'from-image' | 'scan' | 'ocr';
+  | 'from-image' | 'scan' | 'ocr'
+  | 'excel' | 'tables' | 'editable' | 'to-word' | 'from-office' | 'pdfa' | 'validate' | 'batch';
 
 export interface ToolPage {
   slug: string;
@@ -44,20 +45,23 @@ export interface ToolPage {
   faq: { q: string; a: string }[];
   related: string[];
   illus: Illus;
+  /** Where the work happens. `converter` = the desktop app (LibreOffice on the user's
+   *  computer) or a conversion server they host; the page says so up front and the
+   *  privacy card changes accordingly. Default `device`. */
+  runsOn?: 'device' | 'converter';
 }
 
 export const CATEGORIES: { id: ToolCategory; label: string; blurb: string }[] = [
   { id: 'edit', label: 'Edit & annotate', blurb: 'Change text, mark up, fill and build forms, stamp and number pages.' },
   { id: 'sign', label: 'Sign, redact & protect', blurb: 'Digital signatures, true redaction, passwords and clean-up.' },
   { id: 'organize', label: 'Organize pages', blurb: 'Merge, split, reorder, rotate and lay out pages for print.' },
-  { id: 'convert', label: 'Convert & scan', blurb: 'PDF to images and back, camera scans and OCR.' },
-  { id: 'optimize', label: 'Optimize', blurb: 'Make files smaller without blurring text.' },
+  { id: 'convert', label: 'Convert & scan', blurb: 'PDF to images, Excel and Word and back, tables, camera scans and OCR.' },
+  { id: 'optimize', label: 'Optimize & batch', blurb: 'Make files smaller, and run tools on many files at once.' },
 ];
 
-/** Shared answer: the privacy model, in one place so every page says the same. */
-const PRIVATE =
-  'No. The file is processed on your device, in the browser through WebAssembly or in the desktop app. It is never uploaded to a server, and there is no account to create.';
-const FREE = 'Yes. Casual PDF is free with no account, no watermark on your files and no daily limit. It is open source under the Apache-2.0 licence.';
+/** Office / PDF/A conversion: the requirement, said the same way on every page that needs it. */
+const CONVERTER =
+  'This conversion needs a converter: the Casual PDF desktop app (it uses LibreOffice on your computer) or a conversion server you host yourself. The public web editor has neither, and it never sends your file to anyone else’s server.';
 
 export const TOOL_PAGES: ToolPage[] = [
   // ── Edit & annotate ────────────────────────────────────────────────────────
@@ -67,33 +71,35 @@ export const TOOL_PAGES: ToolPage[] = [
     name: 'Edit PDF',
     category: 'edit',
     icon: 'Type',
-    title: 'Edit PDF text free, without uploading | Casual PDF',
-    description: 'Fix a typo, a name or a number in a PDF right on the page, keeping a matching typeface. Free, in your browser, and the file never leaves your device.',
-    card: 'Fix text right on the page, in a matching typeface.',
+    title: 'Edit PDF free: text, images, links and pages | Casual PDF',
+    description: 'Add text and images, fix a line of existing text, move or replace pictures, add links, sign and reorder pages. A free PDF editor that runs on your device.',
+    card: 'Add text and images, fix text, move pictures, add links.',
     pitch:
-      'Click a line of text in your PDF and type the correction where it is. Casual PDF keeps the look of the original by embedding a metric-compatible typeface (Arial, Times, Calibri, Cambria, Courier and about 30 common web fonts), and it handles non-Latin scripts, CJK included. Everything happens on your device.',
-    howTo: 'edit text in a PDF',
+      'Casual PDF is a full PDF editor in your browser. Add text boxes and images, fix a typo or a figure in the existing text, move, crop or replace the pictures already in the file, turn words into links, and reorder, rotate or delete pages. Highlight, comment and sign in the same window. The file is edited on your device and never uploaded.',
+    howTo: 'edit a PDF',
     steps: [
-      ['Open your PDF', 'Choose the file or drop it on the editor. It opens on your device, nothing is uploaded.'],
-      ['Click the text to change', 'Edit text is already on. Click a line, type your correction and press Enter.'],
+      ['Open your PDF', 'Choose the file or drop it on the editor. It opens with Edit text on, ready to change a line.'],
+      ['Make your changes', 'Click a line to retype it, switch to Edit images to move or replace a picture, or pick Add text, Image, Link or Organize pages from the All tools panel.'],
       ['Download', 'Save the edited PDF. Undo steps back through every change before you do.'],
     ],
     can: [
-      'Edit one line of existing text in place',
-      'Keep the typeface: metric-compatible fonts for Arial, Times, Calibri, Cambria and Courier',
-      'Unicode and CJK text, with a covering font fetched when needed',
-      'Undo and redo each edit; add new text with a text box',
+      'Fix a line of existing text in place, in Latin, Cyrillic, Greek and CJK scripts',
+      'Add text boxes, images, shapes, stamps and signatures',
+      'Move, resize, crop, rotate, flip, replace or delete the pictures already in the PDF',
+      'Add links to web pages, pages in the file or email addresses; edit the bookmark outline',
+      'Reorder, rotate, delete and insert pages; undo and redo every change',
     ],
     limits: [
-      'It edits a line at a time. Paragraphs do not reflow the way they would in a word processor.',
-      'When no matching font exists, a standard font is used and the editor tells you.',
+      'Existing text is edited one line at a time. Paragraphs do not reflow the way they would in a word processor.',
+      'The document’s own font is kept when it is embedded and has the letters you type. Otherwise a matching font is used (Arial, Times, Calibri, Cambria, Courier and about 30 web fonts), and the editor tells you.',
       'Editing is not a way to remove sensitive text. Use Redact PDF for that.',
     ],
     faq: [
       { q: 'Can I edit the existing text in a PDF for free?', a: 'Yes. Click a line of text and retype it. It is free, needs no account, and runs on your device.' },
-      { q: 'Will the font change when I edit?', a: 'Usually not. For Arial, Helvetica, Times, Calibri, Cambria, Courier and about 30 common Google Fonts, Casual PDF embeds a typeface with the same metrics. If none matches, it uses a standard font and says so.' },
-      { q: 'Does editing reflow the paragraph?', a: 'No. Casual PDF is built for quick fixes to a line: typos, names, dates, numbers. It does not reflow whole paragraphs.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Will the font change when I edit?', a: 'Not when the document embeds the full font and it has the letters you type. If it does not, Casual PDF uses a font with the same metrics where one exists (Arial, Helvetica, Times, Calibri, Cambria, Courier, about 30 Google Fonts) and tells you which.' },
+      { q: 'Does editing reflow the paragraph?', a: 'No. Casual PDF changes one line at a time: typos, names, dates, numbers. For a rewrite, edit the source document and make a new PDF.' },
+      { q: 'Can I change the pictures in a PDF?', a: 'Yes. Choose Edit images, click a picture and drag it, resize it from a corner, crop, rotate, flip, replace it with a PNG or JPEG, or delete it.' },
+      { q: 'Is my PDF uploaded?', a: 'No. The text is changed by the PDFium engine running in your browser (or in the desktop app), and the edited file is built in memory on your device.' },
     ],
     related: ['annotate-pdf', 'redact-pdf', 'fill-pdf-form', 'sign-pdf'],
     illus: 'edit',
@@ -129,8 +135,8 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Can other PDF readers see my annotations?', a: 'Yes. Casual PDF writes standard PDF annotations, so Acrobat, Preview, Chrome and other readers show them, and they can still be edited.' },
       { q: 'Can I reply to comments?', a: 'Yes. Comments are threaded: reply, @mention someone, and resolve or reopen a thread.' },
-      { q: 'Is the PDF annotator free?', a: FREE },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is the PDF annotator free?', a: 'Yes. Every annotation tool is free, with no account and no limit on pages or files. The code is open source (Apache-2.0).' },
+      { q: 'Is my PDF uploaded?', a: 'No. Highlights, drawings and comments are written into the file on your device. They only leave it if you join a co-editing session on a server you run.' },
     ],
     related: ['edit-pdf', 'fill-pdf-form', 'flatten-pdf', 'compare-pdf'],
     illus: 'annotate',
@@ -165,7 +171,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'My PDF has no fields. Can I still fill it in?', a: 'Yes. Use Create PDF form to detect or add fields, or place a text box anywhere on the page and type.' },
       { q: 'Will the person I send it to see my answers?', a: 'Yes. The values are saved in the PDF’s form fields, which every PDF reader shows.' },
       { q: 'Can I stop the answers being changed?', a: 'Flatten the form (Flatten PDF) before you send it. The answers become part of the page.' },
-      { q: 'Is my form uploaded?', a: PRIVATE },
+      { q: 'Is my form uploaded?', a: 'No. What you type stays in the browser tab until you download the filled form; nothing is sent anywhere.' },
     ],
     related: ['create-pdf-form', 'sign-pdf', 'flatten-pdf', 'edit-pdf'],
     illus: 'fill',
@@ -201,7 +207,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Can Casual PDF find the fields for me?', a: 'Yes. Auto-detect looks for the lines, boxes and blanks on a flat form and adds fields there. You can then adjust, rename or delete them.' },
       { q: 'Will the form work in Adobe Acrobat?', a: 'Yes. Fields are standard AcroForm fields, which Acrobat, Preview, Chrome and other readers can fill in.' },
       { q: 'Can I add a signature field?', a: 'Yes. Signature is one of the field types, alongside text, checkbox, radio, dropdown, list, date and reset button.' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes, including auto-detection and every field type. There is no account, and the forms you make carry no watermark.' },
     ],
     related: ['fill-pdf-form', 'sign-pdf', 'flatten-pdf', 'edit-pdf'],
     illus: 'form',
@@ -237,7 +243,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Can I watermark every page at once?', a: 'Yes. The watermark goes on every page in one step, and Undo removes it again.' },
       { q: 'Can I add Bates numbers?', a: 'Yes. The Bates tab adds sequential numbers with a prefix, a fixed number of digits and a corner of your choice.' },
       { q: 'Can a watermark be removed later?', a: 'In Casual PDF, Undo removes it until you download. In the downloaded file it is page content, so it is not a security measure on its own.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. The watermark is drawn into the pages by code running in your browser, and the new file is saved straight to your device.' },
     ],
     related: ['add-page-numbers', 'protect-pdf', 'flatten-pdf', 'sign-pdf'],
     illus: 'watermark',
@@ -303,7 +309,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Is cropping permanent?', a: 'No. It changes the visible area (the crop box), so the full page can be restored with Remove crop. That also means hidden content is still in the file.' },
       { q: 'Can I crop just one page?', a: 'Yes. Apply the crop to a page range, such as a single page.' },
       { q: 'Can it remove white margins automatically?', a: 'Yes. Auto-trim finds the white margins around the content.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. The new crop box is written on your device; the preview is rendered locally by PDFium.' },
     ],
     related: ['resize-pdf', 'rotate-pdf', 'redact-pdf', 'n-up-pdf'],
     illus: 'crop',
@@ -331,7 +337,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Why flatten a PDF?', a: 'So filled answers and annotations can’t be changed, and so they look and print the same in every PDF reader.' },
       { q: 'Can I undo flattening?', a: 'In Casual PDF, yes, until you download (Undo). The downloaded file keeps them as page content.' },
       { q: 'Should I sign before or after flattening?', a: 'After. Any change to the file, flattening included, invalidates a digital signature.' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes. Flattening is free, with no account and no file-size limit set by us.' },
     ],
     related: ['fill-pdf-form', 'sign-pdf', 'annotate-pdf', 'compress-pdf'],
     illus: 'flatten',
@@ -358,7 +364,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'How do I see the files attached to a PDF?', a: 'Open it in Casual PDF and use Attachments. It lists every embedded file, with the page for ones attached to a page.' },
       { q: 'Are deleted attachments really removed?', a: 'Yes. They are removed from the saved PDF, not only hidden.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. Attachments are read out of the PDF and saved on your device; files you add are embedded locally too.' },
     ],
     related: ['remove-pdf-metadata', 'compress-pdf', 'merge-pdf', 'protect-pdf'],
     illus: 'attach',
@@ -397,7 +403,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'What is the difference between a signature and a digital signature?', a: 'A visible signature is a picture of your signature on the page. A digital signature is cryptographic: it seals the file so any later change shows, and it names the certificate holder.' },
       { q: 'Can I use my own certificate?', a: 'Yes. Choose your .p12 or .pfx file and enter its password. It is read on your device and never uploaded.' },
       { q: 'How do I check a signed PDF?', a: 'Open it in Casual PDF and click the signature badge. The verifier checks the document is intact and the signature valid, and shows the signer’s certificate.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. The signature and the certificate are applied on your device. A .p12 or .pfx file you choose is read in the browser and never uploaded.' },
     ],
     related: ['fill-pdf-form', 'flatten-pdf', 'protect-pdf', 'redact-pdf'],
     illus: 'sign',
@@ -433,7 +439,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Is the redaction permanent?', a: 'Yes. The marked characters are deleted from the page content, so they are not in the downloaded file. Copying, searching or extracting text will not find them.' },
       { q: 'Why not just draw a black box?', a: 'A box only covers the text; the words stay in the file and can be copied out. Real redaction removes them.' },
       { q: 'Can I redact every occurrence of a name?', a: 'Yes. Search for it and choose Redact all matches, then apply.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. Redaction runs in WebAssembly on your device, and the redacted file is built in memory before you download it, so the text you removed never travels anywhere.' },
     ],
     related: ['remove-pdf-metadata', 'protect-pdf', 'sign-pdf', 'ocr-pdf'],
     illus: 'redact',
@@ -464,7 +470,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'How strong is the encryption?', a: 'AES-256, the strongest standard PDF encryption.' },
       { q: 'Can you recover a forgotten password?', a: 'No. The file is encrypted on your device and the password is never sent anywhere, so nobody can recover it.' },
       { q: 'Can I stop people printing or copying?', a: 'Yes, in readers that honour PDF permissions. It is not a guarantee: only the open password stops someone reading the file.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. Encryption happens on your device, and the password you type is never sent anywhere.' },
     ],
     related: ['unlock-pdf', 'redact-pdf', 'remove-pdf-metadata', 'sign-pdf'],
     illus: 'lock',
@@ -491,7 +497,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Can it unlock a PDF without the password?', a: 'No. If the file needs a password to open, you have to know it. Restrictions on printing and copying can be removed without one.' },
       { q: 'Is the password sent anywhere?', a: 'No. Decryption happens on your device; nothing is uploaded.' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes. There is no account and no daily limit; you only need the password for files that ask for one to open.' },
     ],
     related: ['protect-pdf', 'compress-pdf', 'merge-pdf', 'split-pdf'],
     illus: 'unlock',
@@ -518,7 +524,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'What metadata does a PDF contain?', a: 'Typically the title, author, subject, keywords, the creating and producing apps, creation and modification dates, and an XMP metadata stream.' },
       { q: 'Can I remove scripts from a PDF?', a: 'Yes. Tick JavaScript & auto-run actions to remove scripts that run when the file opens or when something is clicked.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. The clean-up runs on your device, which matters here: the hidden data you are removing never reaches a server.' },
     ],
     related: ['redact-pdf', 'pdf-attachments', 'protect-pdf', 'compress-pdf'],
     illus: 'clean',
@@ -545,7 +551,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Can it compare scanned PDFs?', a: 'Yes, with the visual overlay. For a word-level comparison, recognise the text first with OCR PDF.' },
       { q: 'Are my files uploaded?', a: 'No. Both PDFs are compared on your device; nothing is sent to a server.' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes. Text and visual comparison are both free, with no account and no page limit.' },
     ],
     related: ['ocr-pdf', 'annotate-pdf', 'merge-pdf', 'sign-pdf'],
     illus: 'compare',
@@ -574,8 +580,8 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'How many PDFs can I merge?', a: 'As many as your device’s memory allows. There is no file count or size limit set by us.' },
       { q: 'Can I change the page order?', a: 'Yes. The merged document opens in the editor; Organize pages lets you drag pages anywhere and delete or rotate them.' },
-      { q: 'Are my files uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Are my files uploaded?', a: 'No. The files are read and joined in your browser; the merged PDF is built in memory on your device.' },
+      { q: 'Is it free?', a: 'Yes. Merge as many files as you like, free, with no account and no watermark on the result.' },
     ],
     related: ['split-pdf', 'organize-pdf', 'compress-pdf', 'alternate-mix-pdf'],
     illus: 'merge',
@@ -602,8 +608,8 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Can I extract just a few pages?', a: 'Yes. Choose Extract pages and type the pages you want, for example 2, 5-7. They download as one PDF.' },
       { q: 'Can I split a PDF to fit an email limit?', a: 'Yes. Split by file size and set the largest size in MB; each part is checked after it is made.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. The parts are made in your browser and download as files (or one ZIP) straight from it.' },
+      { q: 'Is it free?', a: 'Yes. Every split mode is free, with no account and no limit on the number of files.' },
     ],
     related: ['merge-pdf', 'organize-pdf', 'compress-pdf', 'remove-blank-pages'],
     illus: 'split',
@@ -630,7 +636,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Can I move several pages at once?', a: 'Yes. Select them with Cmd/Ctrl-click or Shift-click and drag them together; they move as a block.' },
       { q: 'Can I add pages from another PDF?', a: 'Yes. Use Insert PDF (or Merge PDF) and then place the new pages where they belong.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
+      { q: 'Is my PDF uploaded?', a: 'No. The page thumbnails are rendered on your device, and the new page order is saved there.' },
     ],
     related: ['merge-pdf', 'split-pdf', 'rotate-pdf', 'remove-blank-pages'],
     illus: 'organize',
@@ -657,7 +663,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Does rotating reduce quality?', a: 'No. Only the page’s orientation setting changes; text and images are not re-encoded.' },
       { q: 'Can I rotate a single page?', a: 'Yes. Choose a page range with just that page, or rotate it in Organize PDF.' },
-      { q: 'Is it free and private?', a: 'Yes. It is free with no account, and the file is processed on your device, never uploaded.' },
+      { q: 'Is it free and private?', a: 'Yes. Rotating is free and needs no account, and the pages are turned on your device without the file being uploaded.' },
     ],
     related: ['organize-pdf', 'crop-pdf', 'resize-pdf', 'scan-to-pdf'],
     illus: 'rotate',
@@ -683,8 +689,8 @@ export const TOOL_PAGES: ToolPage[] = [
     limits: ['At least one page always stays.', 'Very light content (a faint pencil note) can look blank at high sensitivity: check the preview.'],
     faq: [
       { q: 'Will it delete pages with a little text?', a: 'Not at the default sensitivity. You see every page it plans to remove and can keep any of them.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. Each page is checked for ink by code running in your browser; nothing is uploaded.' },
+      { q: 'Is it free?', a: 'Yes. It is free with no account, and the code is open source if you want to see how pages are judged blank.' },
     ],
     related: ['scan-to-pdf', 'alternate-mix-pdf', 'organize-pdf', 'compress-pdf'],
     illus: 'blank',
@@ -710,8 +716,8 @@ export const TOOL_PAGES: ToolPage[] = [
     limits: ['If the backs were scanned in reverse order, flip them in Organize PDF first.'],
     faq: [
       { q: 'How do I fix a double-sided scan?', a: 'Choose “A double-sided scan in this file”: all the fronts followed by all the backs are put back in reading order.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. Both files are read and interleaved on your device.' },
+      { q: 'Is it free?', a: 'Yes. It is free, with no account and no page limit.' },
     ],
     related: ['remove-blank-pages', 'scan-to-pdf', 'merge-pdf', 'organize-pdf'],
     illus: 'mix',
@@ -737,8 +743,8 @@ export const TOOL_PAGES: ToolPage[] = [
     limits: ['Comments and form fields are drawn onto the pages and are no longer editable in the result.'],
     faq: [
       { q: 'Does N-up make the text blurry?', a: 'No. The pages are placed as vector content, so text stays sharp and selectable.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. The new sheets are composed in your browser from the original pages.' },
+      { q: 'Is it free?', a: 'Yes. Free, no account, and no watermark on the printed sheets.' },
     ],
     related: ['pdf-booklet', 'resize-pdf', 'compress-pdf', 'split-pdf'],
     illus: 'nup',
@@ -764,8 +770,8 @@ export const TOOL_PAGES: ToolPage[] = [
     limits: ['Designed for saddle-stitched booklets; very thick documents are better printed in several booklets.'],
     faq: [
       { q: 'How do I print the booklet?', a: 'Print double-sided, flipping on the short edge. Fold the stack in half and staple along the fold.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. The pages are reordered and placed on sheets in your browser, ready to print.' },
+      { q: 'Is it free?', a: 'Yes. Making booklets is free, with no account and no watermark.' },
     ],
     related: ['n-up-pdf', 'resize-pdf', 'add-page-numbers', 'organize-pdf'],
     illus: 'booklet',
@@ -791,8 +797,8 @@ export const TOOL_PAGES: ToolPage[] = [
     limits: ['Fill crops what doesn’t fit, and stretch distorts: fit is the safe default.'],
     faq: [
       { q: 'Can I convert Letter to A4?', a: 'Yes. Choose A4 and Fit; the content is scaled to fit the new page.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. The pages are rescaled on your device, along with their links and comments.' },
+      { q: 'Is it free?', a: 'Yes. Resizing is free for any number of pages, with no account.' },
     ],
     related: ['crop-pdf', 'n-up-pdf', 'pdf-booklet', 'rotate-pdf'],
     illus: 'resize',
@@ -821,8 +827,8 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'JPG or PNG?', a: 'JPG gives smaller files, good for photos. PNG is lossless, which keeps text and line art sharper.' },
       { q: 'Can I get the original images out of a PDF?', a: 'Yes. Extract embedded images saves the photos and graphics inside the file; JPEGs are saved exactly as stored, with no quality loss.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. Pages are rendered to images by PDFium in your browser, and the images download straight from it.' },
+      { q: 'Is it free?', a: 'Yes. Convert as many pages as you like at either resolution, free and without an account.' },
     ],
     related: ['jpg-to-pdf', 'compress-pdf', 'split-pdf', 'ocr-pdf'],
     illus: 'to-image',
@@ -850,7 +856,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Can I put several images in one PDF?', a: 'Yes. Add them all, set the order, and they become one PDF with a page per image.' },
       { q: 'Are my photos uploaded?', a: 'No. The PDF is built on your device; your images never leave it.' },
       { q: 'How do I make the text in my images searchable?', a: 'Open the PDF in the editor and run OCR PDF (Recognize text).' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes. There is no limit on the number of images and no account to create.' },
     ],
     related: ['scan-to-pdf', 'pdf-to-jpg', 'ocr-pdf', 'merge-pdf'],
     illus: 'from-image',
@@ -878,7 +884,7 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Do I need to install an app?', a: 'No. It runs in your phone’s or computer’s browser. The desktop app has it too.' },
       { q: 'Are my scans uploaded?', a: 'No. Photos are processed on your device and never sent anywhere.' },
       { q: 'Can the scan be searchable?', a: 'Yes. Turn on text recognition and the PDF gets an invisible text layer you can search and copy.' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes. Scanning, the filters and the optional text recognition are all free, with no account.' },
     ],
     related: ['ocr-pdf', 'jpg-to-pdf', 'remove-blank-pages', 'compress-pdf'],
     illus: 'scan',
@@ -906,10 +912,267 @@ export const TOOL_PAGES: ToolPage[] = [
       { q: 'Is the OCR done on a server?', a: 'No. Recognition runs in a background worker on your device. Only the model files are downloaded, once.' },
       { q: 'Which languages does it read?', a: 'The multilingual PP-OCRv5 model reads Latin-script languages and Chinese, among others. Accuracy varies with the script and scan quality.' },
       { q: 'Will the PDF look different?', a: 'No. The text layer is invisible; the scanned image stays exactly as it was.' },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is it free?', a: 'Yes. Recognition runs on your own device, so there is no per-page charge and no account.' },
     ],
     related: ['scan-to-pdf', 'compare-pdf', 'redact-pdf', 'pdf-to-jpg'],
     illus: 'ocr',
+  },
+
+  {
+    slug: 'pdf-to-excel',
+    deeplink: 'pdf-to-excel',
+    name: 'PDF to Excel',
+    category: 'convert',
+    icon: 'FileSpreadsheet',
+    title: 'PDF to Excel free, on your device | Casual PDF',
+    description: 'Turn the tables and figures in a PDF into an Excel workbook, one sheet per page. Converted in your browser: the PDF is never uploaded.',
+    card: 'One sheet per page, cells from the text layout.',
+    pitch:
+      'Get the numbers out of a PDF and into a spreadsheet. Casual PDF reads the positioned text on each page and places it into cells by its columns, one worksheet per page, then saves an .xlsx file. Unlike most PDF-to-Excel sites, the conversion runs in your browser, so bank statements and invoices never leave your computer.',
+    howTo: 'convert a PDF to Excel',
+    steps: [
+      ['Open your PDF', 'The PDF to Word/Excel/PowerPoint tool opens with Excel selected.'],
+      ['Convert', 'Click Convert to Excel. Progress shows page by page.'],
+      ['Download the workbook', 'Save the .xlsx and open it in Excel, LibreOffice Calc or Google Sheets.'],
+    ],
+    can: [
+      'One worksheet per page',
+      'Text placed into cells by its column alignment',
+      'Runs entirely on your device; no converter needed',
+      'For single tables as CSV or Markdown, use Extract tables',
+    ],
+    limits: [
+      'Formulas, cell formatting and merged cells are not recreated: you get values in cells.',
+      'A scanned PDF has no text to read. Run OCR PDF (or Scan to editable) first.',
+    ],
+    faq: [
+      { q: 'Is my PDF uploaded to convert it?', a: 'No. PDF to Excel is the one Office conversion that runs entirely in your browser: the workbook is built from the PDF’s text on your device.' },
+      { q: 'Will my table keep its columns?', a: 'Usually. Text is placed into columns by where it sits on the page, which works well for text-based tables and statements. Check wide or nested tables.' },
+      { q: 'Does it work on scanned PDFs?', a: 'Not directly: a scan has no text. Recognize it first with OCR PDF, or use Scan to editable, which also rebuilds tables.' },
+      { q: 'Can I get just one table as CSV?', a: 'Yes. Extract tables finds each table and saves it as CSV or Markdown.' },
+    ],
+    related: ['extract-tables-from-pdf', 'pdf-to-word', 'ocr-pdf', 'scan-to-editable-pdf'],
+    illus: 'excel',
+  },
+  {
+    slug: 'extract-tables-from-pdf',
+    deeplink: 'extract-tables',
+    name: 'Extract tables from PDF',
+    category: 'convert',
+    icon: 'Table',
+    title: 'Extract tables from PDF to CSV, free | Casual PDF',
+    description: 'Find the tables in a PDF, with or without ruling lines, and save each as CSV or Markdown. Works in your browser; nothing is uploaded.',
+    card: 'Tables as CSV or Markdown, with or without lines.',
+    pitch:
+      'Copying a table out of a PDF usually gives you one long line of text. Extract tables finds each table on the page, even when it has no ruling lines, works out the columns from the gaps between the text, joins wrapped cells and keeps numbers aligned. Preview it, then save it as CSV for a spreadsheet or Markdown for notes and docs.',
+    howTo: 'extract tables from a PDF',
+    steps: [
+      ['Open your PDF', 'The Extract tables tool opens. Choose all pages or a range.'],
+      ['Find tables', 'Each table it finds is listed with a preview, its size and whether it has a header row.'],
+      ['Save them', 'Copy or download each table as CSV or Markdown, or all of them as one ZIP.'],
+    ],
+    can: [
+      'Tables with or without ruling lines',
+      'Columns from the gaps between text; wrapped cells joined',
+      'CSV, Markdown, or all tables as one ZIP',
+      'Points scanned pages to Scan to editable, which rebuilds tables from scans',
+    ],
+    limits: [
+      'It needs selectable text. Scanned pages are listed so you can convert them with Scan to editable.',
+      'Cells that span several columns are split into separate cells.',
+    ],
+    faq: [
+      { q: 'Can it find tables without lines?', a: 'Yes. Columns are found from the gaps between the words, so borderless tables in statements and reports work too.' },
+      { q: 'What formats can I save?', a: 'CSV, which opens in any spreadsheet, and Markdown. For a full workbook, use PDF to Excel.' },
+      { q: 'What about scanned tables?', a: 'Use Scan to editable: it recognizes the text on your device and rebuilds the tables as real cells you can export the same way.' },
+      { q: 'Are my files uploaded?', a: 'No. The tables are read from the PDF in your browser, and the CSV files are made there.' },
+    ],
+    related: ['pdf-to-excel', 'scan-to-editable-pdf', 'ocr-pdf', 'split-pdf'],
+    illus: 'tables',
+  },
+  {
+    slug: 'scan-to-editable-pdf',
+    deeplink: 'scan-to-editable',
+    name: 'Scan to editable PDF',
+    category: 'convert',
+    icon: 'FileScan',
+    title: 'Convert a scanned PDF to editable text, free | Casual PDF',
+    description: 'Turn a scan or photo of a document into a clean digital PDF with real, editable text, tables and headings. Recognition runs on your device.',
+    card: 'Scans become real documents with editable text.',
+    pitch:
+      'A scanned page is a picture: you can’t change a word or copy a table. Scan to editable recognizes the text on your device and rebuilds the page as a born-digital PDF: straightened and turned upright, with paragraphs that wrap, headings, lists and tables as real cells, and signatures and logos kept as pictures. Prefer the original look? It can keep the scan and make its words editable instead.',
+    howTo: 'convert a scanned PDF to an editable document',
+    steps: [
+      ['Open the scan', 'Open a scanned PDF or a photo turned into a PDF. The tool opens with Recreate as digital document selected.'],
+      ['Convert and review', 'The first time, the recognition model downloads (about 21 MB). Then review each page: original next to recreated, with uncertain words marked.'],
+      ['Open or download', 'Open the editable PDF in the editor, or download it. Tables can be saved as CSV too.'],
+    ],
+    can: [
+      'Recreate as a digital document: straightened, upright, re-flowed text',
+      'Keep the original look, with the words turned into editable text',
+      'Headings, lists and tables rebuilt; signatures and logos kept as pictures',
+      'Uncertain words flagged for review; tables exportable as CSV or Markdown',
+    ],
+    limits: [
+      'Recognition quality follows scan quality. Handwriting is not reliably recognized.',
+      'Recreating rebuilds the layout, so it can differ from the original in spacing and fonts. Choose “keep original look” when the look matters.',
+    ],
+    faq: [
+      { q: 'Is the scan uploaded for recognition?', a: 'No. PaddleOCR runs in a background worker in your browser. Only the model files are downloaded, once, and then cached.' },
+      { q: 'What is the difference from OCR PDF?', a: 'OCR PDF adds an invisible text layer and leaves the page image as it is. Scan to editable rebuilds the page so its text, tables and headings can be edited.' },
+      { q: 'Can I edit the result in Word?', a: 'Open it in Casual PDF to make changes. To get a .docx, use PDF to Word, which needs the desktop app or your own converter.' },
+      { q: 'Which languages work?', a: 'The multilingual recognizer reads Latin-script languages and Chinese, among others; accuracy varies with the script and the scan.' },
+    ],
+    related: ['ocr-pdf', 'scan-to-pdf', 'extract-tables-from-pdf', 'pdf-to-excel'],
+    illus: 'editable',
+  },
+  {
+    slug: 'pdf-to-word',
+    deeplink: 'pdf-to-office',
+    name: 'PDF to Word',
+    category: 'convert',
+    icon: 'FileType',
+    runsOn: 'converter',
+    title: 'PDF to Word or PowerPoint, self-hosted | Casual PDF',
+    description: 'Convert a PDF to an editable .docx or .pptx with LibreOffice in the desktop app or on a converter you host. Your file never goes to a third party.',
+    card: '.docx or .pptx, with the desktop app or your converter.',
+    pitch:
+      'Turn a PDF into a Word document or a PowerPoint deck. Casual PDF uses LibreOffice’s PDF import, in the desktop app on your own computer or on a conversion server you run yourself (one docker compose command). The public web editor does not convert to Word: it would have to send your file somewhere, and it never sends files to anyone else’s server.',
+    howTo: 'convert a PDF to Word',
+    steps: [
+      ['Open your PDF', 'In the desktop app, or in a web editor connected to your own conversion server. The tool shows where it will run.'],
+      ['Choose Word or PowerPoint', 'Word gives a .docx, PowerPoint a .pptx with one slide per page.'],
+      ['Convert and download', 'Save the file and open it in Word, PowerPoint or LibreOffice.'],
+    ],
+    can: [
+      'PDF to Word (.docx) and PDF to PowerPoint (.pptx)',
+      'Runs on your computer (desktop app) or your own server',
+      'The tool says where it runs before it starts',
+      'PDF to Excel runs in the browser with no converter',
+    ],
+    limits: [
+      CONVERTER,
+      'The result looks like the PDF, but each line becomes a positioned text box: good for copying and small fixes, not for rewriting whole paragraphs.',
+    ],
+    faq: [
+      { q: 'Why can’t the web editor convert to Word on its own?', a: 'Converting PDF to Word needs LibreOffice, which is too large to run in a browser tab. Casual PDF runs it on your computer (desktop app) or on your own server instead of uploading your file to a third-party service.' },
+      { q: 'How do I set up my own conversion server?', a: 'Run services/convert from the Casual PDF repository with docker compose, then enter its address in the tool’s settings. It is open source like the editor.' },
+      { q: 'Will the Word file be easy to edit?', a: 'It looks like the PDF, but lines are positioned text boxes rather than flowing paragraphs. It is fine for copying text and small changes.' },
+      { q: 'Is my PDF sent anywhere?', a: 'Only to the converter you chose: LibreOffice on your own computer, or the server you host. Never to Casual PDF or anyone else.' },
+    ],
+    related: ['word-to-pdf', 'pdf-to-excel', 'pdf-to-pdfa', 'scan-to-editable-pdf'],
+    illus: 'to-word',
+  },
+  {
+    slug: 'word-to-pdf',
+    deeplink: 'office-to-pdf',
+    name: 'Word to PDF',
+    category: 'convert',
+    icon: 'FileInput',
+    runsOn: 'converter',
+    title: 'Word, Excel and PowerPoint to PDF, self-hosted | Casual PDF',
+    description: 'Convert Word, Excel, PowerPoint, OpenDocument, HTML or Markdown files, or a web page, to PDF with the desktop app or a converter you host.',
+    card: 'Office, HTML and Markdown files to PDF.',
+    pitch:
+      'Make a PDF from a Word document, a spreadsheet, a slide deck, an OpenDocument file, HTML, Markdown or a web page address. Casual PDF converts with LibreOffice in the desktop app on your computer, or on a conversion server you host. The public web editor does not convert Office files, because it never sends your files to a third party.',
+    howTo: 'convert Word to PDF',
+    steps: [
+      ['Open the tool', 'Word/Excel/PowerPoint to PDF opens without a PDF. It shows whether the desktop app or your server will convert.'],
+      ['Choose the file', 'Pick a .docx, .xlsx, .pptx, .odt, .rtf, .txt, .csv, .html or .md file, or enter a web page address.'],
+      ['Convert', 'Open the PDF in the editor or download it.'],
+    ],
+    can: [
+      'Word, Excel and PowerPoint (and older .doc, .xls, .ppt)',
+      'OpenDocument, RTF, text, CSV, HTML and Markdown',
+      'A web page by its address (with a conversion server)',
+      'Open the result in the editor to sign or redact it',
+    ],
+    limits: [
+      CONVERTER,
+      'Fonts that are not installed on the converting computer are replaced by similar ones, so check the layout.',
+    ],
+    faq: [
+      { q: 'Can the web editor convert Word to PDF?', a: 'Not by itself. It needs LibreOffice, which runs in the desktop app or on a conversion server you host. The editor never uploads files to a third-party converter.' },
+      { q: 'Which file types can I convert?', a: 'Word, Excel and PowerPoint files (new and old formats), OpenDocument, RTF, plain text, CSV, HTML and Markdown, and web pages by address.' },
+      { q: 'Will my fonts be kept?', a: 'Fonts installed on the converting computer are used. Missing ones are replaced by close matches, which can shift the layout.' },
+      { q: 'Where does my document go?', a: 'Only to LibreOffice on your own computer (desktop app) or to the server you host. Not to Casual PDF or anyone else.' },
+    ],
+    related: ['pdf-to-word', 'jpg-to-pdf', 'pdf-to-pdfa', 'merge-pdf'],
+    illus: 'from-office',
+  },
+  {
+    slug: 'pdf-to-pdfa',
+    deeplink: 'pdf-to-pdfa',
+    name: 'PDF to PDF/A',
+    category: 'convert',
+    icon: 'Archive',
+    runsOn: 'converter',
+    title: 'Convert PDF to PDF/A for archiving, self-hosted | Casual PDF',
+    description: 'Make a PDF/A-1b, 2b or 3b copy for long-term archiving with LibreOffice in the desktop app or on your own converter. No third-party upload.',
+    card: 'PDF/A-1b, 2b or 3b for long-term archiving.',
+    pitch:
+      'Archives, courts and public bodies often ask for PDF/A: a PDF that embeds its fonts and colour profiles so it opens the same in decades. Casual PDF makes a PDF/A-1b, 2b or 3b copy with LibreOffice in the desktop app, or on a conversion server you host, which can also check the result with veraPDF.',
+    howTo: 'convert a PDF to PDF/A',
+    steps: [
+      ['Open your PDF', 'In the desktop app, or a web editor connected to your own conversion server.'],
+      ['Choose the level', 'PDF/A-2b is recommended; 1b for systems that require it; 3b when the file carries attachments.'],
+      ['Convert and download', 'Save the PDF/A copy. With a conversion server you can validate it right away.'],
+    ],
+    can: [
+      'PDF/A-1b, PDF/A-2b and PDF/A-3b',
+      'Runs on your computer (desktop app) or your own server',
+      'Check the result with Validate PDF/A (conversion server)',
+      'The original document stays open and unchanged',
+    ],
+    limits: [
+      CONVERTER,
+      'Converting rewrites the file, so an existing digital signature becomes invalid. Sign the PDF/A copy afterwards.',
+    ],
+    faq: [
+      { q: 'Which PDF/A level should I choose?', a: 'PDF/A-2b suits most archives. Use 1b only when a system requires it, and 3b when the PDF must carry attached files.' },
+      { q: 'Why does it need the desktop app or a server?', a: 'The conversion is done by LibreOffice, which does not run in a browser tab. Casual PDF runs it on your computer or your server rather than uploading your file to a third party.' },
+      { q: 'Can I check that the result is valid PDF/A?', a: 'Yes, with a conversion server: Validate PDF/A runs veraPDF and explains each failed rule in plain words.' },
+      { q: 'Where does my PDF go?', a: 'To LibreOffice on your own computer, or to the conversion server you host. Never to Casual PDF or a third party.' },
+    ],
+    related: ['validate-pdfa', 'pdf-to-word', 'sign-pdf', 'compress-pdf'],
+    illus: 'pdfa',
+  },
+  {
+    slug: 'validate-pdfa',
+    deeplink: 'validate-pdf',
+    name: 'Validate PDF/A',
+    category: 'convert',
+    icon: 'ShieldCheck',
+    runsOn: 'converter',
+    title: 'Validate PDF/A and PDF/UA with veraPDF | Casual PDF',
+    description: 'Check whether a PDF meets PDF/A archiving or PDF/UA accessibility rules, with a plain-language report. Runs on a conversion server you host.',
+    card: 'PDF/A and PDF/UA checks, explained in plain words.',
+    pitch:
+      'Before you submit a PDF to an archive or publish it as accessible, check it. Validate sends the file to veraPDF on a conversion server you host and turns its report into plain language: which rules failed, how often, and what they mean. It checks PDF/A-1b, 2b and 3b (or the level the file claims) and PDF/UA-1 accessibility.',
+    howTo: 'validate a PDF/A file',
+    steps: [
+      ['Open your PDF', 'In a web or desktop editor connected to your own conversion server.'],
+      ['Choose what to check', 'PDF/A (detect the level the file claims), a specific PDF/A level, or PDF/UA-1 accessibility.'],
+      ['Read the report', 'Passed, or a list of failed rules explained in plain words.'],
+    ],
+    can: [
+      'PDF/A-1b, 2b, 3b, or the level the file claims',
+      'PDF/UA-1 accessibility (ISO 14289-1)',
+      'veraPDF results explained in plain language',
+      'Pairs with PDF to PDF/A to fix a failing file',
+    ],
+    limits: [
+      'Validation runs only on a conversion server you host (services/convert with veraPDF); the desktop app and the public web editor cannot validate on their own.',
+      'Passing PDF/UA checks is necessary but not sufficient for accessibility; a person should still review reading order and alt text.',
+    ],
+    faq: [
+      { q: 'What does the validator use?', a: 'veraPDF, the reference open-source PDF/A validator, running in its own container on your conversion server.' },
+      { q: 'Can it check accessibility?', a: 'Yes, against PDF/UA-1. It finds machine-checkable problems such as missing tags or alt text; a human review is still needed.' },
+      { q: 'My file failed. What now?', a: 'Convert it with PDF to PDF/A, then validate the new copy.' },
+      { q: 'Is my file sent to Casual PDF?', a: 'No. It goes only to the conversion server you run.' },
+    ],
+    related: ['pdf-to-pdfa', 'remove-pdf-metadata', 'flatten-pdf', 'pdf-to-word'],
+    illus: 'validate',
   },
 
   // ── Optimize ───────────────────────────────────────────────────────────────
@@ -935,11 +1198,47 @@ export const TOOL_PAGES: ToolPage[] = [
     faq: [
       { q: 'Will compression make my text blurry?', a: 'No. Text and vector drawings are kept as they are; only images are re-encoded.' },
       { q: 'How much smaller will my PDF get?', a: 'It depends on the images inside. Scans and photo-heavy PDFs shrink the most; text-only files very little.' },
-      { q: 'Is my PDF uploaded?', a: PRIVATE },
-      { q: 'Is it free?', a: FREE },
+      { q: 'Is my PDF uploaded?', a: 'No. Images are re-encoded in a background worker on your device, so even a large scan is never uploaded.' },
+      { q: 'Is it free?', a: 'Yes. All three levels are free, with no account and no file-size cap set by us.' },
     ],
     related: ['merge-pdf', 'split-pdf', 'pdf-to-jpg', 'remove-pdf-metadata'],
     illus: 'compress',
+  },
+  {
+    slug: 'batch-pdf',
+    deeplink: 'batch',
+    name: 'Batch PDF processing',
+    category: 'optimize',
+    icon: 'Layers',
+    title: 'Batch process PDFs: compress, OCR, protect many | Casual PDF',
+    description: 'Run one tool, or an Action of up to five steps like OCR, compress, number and protect, on many PDFs at once. On your device, one ZIP out.',
+    card: 'One tool or a five-step Action on many files.',
+    pitch:
+      'Same job, fifty files? Add them all, choose a tool or build an Action of up to five steps (for example OCR, then compress, then page numbers, then a password), and run it. Files are processed one after another in a background worker on your device; a file that fails is reported in plain words and the rest carry on. Download one ZIP, or the files one by one.',
+    howTo: 'batch process PDF files',
+    steps: [
+      ['Add your files', 'Batch opens without a document. Drop PDFs (or images, for Images to PDF) onto it.'],
+      ['Choose the tool or Action', 'Pick one tool, or add up to five steps in order and set each one’s options. Save the Action to reuse it.'],
+      ['Run and download', 'Watch each file’s progress, then download one ZIP with every result and a summary of sizes and pages.'],
+    ],
+    can: [
+      'Compress, OCR, rotate, split, flatten, watermark, page numbers, protect, unlock, merge and more',
+      'Actions of up to five steps, saved for next time (passwords are never saved)',
+      'Output name patterns; one ZIP or the files one by one',
+      'A failing file is reported and skipped; the rest finish',
+    ],
+    limits: [
+      'Files are processed one at a time to keep memory in check, so a very large batch takes a while.',
+      'Office and PDF/A conversion are not batch steps.',
+    ],
+    faq: [
+      { q: 'How many files can I process at once?', a: 'As many as your device can hold. They run one after another, so memory stays bounded; there is no count limit set by us.' },
+      { q: 'Can I save my steps?', a: 'Yes. Save the Action and it is there next time in this browser. Passwords used in a Protect step are not stored.' },
+      { q: 'Are my files uploaded?', a: 'No. Every file is processed in a background worker in your browser (or in the desktop app), and the ZIP is made there.' },
+      { q: 'Is batch processing free?', a: 'Yes. Unlike many online PDF tools, batch mode is not a paid extra: there is no account and no file limit.' },
+    ],
+    related: ['compress-pdf', 'ocr-pdf', 'protect-pdf', 'merge-pdf'],
+    illus: 'batch',
   },
 ];
 
