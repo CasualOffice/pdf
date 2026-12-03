@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # main: let the running check finish (only the newest waiting run is kept),
+  # so red is visible even while many fixes land. Branches/PRs: newest wins.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
