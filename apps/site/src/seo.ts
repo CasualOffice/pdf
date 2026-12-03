@@ -47,6 +47,8 @@ export const KEYWORDS = [
   'compress PDF',
   'PDF to JPG',
   'images to PDF',
+  'scan to PDF',
+  'scan documents with camera',
   'compare PDF',
   'unlock PDF',
   'Bates numbering',
@@ -74,6 +76,7 @@ export const FEATURES = [
   'Built-in signature verifier (document integrity, signature validity, signer certificate)',
   'True redaction: marked text is removed from the file, not just covered',
   'On-device OCR (PaddleOCR) that adds a searchable text layer to scanned PDFs',
+  'Scan to PDF: capture pages with the camera or photos, automatic edge detection, perspective correction, document / grayscale / black & white filters, optional OCR',
   'Organize pages: reorder, rotate, delete, extract, insert/merge PDFs',
   'Tools hub: split (ranges, bookmarks, file size, pages in half), compress, PDF to JPG/PNG, images to PDF, rotate, crop, flatten, properties & metadata clean-up, compare two PDFs',
   'Page tools: page numbers, N-up, booklet imposition, resize pages, remove blank pages, alternate & mix, attachments',
@@ -110,6 +113,10 @@ export const FAQ: Faq[] = [
   {
     q: 'Can it make a scanned PDF searchable?',
     a: 'Yes. When you open a scanned document the editor offers to recognise its text. OCR runs in a background worker on your device and adds an invisible text layer, so you can search, select and copy while the page looks the same.',
+  },
+  {
+    q: 'Can I scan paper documents with my phone or webcam?',
+    a: 'Yes. Scan to PDF uses your camera (the rear camera on phones) or photos you pick. It finds each page’s edges, straightens the perspective, cleans up shadows, and builds a PDF, optionally with a searchable text layer. You can fix the corners by hand, reorder, retake or delete pages. Photos never leave your device.',
   },
   {
     q: 'Can I edit the existing text in a PDF?',

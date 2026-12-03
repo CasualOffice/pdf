@@ -449,6 +449,9 @@ button.appbar__sigstatus:focus-visible {
   white-space: nowrap;
   cursor: pointer;
   transition: background 100ms, border-color 100ms;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 .welcome__btn:hover {
   background: var(--color-surface-hover, #f1f3f6);

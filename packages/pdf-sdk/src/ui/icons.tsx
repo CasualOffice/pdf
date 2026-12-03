@@ -22,6 +22,7 @@ const OWN_ICONS: Record<string, IconEl[]> = {
   eraser: [['path', { d: 'M8.25 16.75 3.4 11.9a1.5 1.5 0 0 1 0-2.12l6.4-6.4a1.5 1.5 0 0 1 2.12 0l4.7 4.7a1.5 1.5 0 0 1 0 2.12l-6.53 6.55zM6.5 7.5l6.25 6.25M8.25 16.75h8.5', ...S }]],
   ruler: [['path', { d: 'M2.75 12.75 12.75 2.75l4.5 4.5-10 10zM5.5 10l1.75 1.75M8 7.5l1.25 1.25M10.5 5l1.75 1.75', ...S }]],
   perimeter: [['path', { d: 'M3.25 4.25h13.5v11.5H3.25z', ...S, strokeDasharray: '2.5 2' }], ['circle', { cx: 3.25, cy: 4.25, r: 1.4 }], ['circle', { cx: 16.75, cy: 15.75, r: 1.4 }]],
+  camera: [['path', { d: 'M2.75 6.75c0-.83.67-1.5 1.5-1.5h2.1l1.3-1.75h4.7l1.3 1.75h2.1c.83 0 1.5.67 1.5 1.5v8c0 .83-.67 1.5-1.5 1.5H4.25c-.83 0-1.5-.67-1.5-1.5z', ...S }], ['circle', { cx: 10, cy: 10.5, r: 3, ...S }]],
   area: [['path', { d: 'M3.25 4.25h13.5v11.5H3.25z', ...S }], ['path', { d: 'M3.25 10 9.5 4.25M3.25 15.75 15 4.25M9 15.75l7.75-7.5', ...S, strokeWidth: 1 }]],
 };
 
@@ -100,6 +101,7 @@ export type IconName =
   | 'first-page'
   | 'last-page'
   | 'scan'
+  | 'camera'
   | 'scissors'
   | 'crop'
   | 'compare'

@@ -1264,6 +1264,9 @@ export function App() {
               <button type="button" className="welcome__btn" onClick={() => { setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); }}>
                 Try sample
               </button>
+              <button type="button" className="welcome__btn" onClick={() => setToolsHub('scan-to-pdf')}>
+                <Icon name="camera" size={20} /> Scan a document
+              </button>
             </div>
             <div className="welcome__tasks" role="group" aria-label="Start with a task">
               {WELCOME_TASKS.map((t) => (
