@@ -1,0 +1,70 @@
+{"report":{"buildInformation":{"releaseDetails":[{
+  "id" : "core",
+  "version" : "1.30.4",
+  "buildDate" : 1794229620000
+},{
+  "id" : "verapdf-rest",
+  "version" : "1.30.4",
+  "buildDate" : 1794270240000
+},{
+  "id" : "validation-model",
+  "version" : "1.30.4",
+  "buildDate" : 1794229800000
+}]},"jobs":[{"itemDetails":{
+  "name" : "bad.pdf",
+  "size" : 7
+},"taskException":{
+  "exception" : "Couldn't parse stream",
+  "type" : "PARSE",
+  "duration" : {
+    "start" : 1796300678579,
+    "finish" : 1796300678586,
+    "difference" : 7,
+    "duration" : "00:00:00.007"
+  },
+  "exceptionMessage" : "Exception: Couldn't parse stream caused by exception: End of file is reached",
+  "executed" : true,
+  "success" : false
+},"processingTime":{
+  "start" : 1796300678579,
+  "finish" : 1796300678586,
+  "difference" : 7,
+  "duration" : "00:00:00.007"
+},"logs":{
+  "logsCount" : 1,
+  "logs" : [ {
+    "occurrences" : 1,
+    "level" : "WARNING",
+    "message" : "bad.pdf doesn't appear to be a valid PDF."
+  } ]
+}}],"batchSummary":{
+  "duration" : {
+    "start" : 1796300678549,
+    "finish" : 1796300678609,
+    "difference" : 60,
+    "duration" : "00:00:00.060"
+  },
+  "totalJobs" : 1,
+  "outOfMemory" : 0,
+  "veraExceptions" : 0,
+  "featuresSummary" : {
+    "failedJobCount" : 0,
+    "totalJobCount" : 0,
+    "successfulJobCount" : 0
+  },
+  "repairSummary" : {
+    "failedJobCount" : 0,
+    "totalJobCount" : 0,
+    "successfulJobCount" : 0
+  },
+  "multiJob" : false,
+  "validationSummary" : {
+    "failedJobCount" : 1,
+    "totalJobCount" : 1,
+    "compliantPdfaCount" : 0,
+    "nonCompliantPdfaCount" : 0,
+    "successfulJobCount" : 0
+  },
+  "failedParsingJobs" : 1,
+  "failedEncryptedJobs" : 0
+}}}

@@ -452,4 +452,13 @@ export const tool: ToolDef = {
   icon: 'scissors',
   category: 'organize',
   Panel: SplitPanel,
+  batch: {
+    suffix: 'part',
+    defaults: { mode: 'each', n: 2 },
+    fields: [
+      { key: 'mode', label: 'Split', type: 'select', options: [{ value: 'each', label: 'One file per page' }, { value: 'every', label: 'Every N pages' }] },
+      { key: 'n', label: 'N (pages per file)', type: 'number', min: 1, max: 1000, help: 'Used by “Every N pages”.' },
+    ],
+    summary: (o) => (o.mode === 'every' ? `every ${o.n} pages` : 'one file per page'),
+  },
 };

@@ -121,4 +121,14 @@ export const tool: ToolDef = {
   icon: 'stamp',
   category: 'edit',
   Panel: FlattenPanel,
+  batch: {
+    suffix: 'flattened',
+    defaults: { forms: true, annotations: true },
+    fields: [
+      { key: 'forms', label: 'Flatten form fields', type: 'checkbox' },
+      { key: 'annotations', label: 'Flatten comments and drawings', type: 'checkbox' },
+    ],
+    summary: (o) => [o.forms && 'forms', o.annotations && 'annotations'].filter(Boolean).join(' + ') || 'nothing selected',
+    validate: (o) => (!o.forms && !o.annotations ? 'Choose forms, annotations or both.' : null),
+  },
 };

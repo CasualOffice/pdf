@@ -1,0 +1,11 @@
+[package]
+name = "casual-pdf-convert"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Local Office <-> PDF / PDF/A conversion for the Casual PDF desktop app, by running an installed LibreOffice (soffice) as a separate process."
+publish = false
+
+# Deliberately dependency-free. LibreOffice (MPL-2.0) is never linked: we only
+# spawn the user's installed `soffice` executable and read the file it writes.
+[dependencies]

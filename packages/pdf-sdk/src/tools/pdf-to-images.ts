@@ -261,7 +261,7 @@ export async function measurePages(bytes: Uint8Array): Promise<{ width: number; 
 /** Render pages to JPG/PNG, one at a time. */
 export async function renderPagesToImages(
   bytes: Uint8Array,
-  opts: { pages: number[]; format: ImageFormat; quality: ImageQuality; baseName: string },
+  opts: { pages: number[]; format: ImageFormat; quality: ImageQuality; baseName: string; each?: (fileName: string, blob: Blob, pageNumber: number) => void | Promise<void> },
   run: RunOptions = {},
 ): Promise<ImagesResult> {
   const { signal, onProgress } = run;
@@ -271,7 +271,8 @@ export async function renderPagesToImages(
   const q = QUALITY[opts.quality];
   const ext = opts.format;
   const clampedPages: number[] = [];
-  const zip = opts.pages.length > 1 ? new ZipStoreWriter() : null;
+  // `each` (batch): hand every page image to the caller instead of zipping.
+  const zip = opts.pages.length > 1 && !opts.each ? new ZipStoreWriter() : null;
   let single: Blob | null = null;
   try {
     for (let k = 0; k < opts.pages.length; k++) {
@@ -287,7 +288,8 @@ export async function renderPagesToImages(
         const { rgba, width, height } = doc.renderPage(i, size.width, size.height);
         return encodeRgba(rgba, width, height, opts.format, q.jpeg);
       })();
-      if (zip) zip.add(pageImageName(opts.baseName, i + 1, doc.pageCount, ext), new Uint8Array(await blob.arrayBuffer()));
+      if (opts.each) await opts.each(pageImageName(opts.baseName, i + 1, doc.pageCount, ext), blob, i + 1);
+      else if (zip) zip.add(pageImageName(opts.baseName, i + 1, doc.pageCount, ext), new Uint8Array(await blob.arrayBuffer()));
       else single = blob;
     }
     onProgress?.({ done: opts.pages.length, total: opts.pages.length });
@@ -296,6 +298,7 @@ export async function renderPagesToImages(
   }
   checkAbort(signal);
   if (zip) return { blob: zip.finish(), fileName: `${opts.baseName}-images.zip`, count: opts.pages.length, clampedPages, skipped: 0 };
+  if (opts.each) return { blob: new Blob([]), fileName: '', count: opts.pages.length, clampedPages, skipped: 0 };
   return { blob: single!, fileName: pageImageName(opts.baseName, opts.pages[0] + 1, doc.pageCount, ext), count: 1, clampedPages, skipped: 0 };
 }
 

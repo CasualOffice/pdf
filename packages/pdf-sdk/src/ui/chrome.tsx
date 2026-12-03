@@ -4562,6 +4562,8 @@ export function Viewer({
   headerTitle,
   headerEnd,
   initialTask = 'read',
+  initialCommand,
+  onStarted,
   aiPanel,
   initialViewState,
 }: {
@@ -4588,6 +4590,8 @@ export function Viewer({
   headerTitle?: ReactNode;
   headerEnd?: ReactNode;
   initialTask?: TaskId;
+  initialCommand?: string;
+  onStarted?: () => void;
   /** Host-rendered "Ask AI" panel, shown as a tab of the right panel. */
   aiPanel?: ReactNode;
   /** View to restore on the first document (host remount carry-over). */
@@ -6548,10 +6552,13 @@ export function Viewer({
   // Tool options live in the left tool panel (Acrobat) and the selected
   // object's bar — picking a tool never opens/closes a side panel, so the page
   // never jumps sideways under the pointer between two strokes.
-  // Welcome-screen shortcuts: run the chosen job once, when the document is ready.
+  // Welcome-screen shortcuts and deep links (`?tool=`): run the chosen job
+  // once, when the document is ready (pages known, render + export available).
   const startedRef = useRef(false);
+  const pagesReady = (docCap?.getDocument(documentId)?.pages?.length ?? 0) > 0;
   useEffect(() => {
-    if (startedRef.current || !annoApi || !exportCap || initialTask === 'read') return;
+    if (startedRef.current || !annoApi || !exportCap || !renderCap || !pagesReady) return;
+    if (initialTask === 'read' && !initialCommand) return;
     startedRef.current = true;
     if (initialTask === 'comment') { setRightPanel('comments'); annoApi.setActiveTool('highlight'); }
     else if (initialTask === 'draw') annoApi.setActiveTool('ink');
@@ -6559,8 +6566,13 @@ export function Viewer({
     else if (initialTask === 'redact') toggleRedact();
     else if (initialTask === 'pages') setOrganizing(true);
     else if (initialTask === 'sign') setSigning(true);
+    if (initialCommand) {
+      const c = commandsRef.current.find((x) => x.id === initialCommand);
+      if (c && !c.disabled) c.run();
+    }
+    onStarted?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [annoApi, exportCap, initialTask]);
+  }, [annoApi, exportCap, renderCap, pagesReady, initialTask, initialCommand]);
   // ⌘K / Ctrl+K: search every tool and command.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

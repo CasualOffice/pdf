@@ -36,6 +36,7 @@ jobs:
         run: |
           PAGES_BASE=/app/ pnpm -C apps/web run build
           SITE_BASE=/ SITE_URL=https://${{ vars.PAGES_CUSTOM_DOMAIN || 'pdf.casualoffice.org' }}/ pnpm build:site
+          pnpm -C apps/site test
           rm -rf out && cp -r apps/site/dist out && cp -r apps/web/dist out/app
           # Old /site/ links → /
           mkdir -p out/site && printf '<!doctype html><meta charset=utf-8><meta http-equiv=refresh content="0;url=/"><link rel=canonical href="/"><title>Casual PDF</title><a href="/">Casual PDF</a>\n' > out/site/index.html

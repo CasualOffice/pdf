@@ -1,52 +1,101 @@
 {
   "name": "@casualoffice/pdf",
-  "version": "0.0.0",
-  "type": "module",
-  "description": "Casual PDF embeddable SDK — viewer/editor with view/edit/suggest modes and optional collab.",
+  "version": "0.1.0",
+  "description": "Casual PDF: a high-fidelity React PDF viewer + editor on PDFium-WASM. Annotate, fill forms, certified PKCS#7 signing + verification, true redaction, OCR, page tools and optional real-time co-editing.",
   "license": "Apache-2.0",
-  "main": "./src/index.ts",
-  "module": "./src/index.ts",
-  "types": "./src/index.ts",
+  "author": "Casual Office",
+  "homepage": "https://pdf.casualoffice.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CasualOffice/pdf.git",
+    "directory": "packages/pdf-sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/CasualOffice/pdf/issues"
+  },
+  "keywords": [
+    "pdf",
+    "pdf-viewer",
+    "pdf-editor",
+    "react",
+    "pdfium",
+    "wasm",
+    "annotations",
+    "redaction",
+    "digital-signature",
+    "pkcs7",
+    "ocr",
+    "yjs",
+    "collaboration"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./dist/styled.js"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "import": "./src/index.ts"
+      "@casualoffice/source": "./src/index.ts",
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./sign": {
-      "types": "./src/sign.ts",
-      "import": "./src/sign.ts"
+      "@casualoffice/source": "./src/sign.ts",
+      "types": "./dist/types/sign.d.ts",
+      "import": "./dist/sign.js",
+      "default": "./dist/sign.js"
     },
     "./verify": {
-      "types": "./src/verify.ts",
-      "import": "./src/verify.ts"
+      "@casualoffice/source": "./src/verify.ts",
+      "types": "./dist/types/verify.d.ts",
+      "import": "./dist/verify.js",
+      "default": "./dist/verify.js"
     },
     "./page-furniture": {
-      "types": "./src/page-furniture.ts",
-      "import": "./src/page-furniture.ts"
+      "@casualoffice/source": "./src/page-furniture.ts",
+      "types": "./dist/types/page-furniture.d.ts",
+      "import": "./dist/page-furniture.js",
+      "default": "./dist/page-furniture.js"
     },
     "./merge": {
-      "types": "./src/merge.ts",
-      "import": "./src/merge.ts"
+      "@casualoffice/source": "./src/merge.ts",
+      "types": "./dist/types/merge.d.ts",
+      "import": "./dist/merge.js",
+      "default": "./dist/merge.js"
     },
     "./restrict": {
-      "types": "./src/restrict.ts",
-      "import": "./src/restrict.ts"
+      "@casualoffice/source": "./src/restrict.ts",
+      "types": "./dist/types/restrict.d.ts",
+      "import": "./dist/restrict.js",
+      "default": "./dist/restrict.js"
     },
     "./signing-certificate": {
-      "types": "./src/signing-certificate.ts",
-      "import": "./src/signing-certificate.ts"
+      "@casualoffice/source": "./src/signing-certificate.ts",
+      "types": "./dist/types/signing-certificate.d.ts",
+      "import": "./dist/signing-certificate.js",
+      "default": "./dist/signing-certificate.js"
     },
     "./extract": {
-      "types": "./src/extract.ts",
-      "import": "./src/extract.ts"
+      "@casualoffice/source": "./src/extract.ts",
+      "types": "./dist/types/extract.d.ts",
+      "import": "./dist/extract.js",
+      "default": "./dist/extract.js"
     },
     "./ai": {
-      "types": "./src/ai/index.ts",
-      "import": "./src/ai/index.ts"
+      "@casualoffice/source": "./src/ai/index.ts",
+      "types": "./dist/types/ai/index.d.ts",
+      "import": "./dist/ai.js",
+      "default": "./dist/ai.js"
     },
     "./ocr": {
-      "types": "./src/ocr/index.ts",
-      "import": "./src/ocr/index.ts"
+      "@casualoffice/source": "./src/ocr/index.ts",
+      "types": "./dist/types/ocr/index.d.ts",
+      "import": "./dist/ocr.js",
+      "default": "./dist/ocr.js"
     },
     "./ocr/convert": {
       "types": "./src/ocr/convert.ts",
@@ -57,90 +106,178 @@
       "import": "./src/tools/extract-tables.ts"
     },
     "./tools/split": {
-      "types": "./src/tools/split.ts",
-      "import": "./src/tools/split.ts"
+      "@casualoffice/source": "./src/tools/split.ts",
+      "types": "./dist/types/tools/split.d.ts",
+      "import": "./dist/tools-split.js",
+      "default": "./dist/tools-split.js"
     },
     "./tools/pdf-to-images": {
-      "types": "./src/tools/pdf-to-images.ts",
-      "import": "./src/tools/pdf-to-images.ts"
+      "@casualoffice/source": "./src/tools/pdf-to-images.ts",
+      "types": "./dist/types/tools/pdf-to-images.d.ts",
+      "import": "./dist/tools-pdf-to-images.js",
+      "default": "./dist/tools-pdf-to-images.js"
     },
     "./tools/scan": {
-      "types": "./src/tools/scan-client.ts",
-      "import": "./src/tools/scan-client.ts"
+      "@casualoffice/source": "./src/tools/scan-client.ts",
+      "types": "./dist/types/tools/scan-client.d.ts",
+      "import": "./dist/tools-scan.js",
+      "default": "./dist/tools-scan.js"
     },
     "./tools/images-to-pdf": {
-      "types": "./src/tools/images-to-pdf.ts",
-      "import": "./src/tools/images-to-pdf.ts"
+      "@casualoffice/source": "./src/tools/images-to-pdf.ts",
+      "types": "./dist/types/tools/images-to-pdf.d.ts",
+      "import": "./dist/tools-images-to-pdf.js",
+      "default": "./dist/tools-images-to-pdf.js"
     },
     "./tools/crop": {
-      "types": "./src/tools/crop.ts",
-      "import": "./src/tools/crop.ts"
+      "@casualoffice/source": "./src/tools/crop.ts",
+      "types": "./dist/types/tools/crop.d.ts",
+      "import": "./dist/tools-crop.js",
+      "default": "./dist/tools-crop.js"
     },
     "./tools/rotate": {
-      "types": "./src/tools/rotate.ts",
-      "import": "./src/tools/rotate.ts"
+      "@casualoffice/source": "./src/tools/rotate.ts",
+      "types": "./dist/types/tools/rotate.d.ts",
+      "import": "./dist/tools-rotate.js",
+      "default": "./dist/tools-rotate.js"
     },
     "./tools/flatten": {
-      "types": "./src/tools/flatten.ts",
-      "import": "./src/tools/flatten.ts"
+      "@casualoffice/source": "./src/tools/flatten.ts",
+      "types": "./dist/types/tools/flatten.d.ts",
+      "import": "./dist/tools-flatten.js",
+      "default": "./dist/tools-flatten.js"
     },
     "./tools/sanitize": {
-      "types": "./src/tools/sanitize.ts",
-      "import": "./src/tools/sanitize.ts"
+      "@casualoffice/source": "./src/tools/sanitize.ts",
+      "types": "./dist/types/tools/sanitize.d.ts",
+      "import": "./dist/tools-sanitize.js",
+      "default": "./dist/tools-sanitize.js"
     },
     "./tools/render": {
-      "types": "./src/tools/render.ts",
-      "import": "./src/tools/render.ts"
+      "@casualoffice/source": "./src/tools/render.ts",
+      "types": "./dist/types/tools/render.d.ts",
+      "import": "./dist/tools-render.js",
+      "default": "./dist/tools-render.js"
     },
     "./tools/pageedit-util": {
-      "types": "./src/tools/pageedit-util.ts",
-      "import": "./src/tools/pageedit-util.ts"
+      "@casualoffice/source": "./src/tools/pageedit-util.ts",
+      "types": "./dist/types/tools/pageedit-util.d.ts",
+      "import": "./dist/tools-pageedit-util.js",
+      "default": "./dist/tools-pageedit-util.js"
+    },
+    "./tools/batch": {
+      "types": "./src/tools/batch.ts",
+      "import": "./src/tools/batch.ts"
+    },
+    "./tools/zip-store": {
+      "types": "./src/tools/zip-store.ts",
+      "import": "./src/tools/zip-store.ts"
+    },
+    "./tools/batch-steps": {
+      "types": "./src/tools/batch-steps.ts",
+      "import": "./src/tools/batch-steps.ts"
+    },
+    "./convert": {
+      "types": "./src/convert/index.ts",
+      "import": "./src/convert/index.ts"
     },
     "./tools/compress": {
-      "types": "./src/tools/compress.ts",
-      "import": "./src/tools/compress.ts"
+      "@casualoffice/source": "./src/tools/compress.ts",
+      "types": "./dist/types/tools/compress.d.ts",
+      "import": "./dist/tools-compress.js",
+      "default": "./dist/tools-compress.js"
     },
     "./tools/security": {
-      "types": "./src/tools/security.ts",
-      "import": "./src/tools/security.ts"
+      "@casualoffice/source": "./src/tools/security.ts",
+      "types": "./dist/types/tools/security.d.ts",
+      "import": "./dist/tools-security.js",
+      "default": "./dist/tools-security.js"
     },
     "./tools/password-strength": {
-      "types": "./src/tools/password-strength.ts",
-      "import": "./src/tools/password-strength.ts"
+      "@casualoffice/source": "./src/tools/password-strength.ts",
+      "types": "./dist/types/tools/password-strength.d.ts",
+      "import": "./dist/tools-password-strength.js",
+      "default": "./dist/tools-password-strength.js"
     },
     "./tools/compare": {
-      "types": "./src/tools/compare-pdf.ts",
-      "import": "./src/tools/compare-pdf.ts"
+      "@casualoffice/source": "./src/tools/compare-pdf.ts",
+      "types": "./dist/types/tools/compare-pdf.d.ts",
+      "import": "./dist/tools-compare.js",
+      "default": "./dist/tools-compare.js"
     },
     "./tools/split-more": {
-      "types": "./src/tools/split-more.ts",
-      "import": "./src/tools/split-more.ts"
+      "@casualoffice/source": "./src/tools/split-more.ts",
+      "types": "./dist/types/tools/split-more.d.ts",
+      "import": "./dist/tools-split-more.js",
+      "default": "./dist/tools-split-more.js"
     },
     "./tools/layout": {
-      "types": "./src/tools/layout.ts",
-      "import": "./src/tools/layout.ts"
+      "@casualoffice/source": "./src/tools/layout.ts",
+      "types": "./dist/types/tools/layout.d.ts",
+      "import": "./dist/tools-layout.js",
+      "default": "./dist/tools-layout.js"
     },
     "./tools/print": {
-      "types": "./src/tools/print.ts",
-      "import": "./src/tools/print.ts"
+      "@casualoffice/source": "./src/tools/print.ts",
+      "types": "./dist/types/tools/print.d.ts",
+      "import": "./dist/tools-print.js",
+      "default": "./dist/tools-print.js"
     },
     "./tools/pages-mix": {
-      "types": "./src/tools/pages-mix.ts",
-      "import": "./src/tools/pages-mix.ts"
+      "@casualoffice/source": "./src/tools/pages-mix.ts",
+      "types": "./dist/types/tools/pages-mix.d.ts",
+      "import": "./dist/tools-pages-mix.js",
+      "default": "./dist/tools-pages-mix.js"
     },
     "./tools/attachments": {
-      "types": "./src/tools/attachments.ts",
-      "import": "./src/tools/attachments.ts"
+      "@casualoffice/source": "./src/tools/attachments.ts",
+      "types": "./dist/types/tools/attachments.d.ts",
+      "import": "./dist/tools-attachments.js",
+      "default": "./dist/tools-attachments.js"
     },
     "./tools/bundled-fonts": {
-      "types": "./src/tools/bundled-fonts.ts",
-      "import": "./src/tools/bundled-fonts.ts"
-    }
+      "@casualoffice/source": "./src/tools/bundled-fonts.ts",
+      "types": "./dist/types/tools/bundled-fonts.d.ts",
+      "import": "./dist/tools-bundled-fonts.js",
+      "default": "./dist/tools-bundled-fonts.js"
+    },
+    "./styled": {
+      "@casualoffice/source": "./src/index.ts",
+      "types": "./dist/styled.d.ts",
+      "import": "./dist/styled.js",
+      "default": "./dist/styled.js"
+    },
+    "./style.css": {
+      "@casualoffice/source": "./src/style.css",
+      "default": "./dist/style.css"
+    },
+    "./theme.css": {
+      "@casualoffice/source": "./src/ui/theme.css",
+      "default": "./dist/theme.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_LICENSES.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node scripts/build-lib.mjs",
     "build:mcp": "node scripts/build-mcp.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node scripts/build-lib.mjs"
   },
   "bin": {
     "casual-pdf-mcp": "./dist/mcp/server.mjs"
@@ -151,12 +288,7 @@
     "react-dom": ">=18.0.0 <20.0.0",
     "yjs": "^13.6.0"
   },
-  "peerDependenciesMeta": {
-    "@hocuspocus/provider": {
-      "optional": true
-    }
-  },
-  "dependencies": {
+  "devDependencies": {
     "@embedpdf/core": "^2.14.4",
     "@embedpdf/engines": "^2.14.4",
     "@embedpdf/models": "2.14.4",
@@ -181,21 +313,21 @@
     "@embedpdf/plugin-tiling": "^2.14.4",
     "@embedpdf/plugin-viewport": "^2.14.4",
     "@embedpdf/plugin-zoom": "^2.14.4",
+    "@hocuspocus/provider": "^2.15.2",
     "@pdf-lib/fontkit": "^1.1.1",
     "@signpdf/placeholder-plain": "^3.3.0",
     "@signpdf/signer-p12": "^3.3.0",
     "@signpdf/signpdf": "^3.3.0",
+    "@types/node-forge": "^1.3.11",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.1",
     "fflate": "^0.8.3",
     "jpeg-js": "^0.4.4",
     "node-forge": "^1.4.0",
     "onnxruntime-web": "1.23.2",
-    "pdf-lib": "^1.17.1"
-  },
-  "devDependencies": {
-    "@hocuspocus/provider": "^2.15.2",
-    "@types/node-forge": "^1.3.11",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "pdf-lib": "^1.17.1",
     "typescript": "^5.6.3",
     "yjs": "^13.6.21"
   }

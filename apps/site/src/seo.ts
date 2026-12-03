@@ -99,7 +99,7 @@ export type Faq = { q: string; a: string };
 export const FAQ: Faq[] = [
   {
     q: 'Does Casual PDF upload my files?',
-    a: 'No. Opening, editing, signing, redacting and OCR all run on your device: in the browser through WebAssembly, or natively in the desktop app. Data only leaves your device if you start a co-editing session (annotations and comments sync through a collaboration server) or use Ask AI, which runs on a local model in the desktop app or on a server your team configures.',
+    a: 'No. Opening, editing, signing, redacting and OCR all run on your device: in the browser through WebAssembly, or natively in the desktop app. Data only leaves your device if you start a co-editing session (annotations and comments sync through a collaboration server), use Ask AI, which runs on a local model in the desktop app or on a server your team configures, or use Office conversion on the web, which goes to a conversion server you host yourself.',
   },
   {
     q: 'Is Casual PDF free?',
@@ -135,7 +135,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: 'Can it split, merge, compress or convert PDFs?',
-    a: 'Yes. The Tools hub splits a PDF by ranges, every N pages or one file per page; merges another PDF in; compresses at three levels; saves pages as JPG or PNG and turns images into a PDF; and rotates, crops, flattens, compares, protects and unlocks. Every tool runs on your device.',
+    a: 'Yes. The Tools hub splits a PDF by ranges, every N pages or one file per page; merges another PDF in; compresses at three levels; saves pages as JPG or PNG and turns images into a PDF; and rotates, crops, flattens, compares, protects and unlocks. Every tool runs on your device. Word, Excel and PowerPoint to PDF, PDF to Word and PowerPoint, PDF/A conversion and PDF/A or accessibility validation need either the desktop app, which uses LibreOffice on your computer, or a conversion server you host yourself (one docker compose command). PDF to Excel runs in the editor.',
   },
   {
     q: 'Is Casual PDF an Acrobat alternative?',

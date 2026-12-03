@@ -190,4 +190,10 @@ export const tool: ToolDef = {
   icon: 'fullscreen-exit',
   category: 'optimize',
   Panel: CompressPanel,
+  batch: {
+    suffix: 'compressed',
+    defaults: { level: 'recommended' },
+    fields: [{ key: 'level', label: 'Compression', type: 'select', options: LEVELS.map((l) => ({ value: l.id, label: l.hint ? `${l.title} — ${l.hint.toLowerCase()}` : l.title })), help: 'Text and drawings stay sharp; only images and file structure are optimised.' }],
+    summary: (o) => LEVELS.find((l) => l.id === o.level)?.title ?? 'Recommended',
+  },
 };

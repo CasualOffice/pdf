@@ -21,8 +21,14 @@ import { nupTool, bookletTool, resizeTool } from './layout';
 import { tool as removeBlank } from './remove-blank';
 import { tool as alternateMix } from './alternate-mix';
 import { tool as attachments } from './attachments';
+import { tool as batch } from './batch';
+import { tool as officeToPdf } from './office-to-pdf';
+import { tool as pdfToOffice } from './pdf-to-office';
+import { tool as pdfToPdfa } from './pdf-to-pdfa';
+import { tool as validatePdf } from './validate-pdf';
 
 export const TOOLS: ToolDef[] = [
+  batch,
   split,
   removeBlank,
   alternateMix,
@@ -34,6 +40,10 @@ export const TOOLS: ToolDef[] = [
   scanToPdf,
   scanToEditable,
   extractTables,
+  officeToPdf,
+  pdfToOffice,
+  pdfToPdfa,
+  validatePdf,
   rotate,
   crop,
   pageNumbers,

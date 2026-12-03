@@ -80,6 +80,14 @@ jobs:
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-features
       - run: cargo build --target wasm32-unknown-unknown
+      # Desktop conversion crate (spawns an installed LibreOffice; no deps). The
+      # real-conversion test skips with a message when soffice isn't installed.
+      - name: casual-pdf-convert (fmt, clippy, test)
+        working-directory: crates/casual-pdf-convert
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
 
   # UX-F1 render parity: a page rendered by web PDFium-WASM (EmbedPDF) must match
   # the same page rendered by native pdfium-render. Activates once both the web
@@ -143,15 +151,59 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: PyMuPDF (unit tests read generated PDFs back)
-        run: python3 -m pip install --quiet --break-system-packages pymupdf || python3 -m pip install --quiet pymupdf
+        run: python3 -m pip install --quiet --break-system-packages pymupdf openpyxl || python3 -m pip install --quiet pymupdf openpyxl
       - name: Unit suite (ai + mcp)
         run: pnpm test:unit
+      - name: Marketing site (build + SEO checks over the generated pages)
+        run: |
+          pnpm build:site
+          pnpm -C apps/site test
       - name: MCP production bin over stdio (built, plain node)
         run: |
           pnpm -C packages/pdf-sdk build:mcp
           CASUAL_MCP_BIN=packages/pdf-sdk/dist/mcp/server.mjs node tools/render-parity/verify-mcp-stdio.mjs
       - name: Region-only redaction (buildCoveredPdf keeps text; geometry preserved)
         run: node --experimental-transform-types tools/render-parity/verify-redact-cover.mjs
+
+  # npm package (@casualoffice/pdf): the library build + `pnpm pack` must stay
+  # green on every PR, and the tarball must hold every entry it exports. The full
+  # Vite / Next.js / webpack consumer smoke test runs in release-sdk.yml.
+  sdk-package:
+    needs: detect
+    if: needs.detect.outputs.has_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build + pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          pnpm -C packages/pdf-sdk pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: Tarball holds every export + its types, importable in plain Node
+        run: |
+          mkdir -p "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$(ls "$RUNNER_TEMP"/pack/*.tgz)" react@18 react-dom@18 yjs
+          node --input-type=module -e "
+            import { existsSync, readFileSync } from 'node:fs';
+            const dir = 'node_modules/@casualoffice/pdf/';
+            const pkg = JSON.parse(readFileSync(dir + 'package.json', 'utf8'));
+            let n = 0;
+            for (const [sub, t] of Object.entries(pkg.exports)) {
+              if (typeof t === 'string') continue;
+              for (const k of ['types', 'import', 'default']) if (t[k] && !existsSync(dir + t[k])) throw new Error(sub + ' ' + k + ' missing: ' + t[k]);
+              if (!sub.endsWith('.css') && sub !== './styled') { await import(sub === '.' ? pkg.name : pkg.name + sub.slice(1)); n++; }
+            }
+            for (const f of ['LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.md', 'README.md', 'dist/assets/pdfium.wasm', 'dist/ort-wasm-simd-threaded.wasm']) if (!existsSync(dir + f)) throw new Error('missing ' + f);
+            console.log('ok: ' + n + ' entries import in Node');
+          "
 
   # Editor feature regression suite — the verify-*.mjs Playwright drivers
   # (annotate/redact/autosave, text editing + matched/Google fonts, real signing +
@@ -176,6 +228,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build web app
         run: pnpm -C apps/web build
+      - name: Build site (verify-tool-deeplinks reads its tool-page CTAs)
+        run: pnpm build:site
       - name: Install harness deps + Chromium
         working-directory: tools/render-parity
         run: |
@@ -189,6 +243,7 @@ jobs:
           # PyMuPDF decodes CID→unicode for the char-level redaction test (the
           # naive extractor can't read embedded/CID fonts).
           python3 -m pip install --quiet --break-system-packages pymupdf pillow || python3 -m pip install --quiet pymupdf pillow
+          python3 -m pip install --quiet --break-system-packages pymupdf openpyxl || python3 -m pip install --quiet pymupdf openpyxl
           fail=0
           for t in \
             verify-drive \
@@ -231,6 +286,8 @@ jobs:
             verify-comments-ui \
             verify-restrict \
             verify-tool-compress \
+            verify-batch \
+            verify-convert \
             verify-tool-security \
             verify-redact-text \
             verify-tool-pageedit \
@@ -242,9 +299,29 @@ jobs:
             verify-stamps-shapes \
             verify-phone-read-print \
             verify-guidance-fold \
+            verify-tool-deeplinks \
+            verify-site-a11y \
             verify-perf; do
             echo "::group::$t"
             node "$t.mjs" || { echo "::error::$t failed"; fail=1; }
             echo "::endgroup::"
           done
           exit $fail
+
+  # Self-hosted conversion service (services/convert): build our API image, then
+  # bring up the real stack (API + Gotenberg + veraPDF) and run the integration
+  # test — DOCX → PDF, PDF → PDF/A-2b, veraPDF FAIL/PASS, PDF → Word.
+  convert-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the API image
+        run: docker build -t casual-pdf-convert:ci services/convert
+      - name: Integration test (docker compose)
+        working-directory: tools/render-parity
+        run: |
+          npm install --no-audit --no-fund
+          node verify-convert-docker.mjs

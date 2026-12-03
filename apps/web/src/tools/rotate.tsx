@@ -150,4 +150,13 @@ export const tool: ToolDef = {
   icon: 'rotate',
   category: 'organize',
   Panel: RotatePanel,
+  batch: {
+    suffix: 'rotated',
+    defaults: { angle: '90', filter: 'all' },
+    fields: [
+      { key: 'angle', label: 'Rotate', type: 'select', options: [{ value: '90', label: '90° clockwise' }, { value: '180', label: '180°' }, { value: '-90', label: '90° counter-clockwise' }] },
+      { key: 'filter', label: 'Pages', type: 'select', options: [{ value: 'all', label: 'All pages' }, { value: 'odd', label: 'Odd pages' }, { value: 'even', label: 'Even pages' }, { value: 'landscape', label: 'Landscape pages' }, { value: 'portrait', label: 'Portrait pages' }] },
+    ],
+    summary: (o) => `${Number(o.angle) === 180 ? '180°' : Number(o.angle) < 0 ? '90° left' : '90° right'} · ${o.filter === 'all' ? 'all pages' : `${o.filter} pages`}`,
+  },
 };
