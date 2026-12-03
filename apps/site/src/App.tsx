@@ -492,6 +492,7 @@ function Features() {
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
               [Type, 'Quick text edits', 'Fix a typo or a value in place. Bold, italic and colour stay where they were, in a matching typeface.'],
+              [Image, 'Edit images', 'Move, resize, crop, rotate, flip, replace or delete the pictures already in a PDF, or save one out as its original file.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
             ]}
           />

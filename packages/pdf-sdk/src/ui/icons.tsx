@@ -100,7 +100,9 @@ export type IconName =
   | 'compress'
   | 'layers'
   | 'select-rect'
-  | 'file';
+  | 'file'
+  | 'flip-h'
+  | 'flip-v';
 
 interface IconProps {
   name: IconName;

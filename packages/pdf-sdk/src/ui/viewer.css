@@ -2976,3 +2976,105 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 @media (pointer: coarse) {
   .cpdf__ctxmenu .cpdf__menu-item { min-height: 2.75rem; }
 }
+
+/* ── Edit images (image-edit.tsx) ──────────────────────────────────────────
+   One target per image object (outline on hover), the selected one framed with
+   corner handles. Below the text-edit layer (36) so text over a picture stays
+   clickable as text. The page is paper in both themes; the chrome uses the
+   accent / focus tokens so it follows light and dark. */
+.cpdf__imgedit {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+}
+.cpdf__imgedit-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+.cpdf__imgedit-obj {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  border-radius: 1px;
+  outline-offset: 0;
+}
+.cpdf__imgedit-obj:hover { outline: 1.5px dashed var(--color-accent, #2563eb); }
+.cpdf__imgedit-obj[data-locked='true'] { cursor: default; }
+.cpdf__imgedit-obj[data-locked='true']:hover { outline: 1.5px dashed var(--color-border-strong, #858c99); }
+.cpdf__imgedit-obj[data-selected='true'] { outline: 2px solid var(--color-accent, #2563eb); }
+.cpdf__imgedit-obj[data-selected='true'][data-locked='true'] { outline: 2px dashed var(--color-border-strong, #858c99); }
+.cpdf__imgedit-obj:focus-visible {
+  outline: 2px solid var(--color-focus-ring, #2563eb);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-focus-ring, #2563eb) 30%, transparent);
+}
+.cpdf__imgedit-obj[data-cropping='true'] { cursor: default; }
+.cpdf__imgedit-ghost {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.cpdf__imgedit-handle {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: -0.375rem 0 0 -0.375rem;
+  background: var(--color-surface, #fff);
+  border: 2px solid var(--color-accent, #2563eb);
+  border-radius: 2px;
+  box-sizing: border-box;
+  touch-action: none;
+  z-index: 2;
+}
+/* A larger invisible hit area around each handle; ≥ 44px on touch (WCAG 2.5.8). */
+.cpdf__imgedit-handle::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+@media (pointer: coarse) {
+  .cpdf__imgedit-handle { width: 1.125rem; height: 1.125rem; margin: -0.5625rem 0 0 -0.5625rem; }
+  .cpdf__imgedit-handle::before { inset: -0.8125rem; } /* 18px + 2 × 13px = 44px */
+}
+.cpdf__imgedit-handle[data-h='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.cpdf__imgedit-handle[data-h='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.cpdf__imgedit-handle[data-h='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.cpdf__imgedit-handle[data-h='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.cpdf__imgedit-handle[data-h='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.cpdf__imgedit-handle[data-h='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.cpdf__imgedit-handle[data-h='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.cpdf__imgedit-handle[data-h='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.cpdf__imgedit-crop {
+  position: absolute;
+  outline: 2px solid #fff;
+  box-shadow: 0 0 0 1px #111, inset 0 0 0 1px #111;
+}
+.cpdf__imgedit-dim {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.cpdf__imgedit-handle--crop { background: #fff; border-color: #111; }
+.cpdf__imgbar-note {
+  padding: 0 var(--space-2, 0.5rem);
+  font-size: 0.8125rem;
+  color: var(--color-text-muted, #5b6270);
+}
+.cpdf__imgedit-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
