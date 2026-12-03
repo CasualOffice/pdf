@@ -6971,6 +6971,10 @@ export function Viewer({
     }
   };
   const hasHostConvert = actions.some((a) => a.id === 'tool-scan-to-editable');
+  // One "Rotate pages": when the host ships the Rotate pages tool (all / odd /
+  // even / range, written as /Rotate and shown rotated here) it IS the rotate
+  // command; the organizer still rotates selected pages from its grid (UXD-15).
+  const hostRotate = actions.find((a) => a.id === 'tool-rotate');
 
   const toggleRight = (p: Exclude<RightPanel, null>) => setRightPanel((cur) => (cur === p ? null : p));
   // Tool options live in the left tool panel (Acrobat) and the selected
@@ -7087,7 +7091,7 @@ export function Viewer({
     { id: 'editimages', label: 'Edit images', group: 'Edit', icon: 'image', disabled: !canWrite, run: () => { ensureWrite(); if (!textEditing) void toggleTextEdit(); } },
     // Pages (rotate / extract / delete live in the Organize grid)
     { id: 'organize', label: 'Organize pages', group: 'Pages', icon: 'organize', disabled: !canWrite, run: openOrganize },
-    { id: 'rotate-pages', label: 'Rotate pages', group: 'Pages', icon: 'rotate', disabled: !canWrite, run: openOrganize },
+    ...(hostRotate ? [] : [{ id: 'rotate-pages', label: 'Rotate pages', group: 'Pages', icon: 'rotate', disabled: !canWrite, run: openOrganize } as Command]),
     { id: 'extract-pages', label: 'Extract pages', group: 'Pages', icon: 'file-plus', disabled: !canWrite, run: openOrganize },
     { id: 'ocr', label: 'Recognize text (OCR)', group: 'Pages', icon: 'scan', disabled: !canWrite || ocr.phase === 'running', run: () => { ensureWrite(); void runOcr(); } },
     // The host's tools hub lists its own "Convert scan to editable PDF…" command.
@@ -7284,7 +7288,7 @@ export function Viewer({
       sections: [
         { heading: 'Pages', items: [
           { id: 'grid', label: 'Open page organizer', icon: 'thumbnails', active: organizing, disabled: blocked, onSelect: openOrganize },
-          { id: 'rotate', label: 'Rotate pages', icon: 'rotate', disabled: blocked, onSelect: openOrganize },
+          ...(hostRotate ? [] : [{ id: 'rotate', label: 'Rotate pages', icon: 'rotate' as IconName, disabled: blocked, onSelect: openOrganize }]),
           { id: 'extract', label: 'Extract pages', icon: 'file-plus', disabled: blocked, onSelect: openOrganize },
         ] },
         { heading: 'More', items: hostIn('organize') },

@@ -1245,7 +1245,8 @@ export function App() {
       label: 'Pages',
       items: () => [
         editorItem('organize', 'Organize pages'),
-        editorItem('rotate-pages', 'Rotate pages'),
+        // The one Rotate pages: the tool (all / odd / even / range), shown rotated in the editor.
+        { label: 'Rotate pages…', disabled: !src, onSelect: () => setToolsHub('rotate') },
         editorItem('extract-pages', 'Extract pages'),
         editorItem('ocr', 'Recognize text (OCR)'),
         { divider: true },
