@@ -79,6 +79,12 @@ export interface DeskApp {
    *  `message` (e.g. "print it from your PDF viewer" when the shell could only
    *  open the file) should be shown to the user. */
   printPdf(bytes: ArrayBuffer, title?: string): Promise<DeskPrintResult | false>;
+  /** Batch: ask where to save the outputs. Uses the native save dialog with the
+   *  first output's name and returns the chosen FOLDER (null = cancelled). */
+  pickOutputFolder(suggestedName: string): Promise<string | null>;
+  /** Batch: write one output into `folder` (atomic, chunked; never binds the
+   *  window). Returns the written path. */
+  writeOutput(folder: string, fileName: string, bytes: ArrayBuffer): Promise<string>;
 }
 
 /** What the shell's `print_pdf` reports: `method` is `gtk-print-dialog`,
@@ -307,6 +313,19 @@ declare global {
       } catch {
         /* best-effort */
       }
+    },
+    async pickOutputFolder(suggestedName: string): Promise<string | null> {
+      const picked = (await inv('pick_save_path', { suggestedName })) as string | null;
+      if (!picked) return null;
+      const cut = Math.max(picked.lastIndexOf('/'), picked.lastIndexOf('\\'));
+      return cut > 0 ? picked.slice(0, cut) : null;
+    },
+    async writeOutput(folder: string, fileName: string, bytes: ArrayBuffer): Promise<string> {
+      const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
+      const safe = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_');
+      const path = `${folder.replace(/[\\/]+$/, '')}${sep}${safe}`;
+      await serializedWrite(path, bytes);
+      return path;
     },
     async printPdf(bytes: ArrayBuffer, title?: string): Promise<DeskPrintResult | false> {
       // Optional shell command: older shells don't register it (invoke rejects

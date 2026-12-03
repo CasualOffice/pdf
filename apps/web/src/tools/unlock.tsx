@@ -215,4 +215,10 @@ export const tool: ToolDef = {
   category: 'security',
   noDocument: true,
   Panel: UnlockPanel,
+  batch: {
+    suffix: 'unlocked',
+    defaults: { password: '' },
+    fields: [{ key: 'password', label: 'Password (if the files share one)', type: 'password', help: 'Files with only printing/copying restrictions need no password. A password typed next to a file wins.' }],
+    summary: () => 'Remove passwords and restrictions',
+  },
 };

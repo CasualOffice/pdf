@@ -165,4 +165,16 @@ export const tool: ToolDef = {
   icon: 'lock',
   category: 'security',
   Panel: ProtectPanel,
+  batch: {
+    suffix: 'protected',
+    defaults: { password: '', allowPrint: true, allowCopy: true, allowModify: true },
+    fields: [
+      { key: 'password', label: 'Open password', type: 'password', required: true, help: 'Every file gets this password (AES-256). It’s never saved with an Action.' },
+      { key: 'allowPrint', label: 'Allow printing', type: 'checkbox' },
+      { key: 'allowCopy', label: 'Allow copying text', type: 'checkbox' },
+      { key: 'allowModify', label: 'Allow editing and comments', type: 'checkbox' },
+    ],
+    summary: () => 'AES-256 password',
+    validate: (o) => (!o.password ? 'Enter a password for Protect.' : String(o.password).length < 4 ? 'Use a password of at least 4 characters.' : null),
+  },
 };

@@ -15,6 +15,7 @@
  *  - keyboard + screen-reader support (labels, focus on open, Esc handled by hub).
  */
 import type { ComponentType } from 'react';
+import type { BatchField, BatchOptions } from '@casualoffice/pdf/tools/batch';
 
 export type ToolCategory = 'organize' | 'optimize' | 'convert' | 'edit' | 'security';
 
@@ -56,4 +57,27 @@ export interface ToolDef {
   /** True if the tool can run with no document open (e.g. Images → PDF). */
   noDocument?: boolean;
   Panel: ComponentType<ToolPanelProps>;
+  /** Present when the tool can run in Batch mode (many files / Actions). */
+  batch?: BatchSpec;
+}
+
+/**
+ * Batch support for a tool. The options form is GENERATED from `fields`; the
+ * engine is the same SDK function the panel uses, dispatched by the tool `id` in
+ * `packages/pdf-sdk/src/tools/batch-steps.ts` (`runBatchStep`, worker-capable —
+ * add the id's `case` there when giving a tool batch support).
+ */
+export interface BatchSpec {
+  fields: BatchField[];
+  defaults: BatchOptions;
+  /** Output-name suffix for the default naming pattern (`{name}-compressed`). */
+  suffix: string;
+  /** 'each' (default): one file in → its outputs. 'combine': all files → one (Merge). */
+  kind?: 'each' | 'combine';
+  /** Input type for combine steps (Images → PDF takes images). Default 'pdf'. */
+  accepts?: 'pdf' | 'image';
+  /** Short summary of the chosen options for the step card ("Recommended"). */
+  summary?(o: BatchOptions): string;
+  /** Plain-language problem with the options, or null. */
+  validate?(o: BatchOptions): string | null;
 }

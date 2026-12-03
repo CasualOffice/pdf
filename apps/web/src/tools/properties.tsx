@@ -161,4 +161,16 @@ export const tool: ToolDef = {
   icon: 'properties',
   category: 'security',
   Panel: PropertiesPanel,
+  batch: {
+    suffix: 'clean',
+    defaults: { metadata: true, javascript: true, thumbnails: true, embeddedFiles: false, comments: false },
+    fields: [
+      { key: 'metadata', label: 'Remove metadata (author, software, dates)', type: 'checkbox' },
+      { key: 'javascript', label: 'Remove scripts', type: 'checkbox' },
+      { key: 'thumbnails', label: 'Remove embedded thumbnails', type: 'checkbox' },
+      { key: 'embeddedFiles', label: 'Remove attached files', type: 'checkbox' },
+      { key: 'comments', label: 'Remove comments', type: 'checkbox' },
+    ],
+    summary: (o) => `${['metadata', 'javascript', 'thumbnails', 'embeddedFiles', 'comments'].filter((k) => o[k]).length} kinds of hidden data`,
+  },
 };

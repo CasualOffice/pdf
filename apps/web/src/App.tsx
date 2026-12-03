@@ -195,7 +195,13 @@ export function App() {
   const [pendingVisibleSignature, setPendingVisibleSignature] = useState(false);
   const [pageFurniture, setPageFurniture] = useState(false);
   // Tools hub: null = closed, '' = the grid, '<id>' = that tool directly.
-  const [toolsHub, setToolsHub] = useState<string | null>(null);
+  // `?tool=<id>` (e.g. /app/?tool=batch from the website) opens that tool on load.
+  const [toolsHub, setToolsHub] = useState<string | null>(() => {
+    try {
+      const t = new URL(window.location.href).searchParams.get('tool');
+      return t && TOOLS.some((x) => x.id === t) ? t : null;
+    } catch { return null; }
+  });
   const [restricting, setRestricting] = useState(false);
   const [restrictBusy, setRestrictBusy] = useState(false);
   // Transient status for file-picker-triggered long ops that have no button to

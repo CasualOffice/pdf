@@ -230,4 +230,13 @@ export const tool: ToolDef = {
   icon: 'image',
   category: 'convert',
   Panel: PdfToImagesPanel,
+  batch: {
+    suffix: 'page',
+    defaults: { format: 'jpg', quality: 'normal' },
+    fields: [
+      { key: 'format', label: 'Format', type: 'select', options: [{ value: 'jpg', label: 'JPG (smaller)' }, { value: 'png', label: 'PNG (lossless)' }] },
+      { key: 'quality', label: 'Resolution', type: 'select', options: [{ value: 'normal', label: '150 DPI (screen)' }, { value: 'high', label: '300 DPI (print)' }] },
+    ],
+    summary: (o) => `${String(o.format).toUpperCase()} · ${o.quality === 'high' ? '300' : '150'} DPI`,
+  },
 };
