@@ -87,6 +87,35 @@ try {
   console.log('output page order:', order);
   assert(/CHARLIE/i.test(order[0] ?? '') && /ALPHA/i.test(order[1] ?? ''), 'output order is [page 3, page 1]');
   assert(out.getPage(1).getRotation().angle === 90 && out.getPage(0).getRotation().angle === 0, 'rotation survives into the saved PDF (page 1 at 90°)');
+
+  // FUN-27: Organize keeps the DOCUMENT — form, bookmarks, attachments, tags,
+  // labels, metadata — not just the pages (fixtures/structure.pdf).
+  await page.goto(`http://127.0.0.1:${port}/?src=${encodeURIComponent('/fixtures/structure.pdf')}`, { waitUntil: 'networkidle', timeout: 60000 });
+  await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(800);
+  await page.getByRole('radio', { name: 'Edit mode' }).click();
+  await tool(page, 'Organize pages');
+  const dlg2 = page.getByRole('dialog', { name: 'Organize pages' });
+  await dlg2.waitFor({ timeout: 10000 });
+  const opts2 = dlg2.getByRole('option');
+  await opts2.nth(0).click();
+  await page.keyboard.press('Delete'); // remove page 1
+  await dlg2.getByRole('button', { name: 'Apply changes' }).click();
+  await dlg2.waitFor({ state: 'detached', timeout: 15000 });
+  await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1000);
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Download/ }).click()]);
+  const out2 = join(dir, 'structure-out.pdf');
+  await dl2.saveAs(out2);
+  const info = JSON.parse(execFileSync('python3', [join(here, 'inspect-structure.py'), out2]).toString());
+  assert(info.pages === 3, `structure: 3 pages left (got ${info.pages})`);
+  assert(info.is_form && info.acro_fields === 3, `structure: the form still works — 3 fields in /AcroForm (got ${info.acro_fields})`);
+  assert(info.toc.map((t) => t[1]).join('|') === 'A.1|A.2 named|Part B|B web', `structure: bookmarks into kept pages remain (got ${JSON.stringify(info.toc)})`);
+  assert(info.embfiles.join() === 'data.csv', 'structure: attachment kept');
+  assert(info.layers.join() === 'Draft layer', 'structure: layer kept');
+  assert(info.struct && info.elems['/H1'] === 3, 'structure: tags kept for the 3 pages');
+  assert(info.labels.join() === 'ii,1,2', `structure: page labels kept (got ${info.labels})`);
+  assert(info.lang === 'en-US' && info.title === 'Structure fixture', 'structure: /Lang + title kept');
   assert(errors.length === 0, `no page errors (${errors.length})`);
 } catch (e) {
   failed = true;

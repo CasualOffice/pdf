@@ -19,7 +19,16 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from './icons';
 
 export type ToastKind = 'success' | 'info' | 'error';
-export interface ToastAction { label: string; onClick: () => void }
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+  /** For an action that is only right while nothing else has happened (an
+   *  "Undo" of one named step): checked while the toast shows and again on
+   *  click. Once false the button is disabled — it never undoes something else. */
+  valid?: () => boolean;
+  /** Tooltip / reason shown when `valid()` turns false. */
+  invalidReason?: string;
+}
 export interface ToastOptions {
   kind?: ToastKind;
   action?: ToastAction;
@@ -73,6 +82,15 @@ const mountListeners = new Set<() => void>();
 
 function ToastItem({ t }: { t: Toast }) {
   const [paused, setPaused] = useState(false);
+  const check = t.action?.valid;
+  const [actionOk, setActionOk] = useState(() => !check || check());
+  useEffect(() => {
+    if (!check) return;
+    const tick = () => setActionOk(check());
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [check]);
   const remaining = useRef(t.duration);
   useEffect(() => {
     if (!t.duration || paused) return;
@@ -96,7 +114,15 @@ function ToastItem({ t }: { t: Toast }) {
         <button
           type="button"
           className="cpdf-toast__action"
-          onClick={() => { dismissToast(t.id); t.action!.onClick(); }}
+          disabled={!actionOk}
+          aria-disabled={!actionOk}
+          title={!actionOk ? (t.action.invalidReason ?? 'Other changes were made since — use Undo (⌘Z) to step back') : undefined}
+          data-testid={t.testId ? `${t.testId}-action` : undefined}
+          onClick={() => {
+            if (t.action!.valid && !t.action!.valid()) { setActionOk(false); return; }
+            dismissToast(t.id);
+            t.action!.onClick();
+          }}
         >
           {t.action.label}
         </button>

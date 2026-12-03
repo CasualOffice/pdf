@@ -93,6 +93,9 @@ try {
   // The unsaved dot appears once the replaced document has mounted — wait for it.
   const dirty = await page.locator('.appbar__dirty, button:has-text("Download changes")').first().waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false);
   check(dirty, 'rotate: Replace in editor marks the document changed');
+  // UXD-15: the rotation is visible in the editor (portrait page → landscape).
+  const pg = await page.locator('.cpdf__page').first().boundingBox();
+  check(pg && pg.width > pg.height, `rotate: the editor shows the page rotated (${pg && Math.round(pg.width)}×${pg && Math.round(pg.height)})`);
 
   // ── Crop (auto-trim) ──────────────────────────────────────────────────────
   await openDoc('sample.pdf');

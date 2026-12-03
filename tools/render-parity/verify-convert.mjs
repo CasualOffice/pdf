@@ -106,9 +106,15 @@ try {
   await panel.getByTestId('convert-enable').waitFor();
   const enableText = await panel.getByTestId('convert-enable').textContent();
   assert(/desktop app/i.test(enableText) && /conversion server/i.test(enableText), 'no converter → explains desktop app + own server');
+  // UXD-17: end users see no developer setup (tokens, .env, repo paths).
+  assert(!/\.env|CONVERT_TOKEN|VITE_CONVERT_URL|services\/convert/.test(enableText), 'no developer setup text shown to end users');
+  assert(!(await panel.getByLabel('Server address').isVisible()), 'server settings start collapsed');
   assert(await page.getByText('Your own converter').count() === 1, 'hub badge says “Your own converter”, not “Runs on this device”');
 
-  // 2. Configure the server in Settings.
+  // 2. Configure the server in Settings (the collapsed admin section).
+  await panel.getByText('Admin: connect a server').click();
+  await panel.getByRole('button', { name: 'Save and connect' }).click();
+  assert(await panel.getByRole('alert').filter({ hasText: 'server address' }).count() === 1, 'saving with no address says what is missing');
   await panel.getByLabel('Server address').fill(`http://127.0.0.1:${svcPort}`);
   await panel.getByLabel('Access token').fill(TOKEN);
   await panel.getByRole('button', { name: 'Save and connect' }).click();

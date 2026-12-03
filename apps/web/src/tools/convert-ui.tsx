@@ -79,28 +79,28 @@ export function WhereItRuns({ backend }: { backend: ConvertBackend }) {
   );
 }
 
-/** Explains how to enable conversion; includes the server settings form. */
+/** Plain "this needs a converter" note for end users; server setup is tucked
+ *  away under a collapsed admin section (UXD-17 — no tokens / .env / repo paths
+ *  in front of people who just want to convert a file). */
 export function EnableConversion({ backends, what }: { backends: Backends; what: string }) {
   const d = backends.desktopStatus;
   const s = backends.serviceStatus;
   return (
     <div className="cv-enable" data-testid="convert-enable">
-      <p><strong>{what} needs a converter.</strong> Casual PDF never sends your files to a third party — conversion runs on your own machines. Choose one:</p>
-      <ol className="cv-enable__list">
-        <li>
-          <strong>The desktop app</strong> converts on this computer with LibreOffice.
-          {d.state === 'missing' && (
-            <> LibreOffice wasn’t found — <a href={d.downloadUrl ?? 'https://www.libreoffice.org/download/download-libreoffice/'} target="_blank" rel="noreferrer">download LibreOffice</a> (free), then reopen this tool.</>
-          )}
-          {d.state === 'no-command' && <> This desktop build doesn’t include local conversion yet — update the app, or use a server below.</>}
-          {d.state === 'ok' && <> It’s installed, but can’t do this particular conversion — use a server below.</>}
-        </li>
-        <li>
-          <strong>Your own conversion server</strong> (a Docker container next to your collaboration server — see <code>services/convert</code>).
-          {s.state === 'error' && <span className="cv-enable__err" role="alert"> {s.error.message}</span>}
-          <ServiceSettings onSaved={backends.reload} />
-        </li>
-      </ol>
+      <p>
+        <strong>{what} needs the Casual PDF desktop app or your organisation’s conversion server.</strong>{' '}
+        Your files are never sent to a third party.
+      </p>
+      {d.state === 'missing' && (
+        <p>The desktop app converts with LibreOffice, which wasn’t found on this computer — <a href={d.downloadUrl ?? 'https://www.libreoffice.org/download/download-libreoffice/'} target="_blank" rel="noreferrer">download LibreOffice</a> (free), then reopen this tool.</p>
+      )}
+      {d.state === 'no-command' && <p>This version of the desktop app can’t convert files yet — please update it.</p>}
+      {d.state === 'ok' && <p>The desktop app can’t do this particular conversion.</p>}
+      {s.state === 'error' && <p className="cv-enable__err" role="alert">Couldn’t reach the conversion server: {s.error.message}</p>}
+      <details className="cv-admin" open={s.state === 'error' || undefined}>
+        <summary>Admin: connect a server</summary>
+        <ServiceSettings onSaved={backends.reload} />
+      </details>
     </div>
   );
 }
@@ -110,20 +110,33 @@ export function ServiceSettings({ onSaved, compact }: { onSaved: () => void; com
   const [url, setUrl] = useState(initial.url);
   const [token, setToken] = useState(initial.token ?? '');
   const [open, setOpen] = useState(!compact);
+  const [err, setErr] = useState('');
   const urlRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (open && compact) urlRef.current?.focus(); }, [open, compact]);
   if (!open) {
     return <button type="button" className="cv-link" onClick={() => setOpen(true)}>Conversion server settings…</button>;
   }
   return (
-    <form className="cv-settings" onSubmit={(e) => { e.preventDefault(); saveServiceConfig({ url, token }); onSaved(); }}>
+    <form
+      className="cv-settings"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!url.trim()) { setErr('Enter the server address your administrator gave you.'); urlRef.current?.focus(); return; }
+        if (!/^https?:\/\//i.test(url.trim())) { setErr('The address should start with https:// (or http://).'); urlRef.current?.focus(); return; }
+        setErr('');
+        saveServiceConfig({ url, token });
+        onSaved();
+      }}
+    >
       <label>Server address
-        <input ref={urlRef} type="url" inputMode="url" placeholder="https://convert.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <input ref={urlRef} type="url" inputMode="url" placeholder="https://convert.example.com" value={url} aria-invalid={!!err || undefined} onChange={(e) => { setUrl(e.target.value); setErr(''); }} />
       </label>
       <label>Access token
-        <input type="password" autoComplete="off" placeholder="CONVERT_TOKEN from the server’s .env" value={token} onChange={(e) => setToken(e.target.value)} />
+        <input type="password" autoComplete="off" placeholder="From your administrator" value={token} onChange={(e) => setToken(e.target.value)} />
       </label>
-      <p className="cv-hint">Saved in this browser only. Your administrator can also build the editor with <code>VITE_CONVERT_URL</code>.</p>
+      {err && <p className="cv-enable__err" role="alert">{err}</p>}
+      <p className="cv-hint">Saved in this browser only.</p>
       <div className="tool-actions">
         {compact && <button type="button" className="signdlg__btn" onClick={() => setOpen(false)}>Cancel</button>}
         <button type="submit" className="signdlg__btn signdlg__btn--primary">Save and connect</button>

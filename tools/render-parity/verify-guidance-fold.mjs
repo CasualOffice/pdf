@@ -110,7 +110,7 @@ const FLOWS = [
     await panel.locator('.cpdf__tp-row', { hasText: 'Request e-signatures' }).click();
     const sw = p.getByRole('button', { name: /^Switch to (Edit|Suggest)$/ });
     if (await sw.first().isVisible().catch(() => false)) await sw.first().click();
-  }, primary: (p) => p.getByTestId('sign-request-submit') },
+  }, primary: (p) => p.getByTestId('sign-request-submit').or(p.getByTestId('sign-request-solo')) },
   { id: 'certify', desktop: true, open: (p) => palette(p, 'Certify with digital ID'), primary: (p) => p.getByRole('button', { name: 'Sign and download' }) },
   { id: 'restrict', desktop: true, open: (p) => palette(p, 'Restrict permissions'), primary: (p) => p.getByRole('button', { name: 'Protect & download' }) },
   { id: 'watermark', desktop: true, open: (p) => palette(p, 'Watermark & numbering'), primary: (p) => p.getByRole('button', { name: 'Apply', exact: true }) },

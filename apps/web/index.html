@@ -8,13 +8,16 @@
       is therefore not enforceable here). No inline/eval script: only same-origin
       modules + 'wasm-unsafe-eval' for PDFium / the Rust core / onnxruntime. Workers
       come from 'self' or blob: (EmbedPDF's engine worker). Network: jsdelivr (fonts),
-      Hugging Face (OCR models + their CDN redirects), Google Fonts (design-system CSS), the collab WebSocket, and the user-configured
-      conversion server (any https origin, or http on localhost).
+      Hugging Face (OCR models + their CDN redirects), the collab WebSocket, and the user-configured
+      conversion server (any https origin, or http on localhost). The deployed site sits
+      behind Cloudflare, which injects its Web Analytics beacon (cookieless page views):
+      static.cloudflareinsights.com is allowed so it doesn't raise a CSP error on every
+      load; Cloudflare already serves this page, so this adds no new party.
       See docs/SECURITY.md.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: blob: https://cdn.jsdelivr.net https://fonts.gstatic.com; connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co wss: ws://localhost:* ws://127.0.0.1:* https: http://localhost:* http://127.0.0.1:*; media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; manifest-src 'self'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob: https://cdn.jsdelivr.net; connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co wss: ws://localhost:* ws://127.0.0.1:* https: http://localhost:* http://127.0.0.1:*; media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; manifest-src 'self'"
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -23,9 +26,10 @@
     <meta name="theme-color" content="#5b6cff" />
     <meta
       name="description"
-      content="Casual PDF — a high-fidelity PDF viewer and editor with real-time co-editing, e-signing, and granular rights."
+      content="Open a PDF to edit, sign, redact, fill, OCR, split or compress it in your browser. Free and open source; your files stay on your device."
     />
-    <title>Casual PDF</title>
+    <link rel="canonical" href="https://pdf.casualoffice.org/app/" />
+    <title>Casual PDF editor: edit, sign and redact PDFs on your device</title>
   </head>
   <body class="cpdf-themed">
     <div id="root"></div>
