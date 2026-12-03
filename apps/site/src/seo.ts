@@ -39,6 +39,8 @@ export const KEYWORDS = [
   'PDF redaction',
   'OCR PDF',
   'make scanned PDF searchable',
+  'convert scanned PDF to editable',
+  'convert photo of document to PDF text',
   'annotate PDF',
   'fill PDF forms',
   'create fillable PDF form',
@@ -76,6 +78,7 @@ export const FEATURES = [
   'Built-in signature verifier (document integrity, signature validity, signer certificate)',
   'True redaction: marked text is removed from the file, not just covered',
   'On-device OCR (PaddleOCR) that adds a searchable text layer to scanned PDFs',
+  'Convert scanned PDFs and document photos into editable, born-digital PDFs: pages straightened, turned upright and ordered; text re-typeset with real wrapping; tables, lists, headings, signatures and logos kept',
   'Scan to PDF: capture pages with the camera or photos, automatic edge detection, perspective correction, document / grayscale / black & white filters, optional OCR',
   'Organize pages: reorder, rotate, delete, extract, insert/merge PDFs',
   'Tools hub: split (ranges, bookmarks, file size, pages in half), compress, PDF to JPG/PNG, images to PDF, rotate, crop, flatten, properties & metadata clean-up, compare two PDFs',
@@ -112,7 +115,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: 'Can it make a scanned PDF searchable?',
-    a: 'Yes. When you open a scanned document the editor offers to recognise its text. OCR runs in a background worker on your device and adds an invisible text layer, so you can search, select and copy while the page looks the same.',
+    a: 'Yes, and more. When you open a scanned document the editor offers to recognise its text, on your device. Make searchable adds an invisible text layer so the page looks the same; Convert to editable recreates it as a real digital document (upright, straightened pages, re-flowed text, tables and lists, signatures and logos as pictures), or keeps the scan\'s look with its words turned into editable text.',
   },
   {
     q: 'Can I scan paper documents with my phone or webcam?',

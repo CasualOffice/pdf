@@ -855,14 +855,17 @@ function Ocr() {
       <div className="wrap feature">
         <div className="feature__copy reveal">
           <span className="eyebrow eyebrow--dot">OCR PDF</span>
-          <h2 id="ocr-h">Scanned pages become searchable text.</h2>
+          <h2 id="ocr-h">Scans and photos become real documents.</h2>
           <p>
-            Open a scan and the editor notices that its pages have no text. One click recognises it, on your device, and adds
-            an invisible text layer: the page looks exactly the same, but now you can search, select and copy.
+            Open a scan or a phone photo of a page and the editor notices that it has no text. Convert it, on your device, into
+            a clean digital PDF: pages straightened and turned upright, text re-typeset with proper wrapping, headings, lists
+            and tables rebuilt, signatures and logos kept as pictures. Or keep the scan's look and make its words editable,
+            or just add an invisible searchable layer.
           </p>
           <Points
             items={[
-              [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with a Make searchable offer.'],
+              [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with Convert to editable and Make searchable offers.'],
+              [FileText, 'Recreate as digital', 'Perspective, rotation, skew and page order fixed; paragraphs re-flow; words the recogniser is unsure of are flagged for review.'],
               [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
               [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
               [Camera, 'Scan paper too', 'Scan to PDF uses your camera or photos, straightens each page and can make the result searchable in one step.'],

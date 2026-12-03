@@ -188,7 +188,7 @@ jobs:
           cp fixtures/sample.pdf ../../apps/web/dist/sample.pdf
           # PyMuPDF decodes CID→unicode for the char-level redaction test (the
           # naive extractor can't read embedded/CID fonts).
-          python3 -m pip install --quiet --break-system-packages pymupdf || python3 -m pip install --quiet pymupdf
+          python3 -m pip install --quiet --break-system-packages pymupdf pillow || python3 -m pip install --quiet pymupdf pillow
           fail=0
           for t in \
             verify-drive \
@@ -213,6 +213,7 @@ jobs:
             verify-tool-split \
             verify-keyboard \
             verify-ocr \
+            verify-scan-editable \
             verify-tool-images \
             verify-scan-to-pdf \
             verify-open-errors \

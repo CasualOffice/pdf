@@ -19,6 +19,8 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
   const dialogRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  // Keep the ref in step immediately, so a tool that clears busy and then closes works.
+  const setToolBusy = (b: boolean) => { busyRef.current = b; setBusy(b); };
 
   const leave = () => {
     abortRef.current.abort();
@@ -73,7 +75,7 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
         </div>
         {active ? (
           <div className="tools-hub__panel">
-            <active.Panel key={active.id} ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setBusy} input={input} />
+            <active.Panel key={active.id} ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setToolBusy} input={input} />
           </div>
         ) : (
           <div className="tools-hub__body">

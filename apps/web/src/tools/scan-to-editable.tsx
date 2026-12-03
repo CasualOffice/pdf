@@ -198,6 +198,7 @@ function ScanToEditablePanel({ ctx, signal, setBusy, input }: ToolPanelProps) {
       } else {
         ctx.replaceDocument(out);
         ctx.notify?.(summary, { kind: 'success' });
+        setBusy(false); // the hub won't close while a tool reports busy
         ctx.close();
       }
     } catch (e) {
@@ -323,7 +324,7 @@ function ScanToEditablePanel({ ctx, signal, setBusy, input }: ToolPanelProps) {
         <div className="pe-radios">
           <label className="pe-radio"><input type="radio" name="scanedit-scope" checked={scope === 'all'} onChange={() => setScope('all')} /> All pages{pageCount ? ` (${pageCount})` : ''}</label>
           <label className="pe-radio"><input type="radio" name="scanedit-scope" checked={scope === 'range'} onChange={() => setScope('range')} /> Pages</label>
-          <input className="pe-input pe-input--range" aria-label="Page range, for example 1-3, 5" placeholder="e.g. 1-3, 5" value={range} onChange={(e) => { setRange(e.target.value); setScope('range'); }} onFocus={() => setScope('range')} />
+          <input className="pe-input pe-input--range" aria-label="Page range, for example 1-3, 5" placeholder="e.g. 1-3, 5" value={range} onChange={(e) => { setRange(e.target.value); setScope(e.target.value.trim() ? 'range' : 'all'); }} />
         </div>
       </fieldset>
       <p className="pe-muted">Languages: detected automatically. Everything runs on this device; the recognizer (about 21 MB) downloads the first time.</p>
