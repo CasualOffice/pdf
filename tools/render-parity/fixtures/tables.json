@@ -1,0 +1,62 @@
+{
+  "invoice": [
+    [
+      "Item",
+      "Qty",
+      "Unit price",
+      "Amount"
+    ],
+    [
+      "Laser printer",
+      "2",
+      "240.00",
+      "480.00"
+    ],
+    [
+      "Annual maintenance plan for two printers",
+      "1",
+      "180.00",
+      "180.00"
+    ],
+    [
+      "Toner cartridge",
+      "6",
+      "35.50",
+      "213.00"
+    ],
+    [
+      "Delivery",
+      "1",
+      "15.00",
+      "15.00"
+    ]
+  ],
+  "invoiceAlign": [
+    "left",
+    "right",
+    "right",
+    "right"
+  ],
+  "contacts": [
+    [
+      "Name",
+      "Role",
+      "Office"
+    ],
+    [
+      "Maria Lopez",
+      "Director",
+      "Madrid"
+    ],
+    [
+      "Tom Becker",
+      "Accountant",
+      "Berlin"
+    ],
+    [
+      "Ana Silva",
+      "Support lead",
+      "Lisbon"
+    ]
+  ]
+}

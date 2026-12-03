@@ -121,17 +121,32 @@ export function columnInk(mask: ArrayLike<number>, W: number, H: number, y0 = 0,
 export function inkExtent(mask: ArrayLike<number>, W: number, H: number, x0: number, y0: number, x1: number, y1: number): { x0: number; y0: number; x1: number; y1: number } | null {
   const ax = Math.max(0, Math.floor(x0)), bx = Math.min(W, Math.ceil(x1));
   const ay = Math.max(0, Math.floor(y0)), by = Math.min(H, Math.ceil(y1));
-  let top = -1, bottom = -1, left = W, right = -1;
+  const count = new Array(Math.max(0, by - ay)).fill(0);
+  const lo = new Array(count.length).fill(W), hi = new Array(count.length).fill(-1);
   for (let y = ay; y < by; y++) {
     let n = 0, l = -1, r = -1;
     for (let x = ax; x < bx; x++) if (mask[y * W + x]) { n++; if (l < 0) l = x; r = x; }
     if (!n || n > 0.6 * (bx - ax)) continue;
-    if (top < 0) top = y;
-    bottom = y;
-    if (l < left) left = l;
-    if (r > right) right = r;
+    count[y - ay] = n; lo[y - ay] = l; hi[y - ay] = r;
   }
-  return top < 0 ? null : { x0: left, y0: top, x1: right + 1, y1: bottom + 1 };
+  // The line's own glyphs are the heaviest band of inked rows; a neighbour's
+  // descender / ascender tips poking into the box are a separate, light band.
+  const tol = Math.max(2, Math.round((by - ay) * 0.08));
+  let best: { a: number; b: number; ink: number } | null = null;
+  for (let y = 0; y < count.length;) {
+    if (!count[y]) { y++; continue; }
+    const a = y;
+    let b = y, ink = 0, gap = 0;
+    for (let k = y; k < count.length; k++) {
+      if (count[k]) { b = k; ink += count[k]; gap = 0; } else if (++gap > tol) break;
+    }
+    if (!best || ink > best.ink) best = { a, b, ink };
+    y = b + 1;
+  }
+  if (!best) return null;
+  let left = W, right = -1;
+  for (let k = best.a; k <= best.b; k++) if (count[k]) { if (lo[k] < left) left = lo[k]; if (hi[k] > right) right = hi[k]; }
+  return { x0: left, y0: ay + best.a, x1: right + 1, y1: ay + best.b + 1 };
 }
 
 /**

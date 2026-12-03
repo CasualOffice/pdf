@@ -52,6 +52,10 @@
       "types": "./src/ocr/convert.ts",
       "import": "./src/ocr/convert.ts"
     },
+    "./tools/extract-tables": {
+      "types": "./src/tools/extract-tables.ts",
+      "import": "./src/tools/extract-tables.ts"
+    },
     "./tools/split": {
       "types": "./src/tools/split.ts",
       "import": "./src/tools/split.ts"

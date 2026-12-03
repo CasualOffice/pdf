@@ -7,6 +7,7 @@ import { tool as pdfToImages } from './pdf-to-images';
 import { tool as imagesToPdf } from './images-to-pdf';
 import { tool as scanToPdf } from './scan-to-pdf';
 import { tool as scanToEditable } from './scan-to-editable';
+import { tool as extractTables } from './extract-tables';
 import { tool as rotate } from './rotate';
 import { tool as crop } from './crop';
 import { tool as flatten } from './flatten';
@@ -32,6 +33,7 @@ export const TOOLS: ToolDef[] = [
   imagesToPdf,
   scanToPdf,
   scanToEditable,
+  extractTables,
   rotate,
   crop,
   pageNumbers,
