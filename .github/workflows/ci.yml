@@ -204,6 +204,7 @@ jobs:
             verify-textedit-grouping \
             verify-textedit-mixed \
             verify-textedit-ocr \
+            verify-textedit-fidelity \
             verify-view-state \
             verify-overlays \
             verify-feedback \

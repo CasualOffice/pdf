@@ -69,8 +69,9 @@ import { initials, type Peer } from '../presence';
 import type { AnnotationData } from '../model';
 import type { PdfTextRun } from '../textedit-pdfium';
 import type { RunAnalysis } from '../textedit-analyze';
-import { isBold, normalizeSpans, sameStyle, spansText, toEditSpans, type EditSpan, type SpanStyle } from '../textedit-spans';
+import { isBold, normalizeSpans, sameStyle, spansText, styleKey, toEditSpans, type EditSpan, type SpanStyle } from '../textedit-spans';
 import { cssFace, faceAvailable } from '../textedit-fontface';
+import { decorationCss, editorTransform, matrixInfo, type Decoration } from '../textedit-geom';
 import { useScrollState, useViewStateContinuity } from './view-state';
 import { notify, dismissToast } from './toast';
 import { LinkDialog } from './LinkDialog';
@@ -624,6 +625,8 @@ async function flattenPageWithOverlay(
     pageHeightPt: number;
     spans: EditSpan[];
     bg: string; // CSS cover-box color (fallback when sampling fails)
+    /** The run's matrix (rotation / skew / Tz), applied about the origin. */
+    matrix?: [number, number, number, number, number, number];
   },
 ): Promise<Uint8Array> {
   const img = await createImageBitmap(blob);
@@ -646,16 +649,25 @@ async function flattenPageWithOverlay(
   ctx.fillRect(edit.x * W, edit.y * H, edit.w * W, edit.h * H);
   // Each span in its own face (the same one the inline editor showed).
   const k = H / edit.pageHeightPt;
-  let x = edit.originX * W;
+  ctx.save();
+  ctx.translate(edit.originX * W, edit.baselineY * H);
+  if (edit.matrix) {
+    const [a, b, c, d] = edit.matrix;
+    const vs = Math.hypot(c, d) || 1;
+    ctx.transform(a / vs, -b / vs, -c / vs, d / vs, 0, 0);
+  }
+  let x = 0;
   for (const s of edit.spans) {
     const f = cssFace(s.style);
     await f.ready;
     ctx.font = `${s.style.fontItalic ? 'italic ' : ''}${isBold(s.style) ? 'bold ' : ''}${s.style.fontSizePt * k}px ${f.family}`;
     ctx.fillStyle = s.style.color;
+    ctx.globalAlpha = s.style.opacity ?? 1;
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(s.text, x, edit.baselineY * H);
+    ctx.fillText(s.text, x, 0);
     x += ctx.measureText(s.text).width;
   }
+  ctx.restore();
   const out: Blob | null = await new Promise((res) => canvas.toBlob((b) => res(b), 'image/png'));
   if (!out) throw new Error('overlay: canvas encode failed (page too large?)');
   return new Uint8Array(await out.arrayBuffer());
@@ -771,12 +783,35 @@ function RunEditor({
     stylesRef.current.push(s);
     return stylesRef.current.length - 1;
   };
+  // Decorations (underline / strike / highlight) of each original span, by style:
+  // typed text inherits the span's decoration, as the commit stretches it.
+  const decoByStyle = useMemo(() => {
+    const out = new Map<string, Decoration[]>();
+    for (const sp of run.spans) {
+      const lo = sp.u0 ?? 0, hi = sp.u1 ?? 0;
+      const ds = (run.decorations ?? []).filter((d) => Math.min(d.u1, hi) - Math.max(d.u0, lo) > 0.5 * Math.min(hi - lo, d.u1 - d.u0));
+      if (ds.length) out.set(styleKey(sp), ds);
+    }
+    return out;
+  }, [run]);
+  const vscale = matrixInfo(run.matrix ?? [1, 0, 0, 1, 0, 0]).vscale;
   const cssOf = (s: SpanStyle) => {
     const f = cssFace(s);
+    const mode = (s.renderMode ?? 0) % 4;
+    let paint = `color:${s.color};`;
+    if (mode === 1 || mode === 2) {
+      const w = Math.max(0.5, (s.strokeWidth ?? 1) * scale);
+      paint = `color:${mode === 1 ? 'transparent' : s.color};-webkit-text-stroke:${w.toFixed(2)}px ${s.stroke ?? s.color};`;
+    }
+    const extra: string[] = [];
+    if (s.opacity != null && s.opacity < 1) extra.push(`opacity:${s.opacity}`);
+    if (s.tc) extra.push(`letter-spacing:${(s.tc * vscale * scale).toFixed(2)}px`);
+    if (s.tw) extra.push(`word-spacing:${(s.tw * vscale * scale).toFixed(2)}px`);
+    for (const [k, v] of Object.entries(decorationCss(decoByStyle.get(styleKey(s)) ?? [], scale))) extra.push(`${k}:${v}`);
     return {
       family: f.family,
       ready: f.ready,
-      css: `font-family:${f.family.replace(/"/g, "'")};font-weight:${isBold(s) ? 700 : 400};font-style:${s.fontItalic ? 'italic' : 'normal'};font-size:${(s.fontSizePt * scale).toFixed(2)}px;color:${s.color};`,
+      css: `font-family:${f.family.replace(/"/g, "'")};font-weight:${isBold(s) ? 700 : 400};font-style:${s.fontItalic ? 'italic' : 'normal'};font-size:${(s.fontSizePt * scale).toFixed(2)}px;${paint}${extra.join(';')}`,
     };
   };
   const render = (segs: Seg[]) => {
@@ -825,12 +860,16 @@ function RunEditor({
 
   // Baseline: the zero-size inline-block probe sits on the line's baseline; put
   // that exactly on the run's baseline (y-flipped PDF → CSS px).
+  const [probeTop, setProbeTop] = useState(0);
   const place = useCallback(() => {
     const probe = probeRef.current;
     if (!probe) return;
-    const baselinePx = (page.height - run.baseline) * scale;
+    // Upright: the run's baseline; rotated / skewed: its pen origin (the line is
+    // then turned about that point by the run's matrix).
+    const baselinePx = (page.height - (run.upright === false ? run.matrix[5] : run.baseline)) * scale;
+    setProbeTop(probe.offsetTop);
     setTop(baselinePx - probe.offsetTop);
-  }, [page.height, run.baseline, scale]);
+  }, [page.height, run.baseline, run.upright, run.matrix, scale]);
 
   // Zoom changed: re-size the spans in place (keeps what's been typed + the caret).
   const firstScaleRef = useRef(scale);
@@ -924,7 +963,12 @@ function RunEditor({
     if (!el) return;
     const off = selectionOffsets(el) ?? [0, 0];
     const segs = serialize();
-    const flip = (s: SpanStyle, on: boolean): SpanStyle => (kind === 'bold' ? { ...s, fontWeight: on ? 700 : 400 } : { ...s, fontItalic: on });
+    // A toggled face is no longer the document's embedded face (faceId) — unless
+    // it toggles back, when styleIndex finds the original style again.
+    const flip = (s: SpanStyle, on: boolean): SpanStyle => {
+      const { faceId: _drop, ...rest } = s;
+      return kind === 'bold' ? { ...rest, fontWeight: on ? 700 : 400 } : { ...rest, fontItalic: on };
+    };
     const has = (s: SpanStyle) => (kind === 'bold' ? isBold(s) : s.fontItalic);
     if (off[0] === off[1]) {
       // No selection: the NEXT typed text takes the toggled style.
@@ -998,7 +1042,8 @@ function RunEditor({
       }}
     />
   );
-  const x0 = run.spans[0]?.left ?? run.left;
+  const x0 = run.upright === false ? run.matrix[4] : (run.spans[0]?.left ?? run.left);
+  const xf = run.matrix ? editorTransform(run.matrix) : null;
   return (
     <>
       {cover}
@@ -1007,7 +1052,14 @@ function RunEditor({
         className={readOnly ? 'cpdf__textedit-line cpdf__textedit-line--static' : 'cpdf__textedit-line'}
         data-testid={readOnly ? 'textedit-pending' : undefined}
         aria-hidden={readOnly ? true : undefined}
-        style={{ left: x0 * scale, top: top ?? (page.height - run.top) * scale, visibility: top == null ? 'hidden' : undefined }}
+        data-transform={xf ?? undefined}
+        style={{
+          left: x0 * scale,
+          top: top ?? (page.height - run.top) * scale,
+          visibility: top == null ? 'hidden' : undefined,
+          // Rotation / skew / horizontal scaling of the run, about its baseline origin.
+          ...(xf ? { transform: xf, transformOrigin: `0px ${probeTop}px` } : {}),
+        }}
       >
         <span ref={probeRef} className="cpdf__textedit-probe" aria-hidden="true" />
         <span
@@ -1167,32 +1219,44 @@ function TextEditLayer({
   }, [editBusy]);
 
   // Read-back cache (per run, per bytes): erased background, colours, scan style.
-  const analysisRef = useRef(new Map<number, Promise<RunAnalysis | null>>());
-  useEffect(() => {
-    analysisRef.current = new Map();
-  }, [bytes]);
+  // Keyed by the run OBJECT: a run index survives a commit, its look (text,
+  // erased patch) does not — each listing makes new run objects.
+  const analysisRef = useRef(new WeakMap<PdfTextRun, Promise<RunAnalysis | null>>());
   const analyze = (r: PdfTextRun): Promise<RunAnalysis | null> => {
-    let p = analysisRef.current.get(r.index);
+    let p = analysisRef.current.get(r);
     if (!p && size) {
-      p = import('../textedit-analyze').then(({ analyzeRun }) => analyzeRun(bytes, pageIndex, r, size)).catch(() => null);
-      analysisRef.current.set(r.index, p);
+      const sz = size;
+      p = detailOf(r).then((dr) => import('../textedit-analyze').then(({ analyzeRun }) => analyzeRun(bytes, pageIndex, dr, sz))).catch(() => null);
+      analysisRef.current.set(r, p);
     }
     return p ?? Promise.resolve(null);
+  };
+  // The opened run's text state (Tc / Tw) and decorations — read per run on
+  // demand, not for the whole page (dense pages would make listing slow).
+  const detailRef = useRef(new WeakMap<PdfTextRun, Promise<PdfTextRun>>());
+  const detailOf = (r: PdfTextRun): Promise<PdfTextRun> => {
+    if (r.invisible) return Promise.resolve(r);
+    let p = detailRef.current.get(r);
+    if (!p) {
+      p = import('../textedit-pdfium').then(({ readRunDetail }) => readRunDetail(bytes, pageIndex, r)).catch(() => r);
+      detailRef.current.set(r, p);
+    }
+    return p;
   };
 
   const open = (r: PdfTextRun, point?: { x: number; y: number }) => {
     activeKeyRef.current = r.index;
     setActive({ run: r, analysis: null, point, ready: false });
     let settled = false;
-    const show = (a: RunAnalysis | null) => {
+    const show = (a: RunAnalysis | null, run: PdfTextRun = r) => {
       if (settled || activeKeyRef.current !== r.index) return;
       settled = true;
-      setActive({ run: a?.run ?? r, analysis: a, point, ready: true });
+      setActive({ run: a?.run ?? run, analysis: a, point, ready: true });
     };
-    void analyze(r).then(show);
+    void analyze(r).then((a) => show(a));
     // A scanned line needs its read-back (its style IS the pixels); a normal run
     // can open with a plain cover if the read-back is slow.
-    if (!r.invisible) window.setTimeout(() => show(null), 1200);
+    if (!r.invisible) window.setTimeout(() => void detailOf(r).then((dr) => show(null, dr)), 1200);
   };
   const close = () => { activeKeyRef.current = null; setActive(null); };
 
@@ -1217,11 +1281,25 @@ function TextEditLayer({
       .then((r) => {
         if (!cancelled) {
           // Symbol / icon / emoji runs are left untouched (never rewritten).
-          setRuns(r.filter((x) => x.editable));
+          const editable = r.filter((x) => x.editable);
+          setRuns(editable);
           if (!firstRunsDoneRef.current) {
             firstRunsDoneRef.current = true;
             onReady?.();
           }
+          // The document's own embedded faces, rebuilt as web fonts, so the
+          // editor types in the REAL typeface (spans gain a faceId once loaded).
+          void (async () => {
+            const [{ pageWebFonts }, { registerEmbeddedFace }] = await Promise.all([import('../textedit-pdfium'), import('../textedit-fontface')]);
+            const faces = await pageWebFonts(bytes, pageIndex);
+            const ids: Record<string, string> = {};
+            for (const [key, f] of Object.entries(faces)) {
+              const id = await registerEmbeddedFace(f.id, f.bytes, f.weight, f.italic);
+              if (id) ids[key] = id;
+            }
+            if (cancelled || !Object.keys(ids).length) return;
+            setRuns(editable.map((x) => ({ ...x, spans: x.spans.map((sp) => (sp.fontKey && ids[sp.fontKey] ? { ...sp, faceId: ids[sp.fontKey] } : sp)) })));
+          })().catch(() => { /* the matched face is the fallback */ });
         }
       })
       .catch(() => !cancelled && setRuns([]));
@@ -1237,13 +1315,24 @@ function TextEditLayer({
     );
   }
 
-  const boxStyle = (r: PdfTextRun): React.CSSProperties => ({
-    left: `${(r.left / size.width) * 100}%`,
-    top: `${((size.height - r.top) / size.height) * 100}%`,
-    width: `${((r.right - r.left) / size.width) * 100}%`,
-    height: `${((r.top - r.bottom) / size.height) * 100}%`,
-  });
   const scale = pagePxH && size.height ? pagePxH / size.height : 0;
+  const boxStyle = (r: PdfTextRun): React.CSSProperties =>
+    r.upright === false && scale > 0
+      ? {
+          // Rotated / skewed run: its own frame, turned about the pen origin.
+          left: r.matrix[4] * scale,
+          top: (size.height - r.matrix[5]) * scale,
+          width: (r.u1 - r.u0) * scale,
+          height: (r.v1 - r.v0) * scale,
+          transformOrigin: '0 0',
+          transform: `rotate(${-matrixInfo(r.matrix).angle}deg) translate(${r.u0 * scale}px, ${-r.v1 * scale}px)`,
+        }
+      : {
+          left: `${(r.left / size.width) * 100}%`,
+          top: `${((size.height - r.top) / size.height) * 100}%`,
+          width: `${((r.right - r.left) / size.width) * 100}%`,
+          height: `${((r.top - r.bottom) / size.height) * 100}%`,
+        };
 
   // Tab order: top-to-bottom, then left-to-right (reading order).
   const sortedRuns = [...runs].sort((a, b) => {
@@ -5549,6 +5638,7 @@ export function Viewer({
       let out: Uint8Array;
       let substituted = false;
       let residual = false;
+      let glyphNote: string | null = null;
       // Scanned (OCR) lines always replace what is seen; Overlay / Secure apply to real text.
       const bake = overlayModeRef.current && overlayBakeRef.current && !run.invisible;
       if (bake && renderCap && size) {
@@ -5563,8 +5653,9 @@ export function Viewer({
           y: (size.height - run.top - pad) / size.height,
           w: (run.right - run.left + pad * 2) / size.width,
           h: (run.top - run.bottom + pad * 2) / size.height,
-          originX: (run.spans[0]?.left ?? run.left) / size.width,
-          baselineY: (size.height - run.baseline) / size.height,
+          originX: (run.upright === false ? run.matrix[4] : (run.spans[0]?.left ?? run.left)) / size.width,
+          baselineY: (size.height - (run.upright === false ? run.matrix[5] : run.baseline)) / size.height,
+          matrix: run.matrix,
           pageHeightPt: size.height,
           spans,
           bg: analysis ? `rgb(${analysis.bg.join(',')})` : 'white',
@@ -5588,13 +5679,20 @@ export function Viewer({
           patch: run.invisible && analysis ? { png: analysis.patch.png, rect: analysis.patch.rect } : undefined,
           resolveFont: async (style, text) => {
             const rf = await resolveEditFont(style.fontBaseName, style.fontWeight, style.fontItalic, text, firstUnencodable(text) != null);
-            return rf ? { bytes: rf.bytes, preserved: rf.typefacePreserved } : null;
+            return rf ? { bytes: rf.bytes, preserved: rf.typefacePreserved, name: rf.name } : null;
           },
         });
         if (r.unchanged) return;
         out = r.bytes;
         substituted = r.substituted;
         residual = r.residual;
+        // Say exactly which characters the document's own font couldn't draw.
+        const fb = (r.fallbacks ?? []).filter((f) => f.missing.length && f.quality !== 'same');
+        if (fb.length) {
+          glyphNote = fb
+            .map((f) => `“${f.font}” is embedded without ${f.missing.map((c) => `“${c}”`).join(', ')}, so ${f.missing.length > 1 ? 'those characters use' : 'that character uses'} ${f.used}${f.quality === 'match' ? ' (a matching face)' : ' (a substitute)'}. The rest keeps the original font.`)
+            .join(' ');
+        }
       }
       await acceptEditBytes(pageIndex, out);
       // Be honest about what an edit did. Residual (original still in the file)
@@ -5606,9 +5704,11 @@ export function Viewer({
             ? 'Secure edit applied — the original text was removed and this page is now a flattened image (its text is no longer selectable).'
             : residual
               ? 'The original text may still be present in the file. Text edit does not securely remove content — use Redaction, or the Secure toggle.'
-              : substituted
-                ? 'This font isn’t available, so the changed words use a close standard font. Edits don’t reflow the paragraph.'
-                : null,
+              : glyphNote
+                ? glyphNote
+                : substituted
+                  ? 'This font isn’t available, so the changed words use a close standard font. Edits don’t reflow the paragraph.'
+                  : null,
       );
       onEdited?.();
     } catch (e) {
