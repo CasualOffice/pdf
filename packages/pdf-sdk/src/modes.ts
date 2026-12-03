@@ -289,6 +289,14 @@ export interface CasualPdfProps {
   headerEnd?: ReactNode;
   /** Task tab to open on (e.g. a welcome-screen "Sign a PDF" shortcut). */
   initialTask?: TaskId;
+  /** Editor command id (see `CasualPdfApi.getCommands`, incl. `host-<action id>`)
+   *  to run ONCE, as soon as the first document is ready — e.g. a deep link
+   *  `?tool=ocr` → `'ocr'`, or a host tools-hub action → `'host-tool-split'`. */
+  initialCommand?: string;
+  /** Called once per mount after `initialTask` / `initialCommand` were applied,
+   *  so the host can clear a one-shot start request (a later remount — a new
+   *  version of the document — must not re-run it). */
+  onStarted?: () => void;
   /** Host-rendered "Ask AI" panel — shown as a tab of the editor's right panel. */
   aiPanel?: ReactNode;
   /** Lets an open-failure screen offer "Open another file" (host file picker). */

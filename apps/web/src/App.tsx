@@ -13,6 +13,7 @@ import { SignDialog } from './SignDialog';
 import { SignatureInfoDialog } from './SignatureInfoDialog';
 import { PageFurnitureDialog } from './PageFurnitureDialog';
 import { ToolsHub } from './tools/ToolsHub';
+import { resolveDeepLink, deepLinkWrites, type DeepLink } from './deeplink';
 import { TOOLS } from './tools/registry';
 import { toolSession } from './tools/session';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
@@ -169,8 +170,21 @@ function printInFrame(url: string): Promise<void> {
  * view bar and panels live inside the
  * @casualoffice/pdf viewer. Open/Download/Print + theme are host concerns here.
  */
+/** `?tool=<id>` deep link (SEO landing-page CTAs), read once at start-up. */
+function initialDeepLink(): DeepLink | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return resolveDeepLink(new URL(window.location.href).searchParams.get('tool'));
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
-  const [mode, setMode] = useState<Mode>('view');
+  // A deep link that hasn't been carried out yet; cleared once it has (so a
+  // later remount / file open doesn't re-run it).
+  const [deepLink, setDeepLink] = useState<DeepLink | null>(initialDeepLink);
+  const [mode, setMode] = useState<Mode>(() => (deepLink && deepLinkWrites(deepLink) ? 'edit' : 'view'));
   const [src, setSrc] = useState<string | null>(initialSrc);
   // What the VIEWER is mounted from. Normally follows `src`; an in-place update
   // (the editor already shows the new bytes — e.g. leaving text editing) moves
@@ -220,7 +234,11 @@ export function App() {
   const api = useRef<CasualPdfApi | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   // Task a welcome-screen shortcut asked for; the next opened file starts in it.
-  const [startTask, setStartTask] = useState<TaskId | undefined>(undefined);
+  const [startTask, setStartTask] = useState<TaskId | undefined>(() => deepLink?.task);
+  // Deep link → the editor command to run once the PDF is ready: an editor
+  // tool, or a tools-hub tool that needs the document (the hub's host action).
+  const startCommand = deepLink?.command ?? (deepLink?.hub && deepLink.needsDocument ? `host-tool-${deepLink.hub}` : undefined);
+  const mergeFilesRef = useRef<HTMLInputElement>(null);
   // Live co-editing opt-in: enable when a collab server is configured AND the URL
   // carries a `?room=`. The share token (→ role, server-enforced) rides `?share=`.
   // The Yjs endpoint is `/yjs` on the collab server.
@@ -572,7 +590,8 @@ export function App() {
     setSrc(url);
     setTitle(file.name.replace(/\.pdf$/i, ''));
     setDirty(false);
-    setMode('view');
+    // A pending start task / deep link opens the file straight into its tool.
+    setMode((startTask && startTask !== 'read') || (deepLink && deepLinkWrites(deepLink)) ? 'edit' : 'view');
   };
   // Print with options: the dialog's choice → a print-ready PDF built on the
   // device (pdf-lib, `@casualoffice/pdf/tools/print`) → the browser's print
@@ -780,6 +799,59 @@ export function App() {
       setRestrictBusy(false);
     }
   };
+
+  // Merge deep link (`?tool=merge`), no document yet: pick several PDFs at once
+  // and open them combined, in the order picked (Organize reorders pages after).
+  const mergeFiles = async (files: File[]) => {
+    const pdfs = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+    if (!pdfs.length) return;
+    setDeepLink(null);
+    if (pdfs.length === 1) {
+      openFromFile(pdfs[0]);
+      notify('Opened one PDF. Add more with Pages → Insert PDF…');
+      return;
+    }
+    setBusyMsg(`Merging ${pdfs.length} PDFs…`);
+    try {
+      const { mergePdfs, countPages } = await import('@casualoffice/pdf/merge');
+      let out: Uint8Array = new Uint8Array(await pdfs[0].arrayBuffer());
+      for (const f of pdfs.slice(1)) out = await mergePdfs(out, new Uint8Array(await f.arrayBuffer()));
+      const pages = await countPages(out);
+      const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+      openFromFile(new File([buffer], 'merged.pdf', { type: 'application/pdf' }));
+      setDirty(true); // not saved anywhere yet
+      notify(`Merged ${pdfs.length} PDFs into one ${pages}-page document. Download to save it.`, { testId: 'merge-done' });
+    } catch {
+      alert('Could not merge these PDFs. One of them may be damaged or password-protected — unlock it first.');
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+  // Deep links that act right away: tools that need no document open now; with a
+  // document already open, "merge" asks for the PDF to add and "fill-form" says how.
+  useEffect(() => {
+    if (!deepLink) return;
+    if (deepLink.hub && !deepLink.needsDocument) {
+      setToolsHub(deepLink.hub);
+      setDeepLink(null);
+    } else if (deepLink.special === 'merge' && src) {
+      setDeepLink(null);
+      notify('Choose the PDF to add to this one.', { action: { label: 'Choose PDF…', onClick: () => insertFileRef.current?.click() } });
+    } else if (deepLink.special === 'fill-form' && src) {
+      setDeepLink(null);
+      setStartTask(undefined);
+      notify('Click a field on the page to fill it in. Download saves your answers into the PDF.', { testId: 'fill-form-hint' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLink, src]);
+  // Once the link has done its job, drop `?tool=` so a reload doesn't redo it.
+  useEffect(() => {
+    if (deepLink || startTask) return;
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has('tool')) return;
+    u.searchParams.delete('tool');
+    window.history.replaceState(null, '', u.toString());
+  }, [deepLink, startTask]);
 
   const insertPdf = async (file: File) => {
     if (!src) return;
@@ -1265,10 +1337,24 @@ export function App() {
         type="file"
         accept="application/pdf,.pdf"
         hidden
+        data-testid="open-file-input"
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) openFromFile(f);
           e.target.value = '';
+        }}
+      />
+      <input
+        ref={mergeFilesRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        hidden
+        data-testid="merge-files-input"
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = '';
+          void mergeFiles(files);
         }}
       />
       <input
@@ -1334,6 +1420,8 @@ export function App() {
               role={role}
               actions={taskActions}
               initialTask={startTask}
+              initialCommand={startCommand}
+              onStarted={() => { setStartTask(undefined); setDeepLink(null); }}
               headerStart={headerStart}
               headerTitle={headerTitle}
               headerEnd={headerEnd}
@@ -1359,6 +1447,25 @@ export function App() {
               <h1 className="welcome__title">Casual PDF</h1>
               <p className="welcome__sub">High-fidelity PDF viewer &amp; editor</p>
             </div>
+            {deepLink && (deepLink.needsDocument || deepLink.special === 'merge') && (
+              <div className="welcome__deeplink" role="status" data-testid="deeplink-prompt">
+                <span className="welcome__deeplink-text">
+                  <strong>{deepLink.label}</strong>
+                  {deepLink.special === 'merge'
+                    ? ' — choose two or more PDFs. They are combined in the order you pick them, on this device.'
+                    : ' — open a PDF to start. It opens straight in this tool, on this device.'}
+                </span>
+                {deepLink.special === 'merge' ? (
+                  <button type="button" className="welcome__btn welcome__btn--primary" onClick={() => mergeFilesRef.current?.click()}>
+                    Choose PDFs to merge
+                  </button>
+                ) : (
+                  <button type="button" className="welcome__deeplink-dismiss" onClick={() => { setDeepLink(null); setStartTask(undefined); }}>
+                    Not now
+                  </button>
+                )}
+              </div>
+            )}
             <div className="welcome__dropzone" role="button" tabIndex={0} aria-label="Open PDF — click or drop a file"
               onClick={() => fileRef.current?.click()}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}>
@@ -1384,6 +1491,7 @@ export function App() {
                   type="button"
                   className="welcome__task"
                   onClick={() => {
+                    setDeepLink(null);
                     setStartTask(t.task);
                     if (t.task !== 'read') setMode('edit');
                     fileRef.current?.click();

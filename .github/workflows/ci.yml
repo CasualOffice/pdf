@@ -146,6 +146,10 @@ jobs:
         run: python3 -m pip install --quiet --break-system-packages pymupdf || python3 -m pip install --quiet pymupdf
       - name: Unit suite (ai + mcp)
         run: pnpm test:unit
+      - name: Marketing site (build + SEO checks over the generated pages)
+        run: |
+          pnpm build:site
+          pnpm -C apps/site test
       - name: MCP production bin over stdio (built, plain node)
         run: |
           pnpm -C packages/pdf-sdk build:mcp
@@ -176,6 +180,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build web app
         run: pnpm -C apps/web build
+      - name: Build site (verify-tool-deeplinks reads its tool-page CTAs)
+        run: pnpm build:site
       - name: Install harness deps + Chromium
         working-directory: tools/render-parity
         run: |
@@ -241,6 +247,8 @@ jobs:
             verify-stamps-shapes \
             verify-phone-read-print \
             verify-guidance-fold \
+            verify-tool-deeplinks \
+            verify-site-a11y \
             verify-perf; do
             echo "::group::$t"
             node "$t.mjs" || { echo "::error::$t failed"; fail=1; }
