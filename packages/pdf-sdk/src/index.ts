@@ -10,6 +10,7 @@ export type { IllustrationName, DemoName } from './ui/illustrations';
 export { Guide, EmptyState, markGuideDone, guideSeen } from './ui/guide';
 export type { ModalDialogOptions } from './ui/use-dialog';
 export { ConfirmDialog } from './ui/ConfirmDialog';
+export { keyLabel, isApplePlatform } from './ui/platform';
 export { notify, dismissToast, Toaster } from './ui/toast';
 export type { Notify, ToastOptions, ToastKind, ToastAction } from './ui/toast';
 export type { IconName } from './ui/icons';

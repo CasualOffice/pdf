@@ -16,6 +16,8 @@
  * never are. Touch: not shown (no hover; the native title isn't either).
  */
 
+import { keyLabel } from '@casualoffice/pdf';
+
 const SHOW_DELAY = 450; // ms before the first tooltip
 const WARM_MS = 400; // moving between controls within this window shows instantly
 const GAP = 6; // px between control and bubble
@@ -94,7 +96,7 @@ function show(el: HTMLElement) {
   owner = el;
   park(el);
   const b = bubble();
-  b.textContent = text;
+  b.textContent = keyLabel(text);
   b.hidden = false;
   place(el, b);
 }
