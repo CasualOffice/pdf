@@ -941,6 +941,37 @@ export function App() {
     certify: { id: 'certify', label: 'Certify with digital ID…', group: 'Sign & protect', icon: 'shield', title: 'Sign with a digital ID (PKCS#7) — any later change shows as tampered', disabled: !src, onSelect: () => setCertSigning(true) },
     restrict: { id: 'restrict', label: 'Restrict permissions…', group: 'Protect', icon: 'lock', title: 'Restrict printing, copying or editing (downloads a protected copy)', disabled: !src, onSelect: () => setRestricting(true) },
   } satisfies Record<string, Omit<TaskAction, 'task'>>;
+  // Desktop native menu (apps/desktop, macOS menu bar): the shell dispatches a
+  // DOM `deskapp:menu` { command } event; map it onto the same host commands /
+  // editor commands the in-window menus use. Ref so the listener sees fresh state.
+  const menuCommandRef = useRef<(command: string) => void>(() => {});
+  menuCommandRef.current = (command) => {
+    const host = (hostCmd as Record<string, { disabled?: boolean; onSelect: () => void }>)[command];
+    if (host) { if (!host.disabled) host.onSelect(); return; }
+    const el = document.activeElement as HTMLElement | null;
+    const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+    if (command === 'undo' || command === 'redo') {
+      // The native menu consumes ⌘Z, so text fields get their own undo here.
+      if (typing) { document.execCommand(command); return; }
+      if (command === 'undo') {
+        if (api.current?.canUndo()) api.current.undo();
+        else if (undoStack.current.length > 0) void versionUndo();
+      } else if (api.current?.canRedo()) api.current.redo();
+      else if (redoStack.current.length > 0) void versionRedo();
+      return;
+    }
+    if (command === 'find') { api.current?.openSearch(); return; }
+    api.current?.runCommand(command);
+  };
+  useEffect(() => {
+    if (!desktop) return;
+    const onMenu = (e: Event) => {
+      const command = (e as CustomEvent<{ command?: string }>).detail?.command;
+      if (command) menuCommandRef.current(command);
+    };
+    window.addEventListener('deskapp:menu', onMenu);
+    return () => window.removeEventListener('deskapp:menu', onMenu);
+  }, [desktop]);
   const taskActions: TaskAction[] = [
     { task: 'read', ...hostCmd.open },
     { task: 'read', ...hostCmd.download },
