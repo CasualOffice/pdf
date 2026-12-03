@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Copyright 2026 CasualOffice */
+
+/* Tool landing pages (/<slug>/) and the /tools/ index — built from the family's
+ * tokens and patterns (hero, sec-head, limits, faq, closing); only what's new lives here. */
+
+/* Hero: copy left, the tool's drawing right. */
+.tool-hero { padding-block: clamp(2rem, 1rem + 3vw, 4rem) clamp(2rem, 1rem + 3vw, 3.5rem); }
+.tool-hero__grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: clamp(1.5rem, 1rem + 3vw, 4rem); align-items: center; }
+.tool-hero .hero-copy { justify-items: start; text-align: left; margin: 0; max-width: 40rem; gap: 1.125rem; }
+.tool-hero h1 { font-size: clamp(2rem, 1.4rem + 2vw, 3.25rem); }
+.tool-hero .lede { margin: 0; }
+.tool-hero .cta-row { justify-content: flex-start; margin-top: 0.25rem; }
+.tool-hero .hero-meta { justify-content: flex-start; }
+.tool-hero__art { min-height: 15rem; justify-content: center; padding: 1.5rem; }
+.tool-hero__art .il { margin-top: 0; padding-top: 0; }
+@media (max-width: 56em) { .tool-hero__grid { grid-template-columns: minmax(0, 1fr); } .tool-hero__art { min-height: 0; } }
+
+/* Breadcrumb */
+.crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--os-muted); }
+.crumbs li { display: inline-flex; align-items: center; gap: 0.25rem; }
+.crumbs a { color: var(--os-text-2); text-decoration: underline; text-decoration-color: var(--os-border-strong); text-underline-offset: 0.2em; }
+.crumbs a:hover { color: var(--os-accent); }
+.crumbs [aria-current] { color: var(--os-text); font-weight: 550; }
+
+/* How-to steps */
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; counter-reset: none; }
+.steps li { display: grid; gap: 0.5rem; align-content: start; padding: 1.25rem 1.375rem; border-radius: var(--r-card); background: var(--os-bg); box-shadow: 0 0 0 1px var(--os-border); }
+.steps__n { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--os-accent-soft); color: var(--os-accent); font-weight: 650; font-size: 0.9375rem; }
+.steps strong { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
+.steps span:not(.steps__n) { color: var(--os-text-2); font-size: 0.9375rem; line-height: 1.55; }
+@media (max-width: 48em) { .steps { grid-template-columns: minmax(0, 1fr); } }
+
+/* What it does + privacy */
+.tool-duo { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: clamp(1.5rem, 1rem + 3vw, 3.5rem); align-items: start; }
+.tool-duo h2 { font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem); font-weight: 620; letter-spacing: -0.025em; margin-bottom: 1rem; }
+.checks { display: grid; gap: 0.625rem; margin: 0; padding: 0; list-style: none; }
+.checks li { display: flex; gap: 0.625rem; align-items: flex-start; color: var(--os-text-2); font-size: 0.9375rem; line-height: 1.5; }
+.checks .i { flex: none; margin-top: 0.2rem; color: var(--os-st-done); }
+.privacy-card { padding: 1.375rem 1.5rem; border-radius: var(--r-card); background: var(--os-bg); box-shadow: 0 0 0 1px var(--os-border); border-left: 3px solid var(--os-st-done); }
+.privacy-card h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; }
+.privacy-card h2 .i { color: var(--os-st-done); }
+.privacy-card p { color: var(--os-text-2); font-size: 0.9375rem; line-height: 1.6; }
+.privacy-card a { color: var(--os-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+@media (max-width: 48em) { .tool-duo { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tool cards (related tools, /tools/ index) */
+.tool-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.tool-card a { display: flex; gap: 0.875rem; align-items: flex-start; height: 100%; padding: 1rem 1.125rem; border-radius: var(--r-card); background: var(--os-bg); box-shadow: 0 0 0 1px var(--os-border); color: inherit; text-decoration: none; transition: box-shadow var(--os-dur-fast) var(--os-ease), transform var(--os-dur-fast) var(--os-ease); }
+.tool-card a:hover { box-shadow: 0 0 0 1px var(--os-accent), var(--lift); }
+.tool-card a:focus-visible { outline: var(--os-focus-width, 2px) solid var(--os-focus); outline-offset: 2px; }
+.tool-card__ic { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 0.625rem; background: var(--os-accent-soft); color: var(--os-accent); }
+.tool-card__txt { display: grid; gap: 0.25rem; min-width: 0; }
+.tool-card__txt b { font-weight: 600; font-size: 0.9875rem; }
+.tool-card__txt span { color: var(--os-muted); font-size: 0.875rem; line-height: 1.45; }
+
+/* Home: tool names in the Tools section are links. */
+.services b a, .cell h3 a { color: inherit; text-decoration: underline; text-decoration-color: var(--os-border-strong); text-underline-offset: 0.2em; }
+.services b a:hover, .cell h3 a:hover { color: var(--os-accent); text-decoration-color: currentColor; }
+
+/* ── Tool illustrations: page → tool → result ──────────────────────────────────── */
+.il-tool { display: flex; align-items: center; justify-content: center; gap: clamp(0.75rem, 0.25rem + 2vw, 1.75rem); padding-block: 1rem; flex-wrap: nowrap; }
+.il-sheet {
+  position: relative; display: grid; gap: 0.3rem; align-content: start; width: 5.5rem; aspect-ratio: 0.77; padding: 0.625rem; border-radius: 0.3rem; flex: none;
+  background: var(--os-bg); box-shadow: 0 0 0 1px var(--il-line), 0.2rem 0.2rem 0 var(--os-illus-shadow); overflow: hidden;
+}
+.il-sheet .ln.w4 { width: 40%; } .il-sheet .ln.w5 { width: 50%; }
+.il-tool .il-type { font: 600 0.625rem/1.2 var(--os-font-mono); color: var(--os-text-2); white-space: nowrap; }
+.il-tool .il-type ins { text-decoration: none; color: var(--os-accent); background: var(--os-accent-soft); border-radius: 0.15rem; padding: 0 0.1rem; }
+.il-caret { display: inline-block; width: 1px; height: 0.8em; margin-left: 1px; vertical-align: -0.1em; background: var(--os-accent); }
+.il-type--sel { background: color-mix(in srgb, var(--os-accent) 22%, transparent); border-radius: 0.15rem; justify-self: start; padding: 0 0.15rem; }
+.il-hl { background: color-mix(in srgb, #facc15 60%, var(--os-bg)) !important; height: 0.5rem !important; }
+.il-pin { position: absolute; right: 0.35rem; bottom: 0.4rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 0.35rem 0.35rem 0.35rem 0.1rem; background: var(--os-accent-fill); color: var(--os-on-accent); }
+.il-field { display: block; height: 0.9rem; border-radius: 0.15rem; box-shadow: 0 0 0 1px var(--il-line); background: var(--os-surface); font: 500 0.5rem/0.9rem var(--os-font-mono); color: var(--os-text); padding-inline: 0.2rem; white-space: nowrap; overflow: hidden; }
+.il-field--new { background: var(--os-accent-soft); box-shadow: none; outline: 1px dashed var(--os-accent); }
+.il-field--flat { background: transparent; box-shadow: none; padding: 0; }
+.il-check { display: block; width: 0.75rem; height: 0.75rem; border-radius: 0.15rem; box-shadow: 0 0 0 1px var(--il-line); }
+.il-check.is-on { background: var(--os-accent-fill); box-shadow: none; }
+.il-check--new { outline: 1px dashed var(--os-accent); box-shadow: none; background: var(--os-accent-soft); }
+.il-wm { position: absolute; inset: 0; display: grid; place-items: center; transform: rotate(-35deg); font: 800 1rem/1 var(--os-font); letter-spacing: 0.08em; color: color-mix(in srgb, var(--os-danger) 45%, transparent); }
+.il-num { position: absolute; left: 0; right: 0; bottom: 0.35rem; text-align: center; font: 600 0.5rem/1 var(--os-font-mono); color: var(--os-accent); }
+.il-cropbox { position: absolute; inset: 18% 14% 22% 12%; outline: 1.5px dashed var(--os-accent); box-shadow: 0 0 0 999px color-mix(in srgb, var(--os-text) 14%, transparent); }
+.il-chip { display: inline-flex; align-items: center; gap: 0.2rem; justify-self: start; margin-top: 0.2rem; padding: 0.15rem 0.3rem; border-radius: 0.3rem; background: var(--os-accent-soft); color: var(--os-accent); font: 600 0.5rem/1 var(--os-font-mono); }
+.il-sig { width: 100%; height: auto; margin-top: 0.4rem; }
+.il-sig path { fill: none; stroke: var(--os-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.il-sigline { display: block; height: 1px; background: var(--il-line); }
+.il-redline { display: flex; gap: 0.2rem; align-items: center; }
+.il-redline .ln { flex: none; }
+.il-bar { display: block; flex: 1; height: 0.45rem; background: #09090b; border-radius: 0.05rem; }
+.il-bar--short { width: 55%; flex: none; }
+:root[data-theme="dark"] .il-bar { background: #000; box-shadow: 0 0 0 1px var(--os-border-strong); }
+.il-badge { position: absolute; right: -0.1rem; bottom: -0.1rem; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.5rem 0 0 0; background: var(--os-accent-fill); color: var(--os-on-accent); }
+.il-badge--open { background: var(--os-st-done); }
+.il-badge--muted { background: var(--os-surface-2, var(--os-surface)); color: var(--os-muted); box-shadow: 0 0 0 1px var(--il-line); }
+.il-meta { display: grid; gap: 0.2rem; font: 500 0.45rem/1.2 var(--os-font-mono); color: var(--os-muted); }
+.il-meta s { text-decoration-color: var(--os-danger); }
+.il-stack--b .il-page { color: var(--os-accent); }
+.il-stack--merged .il-page, .il-stack--alt .il-page:nth-child(even) { box-shadow: 0 0 0 1.5px var(--os-accent), 0.2rem 0.2rem 0 var(--os-illus-shadow); color: var(--os-accent); }
+.il-stack--merged .il-page:nth-child(-n + 2) { box-shadow: 0 0 0 1px var(--il-line), 0.2rem 0.2rem 0 var(--os-illus-shadow); color: var(--os-muted); }
+.il-stack--blanks .il-page:nth-child(even) { color: transparent; background: repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--os-danger) 14%, transparent) 4px 6px), var(--os-bg); }
+.il-grid4 { display: grid; grid-template-columns: repeat(2, auto); gap: 0.4rem; }
+.il-grid4 .il-page { width: 2.25rem; }
+.il-grid4 .is-moved { box-shadow: 0 0 0 1.5px var(--os-accent), 0.25rem 0.25rem 0 var(--os-illus-shadow); color: var(--os-accent); transform: translate(-0.15rem, -0.15rem); }
+.il-sheet--sideways { transform: rotate(90deg); }
+.il-sheet--skew { transform: perspective(12rem) rotateX(14deg) rotate(-7deg); }
+.il-sheet--scan { background: color-mix(in srgb, var(--os-text) 6%, var(--os-bg)); filter: blur(0.4px); }
+.il-sheet--small { width: 4.25rem; }
+.il-sheet--nup { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3rem; padding: 0.4rem; }
+.il-mini { display: grid; place-items: end start; padding: 0.15rem 0.2rem; border-radius: 0.15rem; background: var(--os-surface); box-shadow: 0 0 0 1px var(--il-line); font: 600 0.5rem/1 var(--os-font-mono); color: var(--os-muted); }
+.il-book { display: flex; transform: perspective(14rem) rotateX(8deg); }
+.il-book .il-sheet { width: 4.25rem; }
+.il-book .il-sheet:first-child { border-radius: 0.3rem 0 0 0.3rem; box-shadow: 0 0 0 1px var(--il-line), inset -0.4rem 0 0.4rem -0.3rem var(--os-illus-shadow); }
+.il-book .il-sheet:last-child { border-radius: 0 0.3rem 0.3rem 0; box-shadow: 0 0 0 1px var(--il-line), 0.2rem 0.2rem 0 var(--os-illus-shadow); }
+.il-size { position: absolute; right: 0.35rem; bottom: 0.35rem; padding: 0.1rem 0.25rem; border-radius: 0.2rem; background: var(--os-accent-soft); color: var(--os-accent); font: 700 0.5rem/1 var(--os-font-mono); }
+.il-tool .il-img { height: 2.5rem; }
+@media (max-width: 24em) { .il-tool { transform: scale(0.88); } }

@@ -74,6 +74,11 @@ function buildIndex(): Entry[] {
       out.push({ h: head.trim(), p: page, t: (item.textContent || '').replace(/\s+/g, ' ').trim(), u: `#${sec.id}` });
     }
   }
+  // The other pages: one entry per tool page (SearchDialog embeds the list).
+  try {
+    const raw = document.querySelector('script.search-pages')?.textContent;
+    if (raw) for (const e of JSON.parse(raw) as Entry[]) if (e.u !== location.pathname) out.push(e);
+  } catch { /* no extra pages */ }
   return out;
 }
 const terms = (q: string) => q.toLowerCase().split(/\s+/).filter((t) => t.length > 1 || /\d/.test(t));
@@ -146,7 +151,7 @@ function search() {
   input.addEventListener('input', () => { clearTimeout(timer); timer = window.setTimeout(run, 80); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); list.querySelector('a')?.focus(); }
-    if (e.key === 'Enter') { e.preventDefault(); const first = list.querySelector('a'); if (first) { dialog.close(); location.hash = first.getAttribute('href')!; } }
+    if (e.key === 'Enter') { e.preventDefault(); const first = list.querySelector('a'); if (first) { dialog.close(); const h = first.getAttribute('href')!; if (h.startsWith('#')) location.hash = h; else location.href = h; } }
   });
   list.addEventListener('keydown', (e) => {
     const links = $$<HTMLAnchorElement>('a', list);
