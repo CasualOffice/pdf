@@ -6,7 +6,7 @@ import { join, normalize, extname, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
-import { tool, appMenu } from './ui-helpers.mjs';
+import { tool, appMenu, appMenuItem } from './ui-helpers.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 let signedBytes = null;
@@ -40,8 +40,7 @@ try {
   const preBadge = ((await p1.locator('.appbar__sigstatus').textContent().catch(() => '')) || '').trim();
   console.log('unsigned badge:', preBadge);
   assert(preBadge !== 'Certified', 'unsigned document is NOT badged Certified');
-  await appMenu(p1); await p1.waitForTimeout(200);
-  await p1.getByRole('menuitem', { name: /Certify with digital ID/ }).click(); await p1.waitForTimeout(300);
+  await appMenuItem(p1, /Certify with digital ID/); await p1.waitForTimeout(300);
   const [dl] = await Promise.all([
     p1.waitForEvent('download', { timeout: 30000 }),
     p1.getByRole('button', { name: /Sign and download/ }).click(),

@@ -18,7 +18,7 @@ import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { appMenu } from './ui-helpers.mjs';
+import { appMenu, appMenuItem } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -103,8 +103,7 @@ async function openDoc(name) {
 }
 
 async function openTool(title) {
-  await appMenu(page);
-  await page.getByRole('menuitem', { name: 'All tools…' }).click();
+  await appMenuItem(page, 'All tools…');
   await hub().waitFor({ timeout: 5000 });
   const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   await page.locator('.tools-hub__card').filter({ has: page.locator('.tools-hub__name', { hasText: new RegExp(`^${esc}`) }) }).click();

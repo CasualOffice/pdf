@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { appMenu } from './ui-helpers.mjs';
+import { appMenu, appMenuItem } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -42,8 +42,7 @@ try {
   await page.goto('http://127.0.0.1:8174/?src=%2Fsample.pdf', { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
 
-  await appMenu(page); await page.waitForTimeout(200);
-  await page.getByRole('menuitem', { name: /Restrict permissions/ }).click(); await page.waitForTimeout(300);
+  await appMenuItem(page, /Restrict permissions/); await page.waitForTimeout(300);
   await page.locator('#restrict-owner').fill('owner-secret');
   // Default: print allowed, copy/modify/annotate denied → a set + unset flag to check.
   const [dl] = await Promise.all([

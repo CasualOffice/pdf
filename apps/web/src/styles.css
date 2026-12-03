@@ -1349,3 +1349,19 @@ button.appbar__sigstatus:focus-visible {
   .cpdf__head .appbar__avatar,
   .cpdf__head .appbar__logo { display: none; }
 }
+
+/* Menus never run past the screen: they scroll inside, and scrolling a menu
+   never scrolls the page behind it. */
+.menubar__dropdown {
+  max-height: min(36rem, calc(100dvh - 5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Submenu flyout, level with its parent item (wide screens). */
+.menubar__sub { min-width: 15rem; }
+.menubar__dropdown:has(+ .menubar__sub) { overflow: visible; }
+.menubar__item--sub[data-open='true'] { background: var(--color-surface-alt, #f2f4f7); }
+.menubar__chev { margin-left: auto; padding-left: 1rem; color: var(--color-text-muted, #5a6475); font-size: 1.1em; line-height: 1; }
+/* Phones: the submenu replaces the list, with a Back row on top. */
+.menubar__dropdown--drill { left: 0; }
+.menubar__back { font-weight: 600; border-bottom: 1px solid var(--color-border, #e2e5ea); border-radius: 0; margin-bottom: 0.25rem; }
