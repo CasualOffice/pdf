@@ -214,7 +214,8 @@ export async function splitBySize(
   for (let pass = 0; pass < 6; pass++) {
     check();
     const plan = groups.map((g) => ({ name: '', pages: g }));
-    outputs = await splitPdf(source, plan, { signal, onProgress: (p) => onProgress?.({ phase: 'build', done: p.done, total: p.total }) });
+    // Attachments would be repeated in every part and break the size target.
+    outputs = await splitPdf(source, plan, { signal, attachments: false, onProgress: (p) => onProgress?.({ phase: 'build', done: p.done, total: p.total }) });
     const next: number[][] = [];
     let changed = false;
     outputs.forEach((o, i) => {

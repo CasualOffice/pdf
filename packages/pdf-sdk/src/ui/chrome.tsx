@@ -3927,20 +3927,20 @@ function useLongPress(open: (x: number, y: number, target: EventTarget | null) =
 }
 
 /** Bytes for an ordered page subset, with extra rotation applied on top of each
- *  page's own /Rotate (Organize + the thumbnail context menu). */
-async function buildPageSet(engine: NonNullable<MergeEngine>, documentId: string, list: { src: number; rot: number }[]): Promise<Uint8Array> {
-  const file = await engine.mergePages([{ docId: documentId, pageIndices: list.map((it) => it.src) }]).toPromise();
-  let bytes: Uint8Array = new Uint8Array(file.content);
-  if (list.some((it) => it.rot)) {
-    const { PDFDocument, degrees } = await import('pdf-lib');
-    const pdf = await PDFDocument.load(bytes);
-    pdf.getPages().forEach((pg, i) => {
-      const r = list[i].rot;
-      if (r) pg.setRotation(degrees((pg.getRotation().angle + r) % 360));
-    });
-    bytes = await pdf.save();
-  }
-  return bytes;
+ *  page's own /Rotate (Organize + the thumbnail context menu). Built from the
+ *  current document (annotations + form values included) with `assemblePdf`, so
+ *  the form, bookmarks, named destinations, page labels, attachments, layers,
+ *  tags and metadata survive — the old engine `mergePages` (PDFium
+ *  FPDF_ImportPages into a NEW document) kept only the pages (FUN-27). */
+type SaveAsCopy = () => { toPromise: () => Promise<ArrayBuffer | undefined | null> };
+async function buildPageSet(saveAsCopy: SaveAsCopy, list: { src: number; rot: number }[]): Promise<Uint8Array> {
+  const ab = await saveAsCopy().toPromise();
+  if (!ab) throw new Error('The document could not be read.');
+  const { PDFDocument } = await import('pdf-lib');
+  const { assembleBytes } = await import('../tools/preserve.ts');
+  const src = await PDFDocument.load(new Uint8Array(ab), { updateMetadata: false, ignoreEncryption: true });
+  const r = await assembleBytes([src], list.map((it) => ({ source: 0, page: it.src, rotate: it.rot })));
+  return r.bytes;
 }
 
 type MergeEngine = {
@@ -3948,14 +3948,12 @@ type MergeEngine = {
 } | null | undefined;
 function OrganizeOverlay({
   documentId,
-  engine,
   totalPages,
   onClose,
   onApplied,
   onDocumentReplaced,
 }: {
   documentId: string;
-  engine: MergeEngine;
   totalPages: number;
   onClose: () => void;
   onApplied?: () => void;
@@ -3967,6 +3965,7 @@ function OrganizeOverlay({
   // written until Apply.
   type Item = { src: number; rot: 0 | 90 | 180 | 270 };
   const { provides: docCap } = useDocumentManagerCapability();
+  const { provides: exportCap } = useExportCapability();
   const [items, setItems] = useState<Item[]>(() => Array.from({ length: totalPages }, (_, i) => ({ src: i, rot: 0 })));
   const [sel, setSel] = useState<Set<number>>(new Set()); // selected by src index
   const [anchor, setAnchor] = useState<number | null>(null); // position for ⇧-range
@@ -4029,11 +4028,11 @@ function OrganizeOverlay({
   // Bytes for an ordered subset, with per-page rotation applied on top of the
   // page's own /Rotate.
   const build = async (list: Item[]): Promise<Uint8Array> => {
-    if (!engine) throw new Error('engine not ready');
-    return buildPageSet(engine, documentId, list);
+    if (!exportCap) throw new Error('export not ready');
+    return buildPageSet(() => exportCap.saveAsCopy(), list);
   };
   const apply = async () => {
-    if (!engine || !docCap || !items.length) return;
+    if (!exportCap || !docCap || !items.length) return;
     setBusy(true);
     setStatus(null);
     try {
@@ -7229,11 +7228,11 @@ export function Viewer({
   };
   // Page operations from a thumbnail (write mode; reload in place).
   const pageOp = async (kind: 'rotate' | 'delete' | 'extract', pageIndex: number) => {
-    if (!engine) return;
+    if (!exportCap) return;
     const all = Array.from({ length: totalPages }, (_, i) => ({ src: i, rot: 0 }));
     try {
       if (kind === 'extract') {
-        const bytes = await buildPageSet(engine, documentId, [{ src: pageIndex, rot: 0 }]);
+        const bytes = await buildPageSet(() => exportCap.saveAsCopy(), [{ src: pageIndex, rot: 0 }]);
         const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
         const a = document.createElement('a');
         a.href = url;
@@ -7245,7 +7244,7 @@ export function Viewer({
       }
       ensureWrite();
       const list = kind === 'rotate' ? all.map((p) => (p.src === pageIndex ? { ...p, rot: 90 } : p)) : all.filter((p) => p.src !== pageIndex);
-      const bytes = await buildPageSet(engine, documentId, list);
+      const bytes = await buildPageSet(() => exportCap.saveAsCopy(), list);
       if (onDocumentReplaced) onDocumentReplaced(bytes);
       else await docCap?.openDocumentBuffer({ buffer: bytes.buffer as ArrayBuffer, name: 'organized.pdf', autoActivate: true }).toPromise();
       onEdited?.();
@@ -7853,7 +7852,7 @@ export function Viewer({
           />
         )}
         {organizing && (
-          <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
+          <OrganizeOverlay documentId={documentId} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
         )}
         {signing && <SignatureModal documentId={documentId} onClose={() => setSigning(false)} />}
         <input

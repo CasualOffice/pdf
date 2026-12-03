@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PageScan } from '@casualoffice/pdf/tools/pages-mix';
 import type { ToolDef, ToolPanelProps } from './types';
-import { ErrorBox, ResultBox, fmtPages, useDocumentBytes } from './pageedit-ui';
+import { ErrorBox, ResultBox, StructureNotes, fmtPages, useDocumentBytes } from './pageedit-ui';
 
 // Scanning only reads — the hub may close (and abort it) at any time.
 const noBusy = () => {};
@@ -47,7 +47,7 @@ function RemoveBlankPanel({ ctx, signal, setBusy }: ToolPanelProps) {
   const [keepAnnotated, setKeepAnnotated] = useState(true);
   const [overrides, setOverrides] = useState<Map<number, boolean>>(new Map());
   const scanRun = useToolRun<PageScan>(signal, noBusy, 'The pages couldn’t be checked.');
-  const run = useToolRun<{ bytes: Uint8Array; removed: number; pageCount: number; pages: number[] }>(signal, setBusy, 'The pages couldn’t be removed.');
+  const run = useToolRun<{ bytes: Uint8Array; removed: number; pageCount: number; pages: number[]; notes?: string[] }>(signal, setBusy, 'The pages couldn’t be removed.');
 
   const startScan = () => {
     if (!bytes) return;
@@ -88,6 +88,7 @@ function RemoveBlankPanel({ ctx, signal, setBusy }: ToolPanelProps) {
       <div className="tool-panel">
         <ResultBox ctx={ctx} bytes={r.bytes} fileName={`${ctx.baseName}-no-blanks.pdf`} onReset={run.reset}>
           <span data-testid="blank-result">Removed {plural(r.removed, 'blank page')} ({fmtPages(r.pages)}). {plural(r.pageCount, 'page')} left.</span>
+          <StructureNotes notes={r.notes} />
         </ResultBox>
       </div>
     );

@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SplitFilePlan, SplitMode, SplitOutput } from '@casualoffice/pdf/tools/split';
 import type { Bookmark } from '@casualoffice/pdf/tools/split-more';
 import type { ToolDef, ToolPanelProps } from './types';
-import { ResultBox } from './pageedit-ui';
+import { ResultBox, StructureNotes } from './pageedit-ui';
 
 /**
  * Split PDF — iLovePDF-style modes: custom ranges (optionally merged), every N
@@ -59,7 +59,7 @@ function defaultRanges(pageCount: number): string {
 type Phase =
   | { k: 'idle' }
   | { k: 'running'; done: number; total: number; zipping: boolean; measuring?: string }
-  | { k: 'done'; outputs: { name: string; pageCount: number; size: number }[]; fileName: string; size: number; blob: Blob; oversized?: number[] }
+  | { k: 'done'; outputs: { name: string; pageCount: number; size: number }[]; fileName: string; size: number; blob: Blob; oversized?: number[]; notes?: string[] }
   | { k: 'halved'; bytes: Uint8Array; pageCount: number; split: number }
   | { k: 'error'; message: string };
 
@@ -228,6 +228,7 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
           size: blob.size,
           blob,
           oversized,
+          notes: [...new Set(outputs.flatMap((o) => o.notes ?? []))],
           outputs: outputs.map((o) => ({ name: o.name, pageCount: o.pageCount, size: o.bytes.length })),
         });
       }
@@ -276,6 +277,7 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
               {phase.oversized.length === 1 ? `Page ${phase.oversized[0]} is` : `Pages ${phase.oversized.slice(0, 6).join(', ')}${phase.oversized.length > 6 ? '…' : ''} are`} bigger than the limit on {phase.oversized.length === 1 ? 'its' : 'their'} own, so {phase.oversized.length === 1 ? 'its file is' : 'those files are'} over the size. Try Compress first.
             </p>
           )}
+          <StructureNotes notes={phase.notes} />
           <p style={{ margin: '0.5rem 0 0' }}>Check your downloads folder. Your open document wasn’t changed.</p>
         </div>
         <div className="tool-actions">

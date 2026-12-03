@@ -222,23 +222,27 @@ export async function runCombineStep(inputs: BatchInput[], step: ChainStep, ctx:
   const failed: { index: number; reason: string }[] = [];
   if (step.id === 'merge') {
     const { PDFDocument } = await import('pdf-lib');
-    const out = await PDFDocument.create({ updateMetadata: false });
-    out.setProducer('Casual PDF');
+    const { assemblePdf } = await import('./preserve.ts');
+    // Forms, bookmarks, attachments, tags… of every file are kept (preserve.ts).
+    const sources: Awaited<ReturnType<typeof PDFDocument.load>>[] = [];
     for (let i = 0; i < inputs.length; i++) {
       check(ctx.signal);
       ctx.onProgress(i / inputs.length, inputs[i]!.name);
       try {
         const src = await PDFDocument.load(inputs[i]!.bytes, { updateMetadata: false });
-        const pages = await out.copyPages(src, src.getPageIndices());
-        for (const p of pages) out.addPage(p);
+        if (!src.getPageCount()) throw new Error('no pages');
+        sources.push(src);
       } catch (e) {
         failed.push({ index: i, reason: /encrypt/i.test(String((e as Error)?.message)) ? 'This PDF is password-protected. Add its password, then run again.' : 'This file couldn’t be read as a PDF. It may be damaged.' });
         continue;
       }
       await new Promise((r) => setTimeout(r, 0));
     }
-    if (out.getPageCount() === 0) throw new BatchError('None of the files could be read, so there was nothing to merge.');
-    const bytes = await out.save({ useObjectStreams: true });
+    if (sources.length === 0) throw new BatchError('None of the files could be read, so there was nothing to merge.');
+    const picks = sources.flatMap((d, source) => d.getPageIndices().map((page) => ({ source, page })));
+    const { doc: out } = await assemblePdf(sources, picks);
+    out.setProducer('Casual PDF');
+    const bytes = await out.save({ useObjectStreams: true, updateFieldAppearances: false });
     return { outputs: [{ name: ctx.name, ext: 'pdf', bytes, pages: out.getPageCount() }], failed };
   }
   if (step.id === 'images-to-pdf') {
