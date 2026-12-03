@@ -51,6 +51,14 @@ export interface TableGrid extends Box {
   ys: number[];
   /** Lines per cell: cells[row][col]. */
   cells: LLine[][][];
+  /** Found from the text layout (no ruling, or only some) rather than a ruled grid. */
+  inferred?: boolean;
+  /** Draw cell borders when recreating (default on). */
+  gridLines?: boolean;
+  /** The first row is a header row. */
+  header?: boolean;
+  /** Per-column alignment (numbers right). */
+  align?: ('left' | 'right')[];
 }
 export type Align = 'left' | 'center' | 'right' | 'justify';
 export interface TextBlock {
@@ -383,7 +391,8 @@ export function blocksFromColumn(lines: LLine[], col: Box, bodySize: number, pag
       const gap = l.y0 - prev.y1;
       const lh = Math.max(h(prev), h(l));
       const sizeJump = Math.abs(l.size - prev.size) / Math.max(1, Math.min(l.size, prev.size)) > 0.15;
-      const styleJump = l.bold !== prev.bold;
+      // A weight change only starts a new block when the line could start one (not a lowercase continuation).
+      const styleJump = l.bold !== prev.bold && !/^\p{Ll}/u.test(l.text.trim());
       const isItem = l.bullet || !!markerOf(l.text);
       const firstIsItem = cur[0].bullet || !!markerOf(cur[0].text);
       // A list item's continuation lines are indented to its text start.
@@ -414,7 +423,7 @@ function makeBlock(lines: LLine[], col: Box, bodySize: number, unit: number, pag
   const text = tokens.map((t) => t.text).join(' ');
   let kind: TextBlock['kind'] = mk ? 'list-item' : 'paragraph';
   let level: number | undefined;
-  if (!mk && lines.length <= 2 && (size >= bodySize * 1.25 || (bold && text.length < 80 && !/[.!?]$/.test(text)))) {
+  if (!mk && lines.length <= 2 && !/^\p{Ll}/u.test(text) && (size >= bodySize * 1.25 || (bold && text.length < 80 && !/[.!?]$/.test(text)))) {
     kind = 'heading';
     level = size >= bodySize * 1.6 ? 1 : size >= bodySize * 1.25 ? 2 : 3;
   }

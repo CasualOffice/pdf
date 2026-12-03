@@ -68,6 +68,7 @@ import {
   Smartphone,
   Volume2,
   Printer,
+  Table,
 } from 'lucide-react';
 
 import { EDITOR_URL, FAQ, RELEASES_URL, REPO_URL, SISTERS } from './seo';
@@ -890,6 +891,7 @@ function Ocr() {
             items={[
               [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with Convert to editable and Make searchable offers.'],
               [FileText, 'Recreate as digital', 'Perspective, rotation, skew and page order fixed; paragraphs re-flow; words the recogniser is unsure of are flagged for review.'],
+              [Table, 'Tables out, as data', 'Tables are found even without ruling lines, rebuilt as real cells, and exported as CSV or Markdown — from scans and from digital PDFs.'],
               [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
               [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
               [Camera, 'Scan paper too', 'Scan to PDF uses your camera or photos, straightens each page and can make the result searchable in one step.'],

@@ -11,6 +11,8 @@
 export { analyzeScan, buildDigitalPdf } from './recreate';
 export type { AnalyzedPage, AnalyzeResult, AnalyzeOptions, BuildReport, RecreateProgress, FlaggedWord, Figure } from './recreate';
 export { convertScannedPdf } from './editable';
+export { tablesOfPages, tablesZip, tablesMarkdown, tableCsv, tableMarkdown, tableFileName, pagesToMarkdown } from './table-export';
+export type { ExportTable } from './table-export';
 export type { ConvertMode, ConvertOptions, ConvertProgress, ConvertResult, UnsureWord } from './editable';
 
 /** A page of `bytes` as a PNG blob `widthPx` wide (previews). */

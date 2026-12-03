@@ -88,6 +88,14 @@ test('inkExtent: the line’s own ink, without neighbours or a rule row', () => 
   assert.deepEqual(inkExtent(m, W, H, 0, 5, 50, 25), { x0: 5, y0: 10, x1: 20, y1: 20 });
 });
 
+test('inkExtent: a neighbour line’s descender tips inside the box are not counted', () => {
+  const W = 60, H = 40;
+  const m = new Uint8Array(W * H);
+  for (const x of [8, 30]) for (let y = 0; y < 4; y++) m[y * W + x] = 1; // tips of the line above
+  for (let x = 5; x < 50; x++) for (let y = 12; y < 26; y++) if (x % 3) m[y * W + x] = 1; // this line's glyphs
+  assert.deepEqual(inkExtent(m, W, H, 0, 0, 60, 40), { x0: 5, y0: 12, x1: 50, y1: 26 });
+});
+
 test('ruleMask: a table rule is protected, glyphs are not', () => {
   const W = 200, H = 30;
   const m = new Uint8Array(W * H);

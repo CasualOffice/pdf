@@ -101,6 +101,10 @@
       "types": "./src/ocr/convert.ts",
       "import": "./src/ocr/convert.ts"
     },
+    "./tools/extract-tables": {
+      "types": "./src/tools/extract-tables.ts",
+      "import": "./src/tools/extract-tables.ts"
+    },
     "./tools/split": {
       "@casualoffice/source": "./src/tools/split.ts",
       "types": "./dist/types/tools/split.d.ts",
