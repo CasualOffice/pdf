@@ -23,7 +23,13 @@ import { ShareDialog } from './ShareDialog';
 import { saveSnapshot, loadSnapshot, clearSnapshot, relativeTime, type RecoverySnapshot } from './recovery';
 import { isDesktop } from './desk-bridge-bootstrap';
 
-const DEFAULT_PDF = 'https://snippet.embedpdf.com/ebook.pdf';
+// "Try sample": our own fictional agreement (text to redact, a table, a fillable
+// form, signature lines), served with the app. Regenerate with
+// apps/site/scripts/make-showcase-pdf.mjs apps/web/public/sample.pdf.
+// Absolute: the engine fetches it from a worker, where a relative URL would
+// resolve against the worker script (desktop builds use base './').
+const DEFAULT_PDF = typeof document === 'undefined' ? 'sample.pdf' : new URL(`${import.meta.env.BASE_URL}sample.pdf`, document.baseURI).href;
+const SAMPLE_TITLE = 'Sample rental agreement';
 
 // Every blob: URL the app mints, with its size — so the version history can be
 // bounded by bytes, not just by count (a 60 MB scan × 20 versions is 1.2 GB).
@@ -173,7 +179,9 @@ function printInFrame(url: string): Promise<void> {
 function initialDeepLink(): DeepLink | null {
   if (typeof window === 'undefined') return null;
   try {
-    return resolveDeepLink(new URL(window.location.href).searchParams.get('tool'));
+    const link = resolveDeepLink(new URL(window.location.href).searchParams.get('tool'));
+    if (link?.preset) toolSession.preset = link.preset;
+    return link;
   } catch {
     return null;
   }
@@ -208,13 +216,10 @@ export function App() {
   const [pendingVisibleSignature, setPendingVisibleSignature] = useState(false);
   const [pageFurniture, setPageFurniture] = useState(false);
   // Tools hub: null = closed, '' = the grid, '<id>' = that tool directly.
-  // `?tool=<id>` (e.g. /app/?tool=batch from the website) opens that tool on load.
-  const [toolsHub, setToolsHub] = useState<string | null>(() => {
-    try {
-      const t = new URL(window.location.href).searchParams.get('tool');
-      return t && TOOLS.some((x) => x.id === t) ? t : null;
-    } catch { return null; }
-  });
+  // `?tool=<id>` deep links open it through `deepLink` (deeplink.ts): tools that
+  // need no document right away, the others once the PDF has loaded — never
+  // before (a tool that reads the document on mount would find none).
+  const [toolsHub, setToolsHub] = useState<string | null>(null);
   const [restricting, setRestricting] = useState(false);
   const [restrictBusy, setRestrictBusy] = useState(false);
   // Transient status for file-picker-triggered long ops that have no button to
@@ -992,7 +997,7 @@ export function App() {
   const aiAvailable = desktop || !!COLLAB_WS_URL || !!(window as { __casualPdfAiTransport__?: unknown }).__casualPdfAiTransport__;
   // App-owned commands. Each is ONE definition used by the menu bar AND the
   // editor's ⌘K palette (passed in as host actions), so the two never drift.
-  const openSample = () => guardDiscard(() => { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); setDirty(false); setMode('view'); });
+  const openSample = () => guardDiscard(() => { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); setDirty(false); setMode('view'); });
   const hostCmd = {
     open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
     download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
@@ -1477,7 +1482,7 @@ export function App() {
               <button type="button" className="welcome__btn welcome__btn--primary" onClick={() => fileRef.current?.click()}>
                 Open PDF
               </button>
-              <button type="button" className="welcome__btn" onClick={() => { setSrc(DEFAULT_PDF); setTitle('EmbedPDF sample'); }}>
+              <button type="button" className="welcome__btn" onClick={() => { setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); }}>
                 Try sample
               </button>
               <button type="button" className="welcome__btn" onClick={() => setToolsHub('scan-to-pdf')}>
@@ -1548,9 +1553,15 @@ export function App() {
           onClose={() => setToolsHub(null)}
           ctx={{
             getBytes: async () => {
-              const b = await api.current?.getBytes();
-              if (!b) throw new Error('No document is open.');
-              return b;
+              // A deep link (`?tool=extract-tables&src=…`) can open a tool that reads the
+              // document on mount while the viewer is still finishing its load (no export
+              // yet): wait for it briefly instead of failing with "No document is open".
+              for (let i = 0; ; i++) {
+                const b = await api.current?.getBytes().catch(() => null);
+                if (b) return b;
+                if (!src || i >= 100) throw new Error('No document is open.');
+                await new Promise((r) => setTimeout(r, 100));
+              }
             },
             baseName: (title || 'document').replace(/\.pdf$/i, ''),
             pageCount: api.current?.pageCount() ?? 0,

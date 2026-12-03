@@ -789,6 +789,7 @@ function RunEditor({
   const [fmt, setFmt] = useState<{ bold: boolean; italic: boolean; canBold: boolean; canItalic: boolean }>({ bold: false, italic: false, canBold: true, canItalic: true });
   const [fmtNote, setFmtNote] = useState<string | null>(null);
   const doneRef = useRef(false);
+  const wantFocusRef = useRef(false);
 
   const styleIndex = (s: SpanStyle) => {
     const i = stylesRef.current.findIndex((x) => sameStyle(x, s));
@@ -909,7 +910,18 @@ function RunEditor({
     place();
     let alive = true;
     void Promise.all(readies).then(() => { if (alive) place(); });
-    if (!readOnly) {
+    // Focus waits for the line to be placed: until then it is visibility:hidden,
+    // and focus() on a hidden element is a silent no-op (the first click used to
+    // leave focus on <body> — typing was lost, Home/End scrolled the document).
+    if (!readOnly) wantFocusRef.current = true;
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, readOnly, spans]);
+
+  useLayoutEffect(() => {
+    if (readOnly || top == null || !wantFocusRef.current) return;
+    wantFocusRef.current = false;
+    {
       const el = editRef.current!;
       el.focus({ preventScroll: true });
       let placed = false;
@@ -939,9 +951,8 @@ function RunEditor({
       }
       syncFmt();
     }
-    return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run, readOnly, spans]);
+  }, [top, readOnly]);
 
   /** Style at the caret / selection start (what typing would use). */
   const caretStyle = (): SpanStyle | null => {
@@ -5869,9 +5880,10 @@ export function Viewer({
           id: nextRedactId(),
           pageIndex: s.pageIndex,
           x: r.origin.x / size.width,
-          // PDF origin is bottom-left; CSS is top-left. Flip so the mark lands
-          // over the selected text in the page overlay (top-left fraction).
-          y: 1 - (r.origin.y + r.size.height) / size.height,
+          // Selection rects are already TOP-LEFT page points (the same space
+          // the search highlights and comment pins draw in) — no y-flip. A flip
+          // mirrored the mark and left the selected text in the file (UXD-2).
+          y: r.origin.y / size.height,
           w: r.size.width / size.width,
           h: r.size.height / size.height,
         });
@@ -5900,8 +5912,9 @@ export function Viewer({
           id: nextRedactId(),
           pageIndex: res.pageIndex,
           x: r.origin.x / size.width,
-          // PDF origin is bottom-left; CSS is top-left. Flip to overlay correctly.
-          y: 1 - (r.origin.y + r.size.height) / size.height,
+          // Search rects are TOP-LEFT page points (SearchHighlights draws them
+          // as-is) — no y-flip (UXD-3).
+          y: r.origin.y / size.height,
           w: r.size.width / size.width,
           h: r.size.height / size.height,
         });

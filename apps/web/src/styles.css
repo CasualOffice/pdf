@@ -705,6 +705,14 @@ button.appbar__sigstatus:focus-visible {
   color: #fff;
   margin-right: auto; /* push it to the left, away from the primary/close */
 }
+/* The generic hover above (0,3,0) outranks the variant fills (0,1,0) — without
+   these the primary/danger label went white-on-white exactly on hover. */
+.signdlg__btn--primary:hover:not(:disabled) {
+  background: var(--color-accent-hover, color-mix(in srgb, var(--color-accent, #4658ff) 88%, #000));
+}
+.signdlg__btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger, #b4232a) 88%, #000);
+}
 .signdlg__btn:disabled {
   opacity: 0.55;
   cursor: default;

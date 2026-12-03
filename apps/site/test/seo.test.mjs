@@ -46,6 +46,7 @@ const pages = await Promise.all(
 );
 const unesc = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const toolPages = pages.filter((p) => p.route !== '/' && p.route !== '/tools/');
+const read = (f) => readFile(join(dist, f), 'utf8');
 
 test('the site has the home page, /tools/ and at least 25 tool pages', () => {
   assert.ok(pages.some((p) => p.route === '/'));
@@ -61,7 +62,7 @@ test('every title and description is present, within length and unique', () => {
     assert.ok(p.description, `${p.route}: no meta description`);
     const t = unesc(p.title);
     const d = unesc(p.description);
-    if (p.route !== '/') {
+    {
       assert.ok(t.length <= 60, `${p.route}: title is ${t.length} chars (≤ 60): ${t}`);
       assert.ok(d.length <= 155, `${p.route}: description is ${d.length} chars (≤ 155): ${d}`);
     }
@@ -96,7 +97,7 @@ test('tool pages: BreadcrumbList, HowTo (3 steps) and FAQPage matching the visib
     }
     const crumbs = p.graph.find((g) => g['@type'] === 'BreadcrumbList');
     assert.equal(crumbs.itemListElement.at(-1).item, p.canonical, `${p.route}: breadcrumb ends at the page`);
-    assert.match(p.html, /<h1[^>]*>[^<]*— free, private, no upload<\/h1>/, `${p.route}: H1 with the search phrase`);
+    assert.match(p.html, /<h1[^>]*>[^<—]*, free and (on your device|self-hosted)<\/h1>/, `${p.route}: H1 with the search phrase, no template dash`);
     assert.match(p.html, /How to [^<]+ in 3 steps/, `${p.route}: How-to heading`);
   }
 });
@@ -144,4 +145,59 @@ test('sitemap.xml and llms.txt list every page', async () => {
     if (p.route !== '/') assert.ok(llms.includes(p.canonical), `llms.txt misses ${p.canonical}`);
   }
   assert.match(await readFile(join(dist, 'robots.txt'), 'utf8'), /Sitemap: https?:\/\/\S+sitemap\.xml/);
+});
+
+test('the new tool pages exist and each opens its tool', () => {
+  const want = { '/pdf-to-excel/': 'pdf-to-excel', '/pdf-to-word/': 'pdf-to-office', '/word-to-pdf/': 'office-to-pdf', '/pdf-to-pdfa/': 'pdf-to-pdfa', '/validate-pdfa/': 'validate-pdf', '/batch-pdf/': 'batch', '/extract-tables-from-pdf/': 'extract-tables', '/scan-to-editable-pdf/': 'scan-to-editable' };
+  for (const [route, id] of Object.entries(want)) {
+    const p = pages.find((x) => x.route === route);
+    assert.ok(p, `no page ${route}`);
+    assert.ok(p.html.includes(`data-deeplink="${id}"`), `${route}: CTA opens ?tool=${id}`);
+  }
+  for (const route of ['/pdf-to-word/', '/word-to-pdf/', '/pdf-to-pdfa/', '/validate-pdfa/']) {
+    const html = unesc(pages.find((x) => x.route === route).html);
+    assert.ok(/conversion server you host/.test(html), `${route}: says it needs a converter`);
+    assert.ok(!/never uploaded to a server/.test(html), `${route}: no on-device privacy claim`);
+  }
+});
+
+test('no FAQ answer is repeated word for word across tool pages', () => {
+  const seen = new Map();
+  for (const p of toolPages) {
+    for (const q of p.graph.find((g) => g['@type'] === 'FAQPage').mainEntity) {
+      const a = q.acceptedAnswer.text;
+      assert.ok(!seen.has(a), `${p.route}: FAQ answer duplicates ${seen.get(a)}: ${a}`);
+      seen.set(a, p.route);
+    }
+  }
+});
+
+test('one conversion story: no page or llms.txt says conversion is missing altogether', async () => {
+  const llms = await read('llms.txt');
+  for (const text of [...pages.map((p) => unesc(p.html)), llms]) {
+    assert.ok(!/No (Word|Word\/Excel\/PowerPoint|Word, Excel or PowerPoint) conversion/i.test(text), 'contradicting "no conversion" claim');
+    assert.ok(!/does not convert to or from Word/i.test(text), 'contradicting Acrobat-alternative claim');
+  }
+  const home = unesc(pages.find((p) => p.route === '/').html);
+  assert.ok(home.includes('PDF to Excel runs on your device'), 'home states the conversion sentence');
+  assert.ok(llms.includes('PDF to Excel runs on your device'), 'llms.txt states the conversion sentence');
+  assert.ok(!/Send a document to the people who need to sign it/.test(home), 'no "send for signature" claim');
+  assert.ok(!/exactly as they were/.test(home), 'no "exactly as they were" text-edit claim');
+});
+
+test('home: SoftwareApplication offers price 0; real lastmod dates; 404 page', async () => {
+  const app = pages.find((p) => p.route === '/').graph.find((g) => g['@type'] === 'SoftwareApplication');
+  assert.equal(app.offers?.price, '0');
+  const sitemap = await read('sitemap.xml');
+  const dates = new Set([...sitemap.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].map((m) => m[1]));
+  assert.ok(dates.size >= 1);
+  const nf = await read('404.html');
+  assert.match(nf, /noindex/);
+  assert.match(nf, /href="\/tools\/"/);
+  assert.ok(!sitemap.includes('404'), '404 is not in the sitemap');
+});
+
+test('no request to the GitHub API from the visitor\'s browser', async () => {
+  const { readdir: rd } = await import('node:fs/promises');
+  for (const f of await rd(join(dist, 'assets'))) if (f.endsWith('.js')) assert.ok(!(await read(`assets/${f}`)).includes('api.github.com'), f);
 });
