@@ -12,10 +12,11 @@ import './desk-bridge-bootstrap';
 // sibling of Acrobat's Adobe Clean). Variable 200–900. Offline-safe (bundled, no CDN).
 // Without this, --font-sans falls back to system UI.
 import '@fontsource-variable/source-sans-3';
-// Design-system tokens (CSS custom properties + Material Symbols font) must load
-// once, before app styles, so component vars resolve. There is no ThemeProvider;
-// dark mode is opt-in via data-theme="dark" on an ancestor.
-import '@schnsrw/design-system/tokens.css';
+// Design-system tokens (CSS custom properties) must load once, before app
+// styles, so component vars resolve. There is no ThemeProvider; dark mode is
+// opt-in via data-theme="dark" on an ancestor. NOT the package tokens.css: it
+// @imports Google Fonts, which blocked first paint when that origin hangs (REL-1).
+import './design-tokens.css';
 import '@casualoffice/pdf/theme.css'; // SDK theme tokens (after design-system, before app styles)
 import './styles.css';
 import { App } from './App';

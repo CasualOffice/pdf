@@ -1,0 +1,17 @@
+/* Design-system tokens WITHOUT its webfonts.
+ *
+ * `@schnsrw/design-system/tokens.css` starts with `tokens/fonts.css`, which
+ * `@import`s Inter/Manrope/JetBrains Mono + Material Symbols from
+ * fonts.googleapis.com. A CSS `@import` blocks the whole stylesheet, so when
+ * Google Fonts hangs (China, captive portals, proxies that drop traffic) the
+ * editor never painted (audit REL-1). Casual PDF uses none of those families —
+ * its UI face is the self-hosted Source Sans 3 and its icons are inline SVG —
+ * so only the token files are imported, straight from the vendored dist (the
+ * package's `exports` map doesn't expose them individually). Never import the
+ * design-system `tokens.css` / `fonts.css` in the app.
+ */
+@import '../../../vendor/design-system/dist/tokens/colors.css';
+@import '../../../vendor/design-system/dist/tokens/typography.css';
+@import '../../../vendor/design-system/dist/tokens/spacing.css';
+@import '../../../vendor/design-system/dist/tokens/motion.css';
+@import '../../../vendor/design-system/dist/tokens/editor-theme.css';
