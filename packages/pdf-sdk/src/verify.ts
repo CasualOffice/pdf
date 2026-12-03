@@ -250,6 +250,13 @@ function parseAnchor(forge: Forge, a: string | Uint8Array): Cert | null {
   }
 }
 
+/** Byte-exact 1:1 binary string, in chunks (no call-stack limit). */
+function rawEncode(u8: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, Array.from(u8.subarray(i, Math.min(u8.length, i + 8192))));
+  return s;
+}
+
 const isWs = (b: number) => b === 0x20 || b === 0x0a || b === 0x0d || b === 0x09 || b === 0x0c || b === 0x00;
 
 /** Describe what follows the signed range (an incremental update, usually). */
@@ -431,7 +438,9 @@ export async function verifyPdfSignatures(pdf: Uint8Array, options: VerifyOption
     // Feed forge a byte-exact 1:1 binary string. NOT TextDecoder('latin1') — the
     // WHATWG "latin1" label decodes as windows-1252 in browsers (0x80–0x9F remap
     // to other code points), which corrupts the hash input for binary PDF bytes.
-    const signedBin = forge.util.binary.raw.encode(signed);
+    // (Chunked: forge's encode spreads the whole array into one call and
+    // overflows the stack on files over ~100 KB.)
+    const signedBin = rawEncode(signed);
     const end = c + d;
     const laterChanges = byteRangeValid ? describeLater(pdf, end) : null;
     const changedAfterSigning = !!laterChanges;

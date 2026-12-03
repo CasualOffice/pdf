@@ -762,7 +762,15 @@ export function App() {
       const signMod = await import('@casualoffice/pdf/sign'); // lazy: node-forge
       // The signer is the person (typed name) or the certificate's CN — never the
       // document title (BUG-16). signPdfWithP12 reads the CN when no name is given.
-      const opts = { signerName: ownCert ? undefined : signerName?.trim() || undefined, reason: 'Signed in Casual PDF' };
+      // Fail closed (audit FUN-22/23): besides the SDK's structural + signature
+      // re-check, PDFium (the viewer's engine) must open the signed file and read
+      // the same pages as before — otherwise nothing is downloaded.
+      const source = bytes;
+      const extraCheck = async (out: Uint8Array) => {
+        const { assertSameDocument } = await import('@casualoffice/pdf/tools/render');
+        await assertSameDocument(source, out, { maxPages: 50 });
+      };
+      const opts = { signerName: ownCert ? undefined : signerName?.trim() || undefined, reason: 'Signed in Casual PDF', extraCheck };
       if (!ownCert && !opts.signerName) throw new Error('Enter your name to sign.');
       const signed = ownCert
         ? await signMod.signPdfWithP12(bytes, ownCert.p12, ownCert.passphrase, opts)
