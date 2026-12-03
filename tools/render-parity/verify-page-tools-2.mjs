@@ -23,7 +23,7 @@ import { appMenu } from './ui-helpers.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
 const fixtures = resolve(here, 'fixtures');
-const port = 8171;
+let port = 0; // assigned on listen (no clash with parallel runs)
 const SHOTS = process.env.SHOTS;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.pdf': 'application/pdf', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
 
@@ -62,7 +62,8 @@ const server = createServer(async (req, res) => {
     res.end(body);
   } catch { res.statusCode = 404; res.end('not found'); }
 });
-await new Promise((r) => server.listen(port, '127.0.0.1', r));
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+port = server.address().port;
 
 const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const execPath = process.env.CHROME_PATH || (existsSync(macChrome) ? macChrome : undefined);
