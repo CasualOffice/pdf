@@ -6,6 +6,7 @@
 // Content comes from tool-pages.ts; prerendered to static HTML like the home page.
 import type { ReactNode } from 'react';
 import {
+  Archive,
   ArrowRight,
   BookOpen,
   Camera,
@@ -16,7 +17,11 @@ import {
   Crop,
   Diff,
   EyeOff,
+  FileInput,
   FileLock2,
+  FileScan,
+  FileSpreadsheet,
+  FileType,
   FileX2,
   Grid2x2,
   Hash,
@@ -35,11 +40,13 @@ import {
   Scaling,
   ScanText,
   Scissors,
+  Server,
   ShieldCheck,
   Shuffle,
   Signature,
   SlidersHorizontal,
   Stamp,
+  Table,
   TextCursorInput,
   TriangleAlert,
   Type,
@@ -49,9 +56,9 @@ import { CATEGORIES, TOOL_PAGES, toolBySlug, toolHref, type Illus, type ToolPage
 import { EDITOR_URL, REPO_URL } from './seo';
 
 const ICONS: Record<string, IconT> = {
-  BookOpen, Camera, Combine, Crop, Diff, EyeOff, FileLock2, FileX2, Grid2x2, Hash, Highlighter, Image, Images, Layers,
-  LayoutGrid, ListChecks, LockOpen, Minimize2, Paperclip, RotateCw, Scaling, ScanText, Scissors, Shuffle, Signature,
-  SlidersHorizontal, Stamp, TextCursorInput, Type,
+  Archive, BookOpen, Camera, Combine, Crop, Diff, EyeOff, FileInput, FileLock2, FileScan, FileSpreadsheet, FileType, FileX2,
+  Grid2x2, Hash, Highlighter, Image, Images, Layers, LayoutGrid, ListChecks, LockOpen, Minimize2, Paperclip, RotateCw,
+  Scaling, ScanText, Scissors, ShieldCheck, Shuffle, Signature, SlidersHorizontal, Stamp, Table, TextCursorInput, Type,
 };
 export const iconFor = (name: string): IconT => ICONS[name] ?? Layers;
 
@@ -183,10 +190,10 @@ function ToolIllus({ kind, icon }: { kind: Illus; icon: IconT }) {
         <Sheet lines={[8]}>
           <span className="il-redline">
             <span className="ln w4" />
-            <span className="il-bar" />
+            <span className="il-rbar" />
           </span>
           <span className="ln w7" />
-          <span className="il-bar il-bar--short" />
+          <span className="il-rbar il-rbar--short" />
         </Sheet>
       );
       break;
@@ -273,7 +280,7 @@ function ToolIllus({ kind, icon }: { kind: Illus; icon: IconT }) {
       before = <Sheet lines={[8, 6]} className="il-sheet--small" />;
       after = (
         <Sheet lines={[8, 6, 7, 5]}>
-          <span className="il-size">A4</span>
+          <span className="il-papersize">A4</span>
         </Sheet>
       );
       break;
@@ -304,6 +311,78 @@ function ToolIllus({ kind, icon }: { kind: Illus; icon: IconT }) {
         <Sheet lines={[8]}>
           <span className="il-type il-type--sel">Northwind</span>
           <span className="ln w7" />
+        </Sheet>
+      );
+      break;
+    case 'excel':
+    case 'tables':
+      after = (
+        <span className="il-table" data-kind={kind}>
+          {['Item', 'Qty', 'Total', 'Lens', '2', '190', 'Light', '3', '180'].map((c, i) => (
+            <span key={i} className={i < 3 ? 'is-head' : undefined}>
+              {c}
+            </span>
+          ))}
+        </span>
+      );
+      break;
+    case 'editable':
+      before = <Sheet className="il-sheet--scan il-sheet--skew" />;
+      after = (
+        <Sheet lines={[8]}>
+          <span className="il-type">
+            Deposit due <ins>48 h</ins>
+            <i className="il-caret" />
+          </span>
+          <span className="ln w7" />
+        </Sheet>
+      );
+      break;
+    case 'to-word':
+      after = (
+        <Sheet lines={[8, 6, 7]}>
+          <span className="il-chip">DOCX</span>
+        </Sheet>
+      );
+      break;
+    case 'from-office':
+      before = (
+        <Sheet lines={[8, 6, 7]}>
+          <span className="il-chip">DOCX</span>
+        </Sheet>
+      );
+      after = (
+        <Sheet lines={[8, 6, 7]}>
+          <span className="il-chip">PDF</span>
+        </Sheet>
+      );
+      break;
+    case 'pdfa':
+      after = (
+        <Sheet>
+          <span className="il-chip">PDF/A-2b</span>
+        </Sheet>
+      );
+      break;
+    case 'validate':
+      before = (
+        <Sheet>
+          <span className="il-chip">PDF/A?</span>
+        </Sheet>
+      );
+      after = (
+        <Sheet>
+          <span className="il-badge il-badge--open">
+            <I icon={CircleCheck} size={16} />
+          </span>
+        </Sheet>
+      );
+      break;
+    case 'batch':
+      before = <Stack n={3} labels={['a', 'b', 'c']} />;
+      after = (
+        <Sheet lines={[6, 5]}>
+          <span className="il-chip">results.zip</span>
         </Sheet>
       );
       break;
@@ -347,6 +426,7 @@ function ToolCard({ t }: { t: Tool }) {
         <span className="tool-card__txt">
           <b>{t.name}</b>
           <span>{t.card}</span>
+          {t.runsOn === 'converter' && <span className="tool-card__tag">Desktop app or your own server</span>}
         </span>
       </a>
     </li>
@@ -369,7 +449,8 @@ function Shell({ current, children }: { current?: string; children: ReactNode })
   );
 }
 
-const h1For = (t: Tool) => `${t.name} — free, private, no upload`;
+/** The page's h1: the search phrase plus where it runs, with no template dash. */
+const h1For = (t: Tool) => (t.runsOn === 'converter' ? `${t.name}, free and self-hosted` : `${t.name}, free and on your device`);
 export { h1For };
 
 /* ── /<slug>/ ───────────────────────────────────────────────────────────────────────── */
@@ -405,7 +486,7 @@ export function ToolPage({ slug }: { slug: string }) {
             <ul className="hero-meta" aria-label="In short">
               <li>
                 <I icon={CircleCheck} />
-                Runs on your device
+                {t.runsOn === 'converter' ? 'Desktop app or your own server' : 'Runs on your device'}
               </li>
               <li>
                 <I icon={CircleCheck} />
@@ -456,17 +537,32 @@ export function ToolPage({ slug }: { slug: string }) {
               ))}
             </ul>
           </div>
-          <div className="privacy-card">
-            <h2 id="private-h">
-              <I icon={ShieldCheck} size={20} />
-              Private by design
-            </h2>
-            <p>
-              {t.name} runs on your device: in the browser through WebAssembly, or in the Casual PDF desktop app. Your file is
-              never uploaded to a server, so there is nothing to delete afterwards and nobody else can read it. The code is{' '}
-              <a href={REPO_URL}>open source</a>, so you can check.
-            </p>
-          </div>
+          {t.runsOn === 'converter' ? (
+            <div className="privacy-card">
+              <h2 id="private-h">
+                <I icon={Server} size={20} />
+                Where it runs
+              </h2>
+              <p>
+                {t.name} needs a converter: the Casual PDF desktop app, which runs LibreOffice on your computer, or a{' '}
+                <a href={`${REPO_URL}/tree/main/services/convert`}>conversion server you host</a> (one docker compose
+                command). The public web editor has neither, so there the tool explains how to set one up. Your file goes
+                only to the converter you chose, never to Casual PDF or a third party.
+              </p>
+            </div>
+          ) : (
+            <div className="privacy-card">
+              <h2 id="private-h">
+                <I icon={ShieldCheck} size={20} />
+                Private by design
+              </h2>
+              <p>
+                {t.name} runs on your device: in the browser through WebAssembly, or in the Casual PDF desktop app. Your file
+                is never uploaded to a server, so there is nothing to delete afterwards and nobody else can read it. The code
+                is <a href={REPO_URL}>open source</a>, so you can check.
+              </p>
+            </div>
+          )}
         </div>
       </section>
 
@@ -490,7 +586,7 @@ export function ToolPage({ slug }: { slug: string }) {
         <div className="wrap faq-grid">
           <div className="sec-head flush">
             <span className="eyebrow eyebrow--dot">FAQ</span>
-            <h2 id="faq-h">{t.name}: questions, answered</h2>
+            <h2 id="faq-h">{t.name}: common questions</h2>
           </div>
           <div className="faq">
             {t.faq.map(({ q, a }) => (
@@ -524,8 +620,8 @@ export function ToolPage({ slug }: { slug: string }) {
       <section className="section" aria-labelledby="closing-h">
         <div className="wrap">
           <div className="closing">
-            <h2 id="closing-h">Ready? Your file stays with you.</h2>
-            <p className="lede">Free, open source and private by design. No account, no upload, no watermark.</p>
+            <h2 id="closing-h">{t.runsOn === 'converter' ? `${t.name} without a third-party upload` : `${t.name} without uploading the file`}</h2>
+            <p className="lede">Free and open source, with no account and no watermark on your files.</p>
             <div className="cta-row">{cta()}</div>
           </div>
         </div>
@@ -545,8 +641,9 @@ export function ToolsIndex() {
             <span className="eyebrow eyebrow--dot">{TOOL_PAGES.length} tools</span>
             <h1 id="tools-h">Every PDF tool, free and private</h1>
             <p className="lede">
-              Edit, sign, redact, merge, split, compress and convert PDFs in your browser or the desktop app. Every tool runs on
-              your device, so your files are never uploaded. Pick a tool to see how it works, or open the editor and find them
+              Edit, sign, redact, merge, split, compress and convert PDFs in your browser or the desktop app. Almost every tool
+              runs on your device, so your files are never uploaded; the Office and PDF/A conversions say up front that they
+              need the desktop app or a converter you host. Pick a tool to see how it works, or open the editor and find them
               all in the All tools panel.
             </p>
             <div className="cta-row">
@@ -578,6 +675,37 @@ export function ToolsIndex() {
           </section>
         );
       })}
+    </Shell>
+  );
+}
+
+/* ── 404.html ───────────────────────────────────────────────────────────────────────── */
+export function NotFound() {
+  return (
+    <Shell>
+      <section className="hero tool-hero" aria-labelledby="nf-h">
+        <div className="wrap">
+          <div className="hero-copy">
+            <span className="eyebrow eyebrow--dot">Error 404</span>
+            <h1 id="nf-h">This page does not exist</h1>
+            <p className="lede">The link may be old or mistyped. Every PDF tool has its own page on the tools page, or open the editor and pick one from the All tools panel.</p>
+            <div className="cta-row">
+              <a className="btn btn-primary" href={`${BASE}tools/`}>
+                See all PDF tools
+                <span className="btn-icon">
+                  <I icon={ArrowRight} />
+                </span>
+              </a>
+              <a className="btn btn-secondary" href={EDITOR_URL}>
+                Open the editor
+              </a>
+              <a className="btn btn-secondary" href={BASE}>
+                Home
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
     </Shell>
   );
 }

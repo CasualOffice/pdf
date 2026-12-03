@@ -6,12 +6,13 @@
 // `/<slug>/` per tool page (tool-pages.ts).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from './App';
-import { ToolPage, ToolsIndex, h1For, deepLinkUrl } from './ToolPage';
+import { NotFound, ToolPage, ToolsIndex, h1For, deepLinkUrl } from './ToolPage';
 import { TOOL_PAGES } from './tool-pages';
 
 export function render(route = '/'): string {
   if (route === '/') return renderToStaticMarkup(<App />);
   if (route === '/tools/') return renderToStaticMarkup(<ToolsIndex />);
+  if (route === '/404') return renderToStaticMarkup(<NotFound />);
   return renderToStaticMarkup(<ToolPage slug={route.replace(/^\/|\/$/g, '')} />);
 }
 

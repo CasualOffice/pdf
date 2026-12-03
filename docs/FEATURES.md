@@ -20,17 +20,21 @@ Status legend: ✅ shipped · 🟡 partial · ⏳ not started / in progress on a
 | E-signature, certified PKCS#7, verify, own .p12 | ✅ | |
 | Request signatures (order, audit, certificate) | ✅ | needs a collab session to reach other signers |
 | Page ops: organize, insert/merge, extract, watermark, header/footer, Bates | ✅ | |
-| Tools hub (25+ tools) | ✅ | see "Tools hub" below |
+| Tools hub (26 tools) | ✅ | see "Tools hub" below |
 | OCR + Scan to PDF | ✅ | |
+| Convert scan to editable (recreate / keep look / searchable) | ✅ | on device (PaddleOCR) |
+| Extract tables (CSV / Markdown), PDF → Excel | ✅ | on device |
+| Batch processing (one tool or an Action of ≤ 5 steps) | ✅ | on device, worker pool |
+| Office ↔ PDF, PDF → PDF/A | 🟡 | needs the desktop app (LibreOffice) or a self-hosted `services/convert`; the public web editor has neither |
+| PDF/A + PDF/UA validation | 🟡 | needs a self-hosted `services/convert` (veraPDF) |
+| Website tool landing pages (37) + `?tool=` deep links | ✅ | `apps/site/src/tool-pages.ts`, `verify-tool-deeplinks` |
 | Print with options, read aloud | ✅ | |
 | Restrict permissions, protect, unlock | ✅ | |
-| Co-editing, presence, cursors, suggestions, Share button | ✅ | per-role invite links need server-minted tokens |
+| Co-editing, presence, cursors, suggestions, Share button | ✅ | needs a collaboration server (the public web editor has none); per-role invite links need server-minted tokens |
 | Ask AI + MCP server | ✅ | desktop or collab runtime only |
 | Autosave / crash recovery | ✅ | bytes snapshot (web), shell sidecar (desktop) |
-| Published npm SDK | ⏳ | in progress |
-| Standalone desktop app | ⏳ | in progress (today: built into Casual Office desktop) |
-| Office ↔ PDF conversion, batch, scan → digital document | ⏳ | in progress on branches |
-| PDF/A, PDF/UA | ⏳ | planned (P1) |
+| npm SDK (`@casualoffice/pdf`) | 🟡 | built + consumer-tested in CI (`tools/sdk-consumers`), not published yet: use `pnpm -C packages/pdf-sdk pack` |
+| Standalone desktop app (`apps/desktop`) | 🟡 | builds for Windows / macOS / Linux; no release published yet; also built into Casual Office desktop |
 
 ---
 
@@ -135,7 +139,7 @@ Status legend: ✅ shipped · 🟡 partial · ⏳ not started / in progress on a
 - **Gates:** `verify-ocr`, `verify-ocr-engine.test.ts`, `verify-scan-to-pdf`, `verify-scan.test.ts`.
 
 ### Tools hub — SHIPPED
-One file per tool in `apps/web/src/tools/`, engines in `packages/pdf-sdk/src/tools/` (pure bytes, progress + cancel): Split (pages / bookmarks / size / half), Remove blank pages, Alternate & mix, N-up, Booklet, Resize pages, PDF → images, Images → PDF, Scan to PDF, Rotate, Crop (auto margins), Page numbers, Attachments, Flatten, Properties & clean-up (metadata, JavaScript, embedded files), Compress, Compare, Protect with password, Unlock. Gates: `verify-tool-*`, `verify-page-tools-2`, `verify-compare.test.ts`, `verify-compress.test.ts`.
+One file per tool in `apps/web/src/tools/`, engines in `packages/pdf-sdk/src/tools/` (pure bytes, progress + cancel): Split (pages / bookmarks / size / half), Remove blank pages, Alternate & mix, N-up, Booklet, Resize pages, PDF → images, Images → PDF, Scan to PDF, Rotate, Crop (auto margins), Page numbers, Attachments, Flatten, Properties & clean-up (metadata, JavaScript, embedded files), Compress, Compare, Protect with password, Unlock, **Batch**, **Convert scan to editable**, **Extract tables**, **Word/Excel/PowerPoint → PDF**, **PDF → Word/Excel/PowerPoint** (Excel on device), **PDF → PDF/A**, **Validate PDF/A / PDF/UA**. The convert tools (`runsOn: 'converter'`) use LibreOffice in the desktop app or a self-hosted [`services/convert`](../services/convert/README.md) and say which before they start. Gates: `verify-tool-*`, `verify-page-tools-2`, `verify-compare.test.ts`, `verify-compress.test.ts`, `verify-batch`, `verify-scan-editable`, `verify-scan-tables`, `verify-table-detect.test.ts`, `verify-convert`, `verify-convert-client.test.ts`, `verify-convert-service.test.ts`, `verify-convert-docker` (with Docker).
 
 ### Ask AI + MCP — SHIPPED
 Ask this PDF with citations, summaries, source highlight, PII detection (50 types) → redaction marks, form filling; desktop (local llama.cpp) or collab (`/api/ai`). MCP stdio server with 9 pure-bytes tools. See `AI.md`.
@@ -147,10 +151,8 @@ Ask this PDF with citations, summaries, source highlight, PII detection (50 type
 | Feature | Status | Path |
 |---|---|---|
 | **True body-text editing + reflow (Tier 2)** | Not started (line-level quick edits shipped) | see `TEXT-EDITING.md` Options C/D |
-| **PDF/A & PDF/UA compliance** | Planned (P1) | validators + conversion |
-| **Office ↔ PDF conversion** | In progress on a branch | server-side conversion service |
-| **Batch processing** | In progress on a branch | tools over many files |
-| **Scan → editable digital document** | In progress on a branch | OCR + layout reconstruction |
+| **PDF/A & Office conversion in the public web editor** | Not planned | would mean uploading files; available via the desktop app or a self-hosted converter |
+| **Request signatures by email / link** | Not started | today signers are reached through a shared co-editing room only |
 | **Mobile apps** | Planned (P2) | the web app already has a phone layout |
 
 ---

@@ -8,22 +8,23 @@ Legend: ✅ done · 🟡 partly done · ⏳ in progress on a branch / not starte
 
 ## Current priorities
 
-What is being worked on next, in order. Items marked "in progress" are on open branches and **not shipped**.
+What is being worked on next, in order.
 
 | Priority | Item | Status |
 |---|---|---|
-| **P0** | Publish `@casualoffice/pdf` on npm (real `dist`, `publishConfig`, assets) | ⏳ in progress |
-| **P0** | Standalone desktop app releases (today it ships inside the Casual Office desktop app) | ⏳ in progress |
-| **P0** | Compatibility + security testing (real-world PDF corpus, hostile files, fuzzing) | ⏳ |
-| **P0** | SEO tool pages on the website (one page per tool) | ⏳ |
+| **P0** | Publish `@casualoffice/pdf` on npm | 🟡 built + consumer-tested in CI (`tools/sdk-consumers`); not published yet (use `pnpm -C packages/pdf-sdk pack`) |
+| **P0** | Standalone desktop app releases (`apps/desktop`) | 🟡 app builds; no release published yet. Also ships inside the Casual Office desktop app |
+| **P0** | Compatibility + security testing (real-world PDF corpus, hostile files, fuzzing) | ✅ see [`SECURITY.md`](SECURITY.md), [`COMPATIBILITY.md`](COMPATIBILITY.md) |
+| **P0** | SEO tool pages on the website (one page per tool) | ✅ 37 pages, each with a `?tool=` deep link (`verify-tool-deeplinks`) |
 | **P1** | Image / object editing beyond images (vector objects, text boxes as objects) | 🟡 images shipped |
-| **P1** | PDF/A (and PDF/UA) output + validation | ⏳ |
+| **P1** | PDF/A output + PDF/A / PDF/UA validation | 🟡 shipped via the desktop app (LibreOffice) or a self-hosted `services/convert` (veraPDF); not in the public web editor |
 | **P1** | Advanced text editing (paragraph reflow, font re-subsetting — `TEXT-EDITING.md` C/D) | 🟡 line-level shipped |
-| **P1** | Office ↔ PDF conversion (service) | ⏳ in progress |
-| **P2** | Mobile apps (the web app already has a phone layout) | ⏳ |
-| **P2** | Batch processing across many files | ⏳ in progress |
+| **P1** | Office ↔ PDF conversion | 🟡 shipped via the desktop app or a self-hosted `services/convert`; PDF → Excel on device |
+| **P1** | Request signatures by email / invite link | ⏳ today only within a co-editing session |
+| **P2** | Mobile apps / installable PWA (the web app already has a phone layout) | ⏳ |
+| **P2** | Batch processing across many files | ✅ one tool or an Action of ≤ 5 steps, on device |
 
-Also in progress on branches: scan → editable digital document, further fidelity work.
+Also shipped: Convert scan to editable (on device), Extract tables to CSV / Markdown.
 
 ---
 
