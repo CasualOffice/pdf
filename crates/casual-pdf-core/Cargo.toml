@@ -24,6 +24,9 @@ getrandom = "0.3"
 # AES-256 block cipher (already in the tree via lopdf; MIT/Apache) — used to write
 # a correct /Perms entry, which lopdf 0.36 leaves unencrypted (src/restrict.rs).
 aes = "0.8"
+# MD5 (already in the tree via lopdf; MIT/Apache) — Algorithm 7, recovering the
+# user password from the owner password for R ≤ 4 unlock (src/restrict.rs).
+md5 = { package = "md-5", version = "0.10" }
 cms = "0.3.0-pre.2"
 sha2 = "0.10"
 time = { version = "0.3", features = ["formatting"] }
