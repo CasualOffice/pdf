@@ -167,6 +167,7 @@ import { HistoryPluginPackage } from '@embedpdf/plugin-history/react';
 import { ExportPluginPackage } from '@embedpdf/plugin-export/react';
 import { TilingPluginPackage } from '@embedpdf/plugin-tiling/react';
 import { Viewer } from './ui/chrome';
+import { EXTRA_TOOLS } from './annotation-tools';
 // The engine's PDFium wasm is served from OUR bundle (hashed, HTTP-cached, offline
 // in desktop) — the EmbedPDF default fetches 4.6 MB from jsdelivr on every cold
 // load, which dominated time-to-first-page and failed offline. It's the same
@@ -329,6 +330,10 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
           // Links: drag a rectangle (or click for a 120×20 pt area); the viewer
           // then asks where it goes (LinkDialog). Thin blue underline.
           { id: 'link', defaults: { strokeColor: '#1a5fd6', strokeWidth: 1 }, clickBehavior: { enabled: true, defaultSize: { width: 120, height: 20 } } },
+          // Callout: same text colour as a text box; stays a one-shot tool.
+          { id: 'freeTextCallout', defaults: { contents: '', fontColor: '#1f2430' } },
+          // Cloud, measure (distance/perimeter/area) and the ink eraser's mode.
+          ...EXTRA_TOOLS,
         ],
         // Link clicks are routed through the viewer (chrome.tsx): page links
         // jump; web/email links ask first and only http(s)/mailto ever open.

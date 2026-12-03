@@ -56,6 +56,7 @@ Every required feature mapped to **what we reuse / which OSS provides it / what 
 ### Annotations
 - **OSS:** EmbedPDF annotation plugins (highlight, ink, note, shapes, text, stamp); persist into binary via `pdf-lib`.
 - **Build:** contextual property bar (color/width/font), direct manipulation (drag/resize/rotate/snap/multi-select), our toolbar UX.
+- **Shipped (2026-12-02):** shapes beyond rect/ellipse/arrow — line, polyline, polygon, **cloud** (polygon with a cloudy /BE border), **callout** (FreeText + leader line), with fill / opacity / solid·dashed·cloudy line style; **stamps** — 8 standard + 4 dynamic (name + date/time) as *vector* appearances (one-page pdf-lib PDF → `EPDFAnnot_SetAppearanceFromPage`), custom image stamps (PNG/JPEG/SVG → PNG, per-user localStorage); **ink eraser** (partial = split strokes, or whole strokes; one undo step); **measure** distance/perimeter/area (LINE/POLYLINE/POLYGON with `LineDimension`/`PolyLineDimension`/`PolygonDimension` intents, value in /Contents, scale in custom data, FreeText label). No `/Measure` viewport dictionary yet (PDFium API gap) — other readers see the shape + label, not a live measurement. E2E `verify-stamps-shapes.mjs`, unit `verify-measure-shapes.test.ts`.
 - **Gates:** UX-I1..I4, UX-P4.
 
 ### Forms (AcroForm)
