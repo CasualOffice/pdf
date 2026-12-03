@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Casual PDF conversion API",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "description": "Self-hosted conversion for the Casual PDF editor. Wraps Gotenberg (Office/HTML/Markdown/URL to PDF, PDF to PDF/A), LibreOffice (PDF to Word/PowerPoint) and veraPDF (PDF/A + PDF/UA validation), each running as a separate process or container. Files are processed in memory for one request and never retained.",
     "license": { "name": "Apache-2.0", "identifier": "Apache-2.0" }
   },

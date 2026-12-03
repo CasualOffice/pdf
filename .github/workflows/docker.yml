@@ -1,0 +1,105 @@
+# Builds (never pushes) the two container images on PRs and main, then
+# smoke-tests them: the web app (root Dockerfile: site at /, editor at /app/)
+# and the conversion API (services/convert). Publishing happens only in
+# release.yml, on a version tag.
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'docker-compose.yml'
+      - 'apps/web/**'
+      - 'apps/site/**'
+      - 'packages/**'
+      - 'services/convert/**'
+      - 'pnpm-lock.yaml'
+      - 'tools/docker/**'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'docker-compose.yml'
+      - 'apps/web/**'
+      - 'apps/site/**'
+      - 'packages/**'
+      - 'services/convert/**'
+      - 'pnpm-lock.yaml'
+      - 'tools/docker/**'
+      - '.github/workflows/docker.yml'
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build (amd64, loaded for the smoke test)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          load: true
+          tags: casual-pdf:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+      - name: Build (arm64, not loaded)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/arm64
+          cache-from: type=gha,scope=web
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Playwright (for the browser half of the smoke test)
+        working-directory: tools/render-parity
+        run: |
+          npm install --no-audit --no-fund
+          PW_VER=$(node -p "require('playwright-core/package.json').version")
+          npx --yes "playwright@$PW_VER" install --with-deps chromium
+      - name: Smoke test
+        run: |
+          tools/docker/smoke-web.sh casual-pdf:ci
+          SMOKE_ISOLATION=true tools/docker/smoke-web.sh casual-pdf:ci
+      - name: Image size
+        run: docker image ls casual-pdf:ci
+
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build (amd64, loaded)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: services/convert
+          load: true
+          tags: casual-pdf-convert:ci
+          cache-from: type=gha,scope=convert
+          cache-to: type=gha,scope=convert,mode=max
+      - name: Smoke test
+        run: |
+          EXPECT_VERSION=$(node -p "require('./services/convert/package.json').version") tools/docker/smoke-convert.sh casual-pdf-convert:ci
+          docker image ls casual-pdf-convert:ci
+      - name: Compose file is valid
+        run: |
+          docker compose config -q
+          CONVERT_TOKEN=x docker compose --profile convert --profile collab config -q

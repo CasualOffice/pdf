@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, Toaster, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 import { boundVersions, serialQueue } from './versions';
 import { decideCollabServer, type CollabDecision } from './collab-allow';
+import { runtimeSetting } from './runtime-config';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -47,7 +48,8 @@ function revokeObjectUrlFor(url: string): void {
 // Collab mode: the AI connects to a collab server's /api/ai (the server env —
 // LLM_ENDPOINT/LLM_API_KEY — picks the provider). Set at deploy time; when unset
 // the AI runs in desktop mode (the shell's local model) only.
-const COLLAB_WS_URL = import.meta.env.VITE_COLLAB_WS_URL as string | undefined;
+// A runtime value (config.js, e.g. the Docker image's env) wins over the build-time one.
+const COLLAB_WS_URL = runtimeSetting('collabUrl', import.meta.env.VITE_COLLAB_WS_URL as string | undefined);
 
 // Badge states come ONLY from a real, structurally-found signature dictionary
 // (audit SEC-3): 'verified' = intact + identity chained to a trusted authority,
@@ -260,7 +262,7 @@ export function App() {
   // only to the deploy's own server, an allow-listed origin or a loopback one;
   // any other server needs the user to confirm, with its host named (SEC-5).
   const collabDecision = useMemo<CollabDecision>(
-    () => decideCollabServer(new URLSearchParams(window.location.search).get('collab'), COLLAB_WS_URL, (import.meta.env.VITE_COLLAB_ALLOWED_ORIGINS as string | undefined) ?? ''),
+    () => decideCollabServer(new URLSearchParams(window.location.search).get('collab'), COLLAB_WS_URL, runtimeSetting('collabAllowedOrigins', import.meta.env.VITE_COLLAB_ALLOWED_ORIGINS as string | undefined) ?? ''),
     [],
   );
   const [collabHostOk, setCollabHostOk] = useState(collabDecision.kind === 'allow');

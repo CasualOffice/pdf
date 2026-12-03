@@ -1,0 +1,99 @@
+# Self-host Casual PDF.
+#
+#   docker compose up -d                          # site at :8080/, editor at :8080/app/
+#   docker compose --profile convert up -d        # + Office ⇄ PDF conversion & PDF/A validation
+#   docker compose --profile collab up -d         # + real-time co-editing (built from source)
+#
+# Settings go in a `.env` file next to this one (see .env.example). Put a TLS
+# reverse proxy in front for anything beyond localhost; co-editing then needs
+# CASUAL_PDF_COLLAB_URL=wss://… (the editor's CSP only allows ws:// on localhost).
+#
+# Licences: `web` holds only our Apache-2.0 build (+ MIT/Apache/BSD deps, OFL
+# fonts). LibreOffice (MPL-2.0) and veraPDF (GPL/MPL) run in the separate
+# conversion containers and talk to the API over HTTP / a process boundary.
+name: casual-pdf
+
+services:
+  web:
+    image: ghcr.io/casualoffice/pdf:${CASUAL_PDF_VERSION:-latest}
+    build: .
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    ports:
+      - "${CASUAL_PDF_PORT:-8080}:8080"
+    environment:
+      CASUAL_PDF_COLLAB_URL: ${CASUAL_PDF_COLLAB_URL:-}
+      CASUAL_PDF_COLLAB_ALLOWED_ORIGINS: ${CASUAL_PDF_COLLAB_ALLOWED_ORIGINS:-}
+      CASUAL_PDF_CONVERT_URL: ${CASUAL_PDF_CONVERT_URL:-}
+      # Sent to every browser that opens the editor: it is an access gate for
+      # your own users, not a secret.
+      CASUAL_PDF_CONVERT_TOKEN: ${CONVERT_TOKEN:-}
+      CASUAL_PDF_CROSS_ORIGIN_ISOLATION: ${CASUAL_PDF_CROSS_ORIGIN_ISOLATION:-false}
+
+  # ---- Conversion (profile: convert) — same stack as services/convert ------
+  convert:
+    profiles: [convert]
+    image: ghcr.io/casualoffice/pdf-convert:${CASUAL_PDF_VERSION:-latest}
+    build: services/convert
+    restart: unless-stopped
+    ports:
+      - "${CONVERT_PORT:-8090}:8090"
+    environment:
+      # Required: the API refuses to start without it (openssl rand -hex 32).
+      CONVERT_TOKEN: ${CONVERT_TOKEN:-}
+      CONVERT_CORS_ORIGINS: ${CONVERT_CORS_ORIGINS:-http://localhost:8080}
+      CONVERT_MAX_MB: ${CONVERT_MAX_MB:-50}
+      CONVERT_TIMEOUT_S: ${CONVERT_TIMEOUT_S:-120}
+      CONVERT_MAX_CONCURRENT: ${CONVERT_MAX_CONCURRENT:-4}
+      CONVERT_URL_ENABLED: ${CONVERT_URL_ENABLED:-true}
+      GOTENBERG_URL: http://gotenberg:3000
+      VERAPDF_URL: http://verapdf:8080
+    tmpfs: [/tmp]
+    depends_on: [gotenberg, verapdf]
+    networks: [default, convert-internal]
+
+  gotenberg:
+    profiles: [convert]
+    image: gotenberg/gotenberg:8.40.0
+    restart: unless-stopped
+    command:
+      - gotenberg
+      - --api-timeout=${CONVERT_TIMEOUT_S:-120}s
+      - --api-disable-download-from
+      - --webhook-disable
+      - --chromium-deny-private-ips
+      - --libreoffice-deny-private-ips
+      - --log-level=warn
+    tmpfs: [/tmp]
+    networks: [convert-internal, convert-egress]
+
+  verapdf:
+    profiles: [convert]
+    image: verapdf/rest:v1.30.4
+    restart: unless-stopped
+    environment:
+      VERAPDF_MAX_FILE_SIZE: ${CONVERT_MAX_MB:-50}
+    networks: [convert-internal]
+
+  # ---- Co-editing (profile: collab) -----------------------------------------
+  # CasualOffice/collab publishes no image yet, so this builds it from source.
+  # Set CASUAL_PDF_COLLAB_URL=ws://localhost:1234/yjs (or your wss:// URL).
+  collab:
+    profiles: [collab]
+    image: casual-pdf-collab:local
+    build: https://github.com/CasualOffice/collab.git#${COLLAB_REF:-main}
+    restart: unless-stopped
+    ports:
+      - "${COLLAB_PORT:-1234}:1234"
+    environment:
+      PORT: "1234"
+      CASUAL_FILE_EXT: .pdf
+      CASUAL_STORAGE: ${COLLAB_STORAGE:-memory}
+      CASUAL_REDIS_PREFIX: "casual-pdf:room:"
+
+networks:
+  default: {}
+  convert-internal:
+    internal: true # no route out: veraPDF can't reach the host or the internet
+  convert-egress: {} # Gotenberg's Chromium needs the web for URL → PDF (private IPs denied)
