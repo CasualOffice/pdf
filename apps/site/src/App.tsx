@@ -370,7 +370,7 @@ function Hero() {
           </h1>
           <p className="lede">
             Casual PDF is a free, open-source PDF editor for your browser and desktop. Mark up, fill
-            forms, sign verifiably, redact for real, make scans searchable,
+            and create forms, sign verifiably, redact for real, make scans searchable,
             and split, compress or convert, all on your own machine.
           </p>
           <div className="cta-row">
@@ -491,6 +491,7 @@ function Features() {
               [Highlighter, 'Mark up', 'Highlight, underline, strike out, notes, text boxes, freehand ink, shapes and images.'],
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
+              [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself.'],
               [Type, 'Quick text edits', 'Fix a typo or a value in place. Bold, italic and colour stay where they were, in a matching typeface.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
             ]}

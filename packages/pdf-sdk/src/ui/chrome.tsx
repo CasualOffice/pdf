@@ -72,6 +72,8 @@ import { isBold, normalizeSpans, sameStyle, spansText, toEditSpans, type EditSpa
 import { cssFace, faceAvailable } from '../textedit-fontface';
 import { useScrollState, useViewStateContinuity } from './view-state';
 import { notify } from './toast';
+import { useFormAuthor, useFormAuthorKeys, FormAuthorLayer, FormAuthorPanel, fieldTypeItems, pageGray, newFormFieldId, type Proposal } from './form-author-ui';
+import { uniqueName, defaultName, type FieldKind } from '../tools/form-fields.ts';
 import './viewer.css';
 
 const ROOT_ID = 'cpdf-root';
@@ -4282,6 +4284,16 @@ export function Viewer({
   // Presentation mode: full screen is a clean reading view — hide editing chrome.
   const presenting = fs.isFullscreen;
   const editing = mode !== 'view' && !presenting;
+  // ── Prepare a form (form authoring) — drafts live here until Save ─────────
+  const pageSizePt = useCallback(
+    (i: number) => (docCapRef.current?.getDocument(documentId)?.pages?.[i]?.size as { width: number; height: number } | undefined) ?? null,
+    [documentId],
+  );
+  const fa = useFormAuthor(pageSizePt);
+  const faRef = useRef(fa);
+  faRef.current = fa;
+  const [confirmFormDiscard, setConfirmFormDiscard] = useState(false);
+  useFormAuthorKeys(fa, editing && fa.active, pageSizePt, isModalOpen);
   // Refs so the imperative apiRef handlers (below) see the current mode without
   // re-subscribing — used to auto-enter Edit when the AI proposes redaction marks
   // (RedactionLayer only renders while editing, so View would hide them).
@@ -4299,7 +4311,7 @@ export function Viewer({
   // manager routes pointer events to SelectionLayer before they reach the
   // TextEditLayer's native button elements, causing "selecting a char" instead
   // of opening the inline editor on click.
-  const textSelectable = (activeToolId === null || MARKUP_TOOLS.has(activeToolId)) && !redacting && !textEditing;
+  const textSelectable = (activeToolId === null || MARKUP_TOOLS.has(activeToolId)) && !redacting && !textEditing && !fa.active;
 
   // Selection mini-toolbar: turn the current text selection into a markup
   // annotation (one per page the selection spans), using the selection's
@@ -4355,9 +4367,10 @@ export function Viewer({
   const lastHistRef = useRef<{ canUndo: boolean; canRedo: boolean } | null>(null);
   const reportHistory = useCallback(() => {
     const te = textEditingRef.current;
+    const form = faRef.current.active ? faRef.current : null;
     const h = {
-      canUndo: te ? textEditUndoStackRef.current.length > 0 : historyRef.current?.canUndo() ?? false,
-      canRedo: te ? textEditRedoStackRef.current.length > 0 : historyRef.current?.canRedo() ?? false,
+      canUndo: form ? form.canUndo : te ? textEditUndoStackRef.current.length > 0 : historyRef.current?.canUndo() ?? false,
+      canRedo: form ? form.canRedo : te ? textEditRedoStackRef.current.length > 0 : historyRef.current?.canRedo() ?? false,
     };
     const last = lastHistRef.current;
     if (last && last.canUndo === h.canUndo && last.canRedo === h.canRedo) return;
@@ -4369,7 +4382,7 @@ export function Viewer({
     reportHistory();
     if (!history) return;
     return history.onHistoryChange(() => reportHistory());
-  }, [history, documentId, textEditing, editBytes, reportHistory]);
+  }, [history, documentId, textEditing, editBytes, reportHistory, fa.active, fa.canUndo, fa.canRedo]);
 
   // Imperative API for host menus.
   useEffect(() => {
@@ -4402,13 +4415,19 @@ export function Viewer({
         }
         exportCap?.download();
       },
-      canUndo: () => textEditingRef.current
-        ? textEditUndoStackRef.current.length > 0
-        : history?.canUndo() ?? false,
-      canRedo: () => textEditingRef.current
-        ? textEditRedoStackRef.current.length > 0
-        : history?.canRedo() ?? false,
+      // Prepare a form owns undo while authoring (place / move / delete fields).
+      canUndo: () => faRef.current.active
+        ? faRef.current.canUndo
+        : textEditingRef.current
+          ? textEditUndoStackRef.current.length > 0
+          : history?.canUndo() ?? false,
+      canRedo: () => faRef.current.active
+        ? faRef.current.canRedo
+        : textEditingRef.current
+          ? textEditRedoStackRef.current.length > 0
+          : history?.canRedo() ?? false,
       undo: () => {
+        if (faRef.current.active) { faRef.current.undo(); return; }
         if (textEditingRef.current) {
           if (editBusyRef.current || textEditUndoStackRef.current.length === 0) return;
           const curr = editBytesRef.current;
@@ -4420,6 +4439,7 @@ export function Viewer({
         } else { history?.undo(); }
       },
       redo: () => {
+        if (faRef.current.active) { faRef.current.redo(); return; }
         if (textEditingRef.current) {
           if (editBusyRef.current || textEditRedoStackRef.current.length === 0) return;
           const curr = editBytesRef.current;
@@ -4680,6 +4700,7 @@ export function Viewer({
   // Close every inline editing tool. Used when opening a modal editor (Sign /
   // Organize) so those are mutually exclusive with the inline tools too.
   const closeInlineEditors = () => {
+    faRef.current.pause();
     annoApi?.setActiveTool(null);
     annoApi?.deselectAnnotation();
     setRedacting(false);
@@ -5319,6 +5340,124 @@ export function Viewer({
   // read-only role, so those panels just explain).
   const switchToWrite = writeMode && onModeChange ? () => onModeChange(writeMode) : undefined;
   const writeLabel = writeMode === 'suggest' ? 'Suggest' : 'Edit';
+  // ── Prepare a form ────────────────────────────────────────────────────────
+  const startFormAuthoring = () => {
+    ensureWrite();
+    closeInlineEditors();
+    setSearchOpen(false);
+    rotateApi?.setRotation(Rotation.Degree0); // drafts live in native page space
+    fa.start();
+  };
+  const armFormField = (kind: FieldKind) => {
+    if (!fa.active) startFormAuthoring();
+    fa.setPlacing(fa.active && fa.placing === kind ? null : kind);
+  };
+  // Another editing tool takes over → hide the authoring layer (drafts kept).
+  useEffect(() => {
+    // (View mode / presenting too: the drafts wait, the banner offers Resume.)
+    if (!editing || redacting || textEditing || pendingImage || signing || organizing || activeToolId) faRef.current.pause();
+  }, [editing, redacting, textEditing, pendingImage, signing, organizing, activeToolId]);
+  // Existing fields: shown locked while authoring, and keep new names unique.
+  useEffect(() => {
+    if (!fa.active || !exportCap) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const ab = await exportCap.saveAsCopy().toPromise();
+        if (!ab || cancelled) return;
+        const { listFieldWidgets } = await import('../tools/form-author');
+        const list = await listFieldWidgets(new Uint8Array(ab));
+        if (!cancelled) faRef.current.setExisting(list);
+      } catch { if (!cancelled) faRef.current.setExisting([]); }
+    })();
+    return () => { cancelled = true; };
+  }, [fa.active, exportCap, documentId]);
+  // Pages removed under the drafts (organize / another tool) → drop the strays.
+  useEffect(() => {
+    const n = docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0;
+    if (n && faRef.current.fields.some((f) => f.pageIndex >= n)) faRef.current.reset();
+  }, [documentId]);
+  const detectFormFields = async (scope: 'page' | 'all') => {
+    if (!exportCap || !renderCap || fa.busy) return;
+    if (!fa.active) startFormAuthoring();
+    fa.setBusy('detect');
+    fa.setError(null);
+    try {
+      const ab = await exportCap.saveAsCopy().toPromise();
+      if (!ab) throw new Error('Could not read the document.');
+      const bytes = new Uint8Array(ab);
+      const n = docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0;
+      const pages = scope === 'all' ? Array.from({ length: n }, (_, i) => i) : [Math.max(0, (currentPage ?? 1) - 1)];
+      const [{ detectFields }, { extractPageText }] = await Promise.all([import('../tools/form-detect'), import('../extract')]);
+      const taken = faRef.current.takenNames();
+      const found: Proposal[] = [];
+      for (const i of pages) {
+        const blob = (await renderCap.forDocument(documentId).renderPage({ pageIndex: i, options: { scaleFactor: 1.5 } }).toPromise()) as Blob;
+        const img = await pageGray(blob);
+        const text = await extractPageText(bytes, i);
+        const existing = [
+          ...faRef.current.existing.filter((e) => e.pageIndex === i),
+          ...faRef.current.fields.filter((f) => f.pageIndex === i),
+        ];
+        const props = detectFields({
+          ...img,
+          pageWidthPt: text.width,
+          pageHeightPt: text.height,
+          runs: text.runs.map((r) => ({ text: r.text, frac: r.frac })),
+          existing,
+        });
+        for (const p of props) {
+          const name = p.label ? uniqueName(p.label, taken) : defaultName(p.kind, taken);
+          taken.push(name);
+          found.push({ ...p, id: newFormFieldId(), pageIndex: i, name });
+        }
+      }
+      fa.setProposals(found);
+      notify(
+        found.length
+          ? `Found ${found.length} likely field${found.length === 1 ? '' : 's'} — review them on the page, then Add all or pick one by one.`
+          : 'No blank lines or boxes found to turn into fields. Add fields from the list instead.',
+        { testId: 'form-detect-done' },
+      );
+    } catch (e) {
+      fa.setError(e instanceof Error ? e.message : 'Field detection failed.');
+    } finally {
+      fa.setBusy(null);
+    }
+  };
+  const saveFormFields = async () => {
+    if (!exportCap || !docCap || fa.busy || !fa.fields.length) return;
+    const n = docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0;
+    const errs = fa.validate(n);
+    if (errs.length) { fa.setError(errs[0]); return; }
+    fa.setBusy('save');
+    try {
+      const ab = await exportCap.saveAsCopy().toPromise();
+      if (!ab) throw new Error('Could not read the document.');
+      const before = new Uint8Array(ab);
+      const { applyFormFields } = await import('../tools/form-author');
+      const { bytes: out, renamed } = await applyFormFields(before, fa.fields);
+      const count = fa.fields.length;
+      // In place (no remount): the new fields are live and fillable right away;
+      // the host's version undo restores the document from before Save.
+      await docCap.openDocumentBuffer({ buffer: out.slice().buffer as ArrayBuffer, name: 'form.pdf', autoActivate: true }).toPromise();
+      if (onDocumentUpdatedRef.current) onDocumentUpdatedRef.current(out, before);
+      else onDocumentReplacedRef.current?.(out, before);
+      onEdited?.();
+      fa.reset();
+      notify(
+        `${count} form field${count === 1 ? '' : 's'} added — the form is ready to fill.${renamed.length ? ` Renamed ${renamed.map((r) => `“${r.from}” → “${r.to}”`).join(', ')} to stay unique.` : ''}`,
+        { testId: 'form-saved', ...(onUndo ? { action: { label: 'Undo', onClick: onUndo } } : {}) },
+      );
+    } catch (e) {
+      fa.setError(e instanceof Error ? `Couldn’t add the fields: ${e.message}` : 'Couldn’t add the fields.');
+      fa.setBusy(null);
+    }
+  };
+  const discardFormAuthoring = () => {
+    if (fa.fields.length) setConfirmFormDiscard(true);
+    else fa.reset();
+  };
   // ── OCR (PaddleOCR PP-OCRv5 in a worker) ──────────────────────────────────
   type OcrUi =
     | { phase: 'idle' }
@@ -5495,6 +5634,8 @@ export function Viewer({
     // Sign & protect
     { id: 'sign', label: 'Add my signature', group: 'Sign & protect', icon: 'sign', disabled: !canWrite, run: () => { ensureWrite(); closeInlineEditors(); setSigning(true); } },
     { id: 'request', label: 'Request signatures', group: 'Sign & protect', icon: 'send', run: () => setLeftPanel('signatures') },
+    { id: 'prepare-form', label: 'Prepare a form', group: 'Sign & protect', icon: 'select-rect', disabled: !canWrite, run: () => { startFormAuthoring(); setToolsPanel('forms'); } },
+    { id: 'detect-fields', label: 'Auto-detect form fields', group: 'Sign & protect', icon: 'search', disabled: !canWrite, run: () => { setToolsPanel('forms'); void detectFormFields('all'); } },
     { id: 'redact', label: 'Redact areas', group: 'Sign & protect', icon: 'redact', disabled: !canWrite, checked: redacting, run: () => { ensureWrite(); toggleRedact(); } },
     {
       id: 'apply-redactions',
@@ -5571,7 +5712,16 @@ export function Viewer({
       sections: [
         { heading: 'Sign yourself', items: [{ id: 'sig', label: 'Add my signature', icon: 'sign', disabled: blocked, onSelect: pickSign }, ...hostIn('sign')] },
         { heading: 'Get signatures', items: [{ id: 'request', label: 'Request e-signatures', icon: 'send', active: leftPanel === 'signatures', onSelect: () => openDock('signatures') }] },
+        { heading: 'Forms', items: [{ id: 'prepare', label: 'Prepare a form', icon: 'select-rect', disabled: blocked, onSelect: () => { if (!blocked) { startFormAuthoring(); setToolsPanel('forms'); } } }] },
       ],
+    },
+    {
+      id: 'forms', label: 'Prepare a form', icon: 'select-rect', hue: 'var(--hue-forms, #b4501f)',
+      onOpen: () => { if (!blocked) startFormAuthoring(); },
+      sections: [{ heading: 'Add a field', items: fieldTypeItems(fa, blocked, armFormField) }],
+      extra: blocked ? undefined : (
+        <FormAuthorPanel fa={fa} currentPage={currentPage ?? 1} onDetect={(sc) => void detectFormFields(sc)} onSave={() => void saveFormFields()} onDiscard={discardFormAuthoring} />
+      ),
     },
     {
       id: 'organize', label: 'Organize pages', icon: 'organize', hue: 'var(--hue-organize)',
@@ -6041,6 +6191,34 @@ export function Viewer({
                   </button>
                 </div>
               )}
+              {(fa.active || fa.fields.length > 0) && editing && (
+                <div className="cpdf__placebanner cpdf__placebanner--form" role="status" data-testid="form-banner">
+                  <Icon name="select-rect" size={18} />
+                  <span>
+                    {fa.busy === 'detect'
+                      ? 'Looking for blank lines and boxes…'
+                      : fa.error
+                        ? fa.error
+                        : !fa.active
+                          ? `${fa.fields.length} unsaved form field${fa.fields.length === 1 ? '' : 's'}`
+                          : fa.placing
+                            ? 'Click the page to place the field — or drag to size it · Esc cancels'
+                            : fa.proposals.length
+                              ? `${fa.proposals.length} suggested field${fa.proposals.length === 1 ? '' : 's'} — ✓ to add, ✕ to dismiss`
+                              : fa.fields.length
+                                ? `${fa.fields.length} new field${fa.fields.length === 1 ? '' : 's'} — drag to move, handles resize, ⌘D duplicates`
+                                : 'Pick a field type, then click the page'}
+                  </span>
+                  {!fa.active && <button type="button" className="cpdf__btn" onClick={() => { startFormAuthoring(); setToolsPanel('forms'); }}>Resume</button>}
+                  {fa.active && toolsPanel !== 'forms' && <button type="button" className="cpdf__btn" onClick={() => setToolsPanel('forms')}>Field types</button>}
+                  <button type="button" className="cpdf__btn" disabled={!!fa.busy} onClick={discardFormAuthoring}>{fa.fields.length ? 'Discard' : 'Close'}</button>
+                  {fa.fields.length > 0 && (
+                    <button type="button" className="cpdf__btn cpdf__btn--primary" disabled={!!fa.busy} onClick={() => void saveFormFields()}>
+                      {fa.busy === 'save' ? 'Saving…' : 'Save fields'}
+                    </button>
+                  )}
+                </div>
+              )}
               {redacting && !presenting && (
                 <div className="cpdf__placebanner cpdf__placebanner--redact" role="status">
                   <Icon name="redact" size={18} />
@@ -6195,7 +6373,8 @@ export function Viewer({
                     />
                     {suggestions.length > 0 && <SuggestionOverlayLayer documentId={documentId} pageIndex={pageIndex} suggestions={suggestions} />}
                     {collab && <CursorLayer documentId={documentId} pageIndex={pageIndex} peers={peers} onMove={broadcastCursor} onLeave={clearCursor} />}
-                    {mode !== 'view' && !pendingImage && !redacting && !textEditing && <MarqueeSelect documentId={documentId} pageIndex={pageIndex} />}
+                    {editing && fa.active && <FormAuthorLayer fa={fa} pageIndex={pageIndex} />}
+                    {mode !== 'view' && !pendingImage && !redacting && !textEditing && !fa.active && <MarqueeSelect documentId={documentId} pageIndex={pageIndex} />}
                     {editing && textEditing && editBytes && (
                       <TextEditLayer documentId={documentId} pageIndex={pageIndex} bytes={editBytes} onCommit={commitTextEdit} onReady={() => setTextRunsReady(true)} editBusy={editBusy} />
                     )}
@@ -6270,6 +6449,17 @@ export function Viewer({
             e.target.value = '';
           }}
         />
+        {confirmFormDiscard && (
+          <ConfirmDialog
+            title="Discard the new form fields?"
+            confirmLabel="Discard fields"
+            danger
+            onCancel={() => setConfirmFormDiscard(false)}
+            onConfirm={() => { setConfirmFormDiscard(false); fa.reset(); }}
+          >
+            {fa.fields.length} field{fa.fields.length === 1 ? '' : 's'} you placed will be removed. Fields already in the document are kept.
+          </ConfirmDialog>
+        )}
         {confirmRedact && (
           <RedactConfirm
             count={redactions.length}

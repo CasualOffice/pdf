@@ -41,6 +41,7 @@ export const KEYWORDS = [
   'make scanned PDF searchable',
   'annotate PDF',
   'fill PDF forms',
+  'create fillable PDF form',
   'merge PDF',
   'split PDF',
   'compress PDF',
@@ -60,6 +61,7 @@ export const FEATURES = [
   'Annotate: highlight, underline, strikeout, freehand ink, shapes, notes, text boxes, images',
   'Threaded comments with replies, resolve and mentions',
   'Fill interactive PDF forms (AcroForm)',
+  'Prepare a form: auto-detect fields on a flat PDF, or add text, checkbox, radio, dropdown, list, date, signature and reset-button fields',
   'Visible signatures and certified PKCS#7 digital signatures, with your own .p12/.pfx certificate',
   'Built-in signature verifier (document integrity, signature validity, signer certificate)',
   'True redaction: marked text is removed from the file, not just covered',
@@ -110,7 +112,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: 'Is Casual PDF an Acrobat alternative?',
-    a: 'For everyday PDF work, yes: reading, annotating, comments, forms, digital signatures and verification, redaction, OCR, page organisation, compression and conversion to images. It does not convert to or from Word, Excel or PowerPoint, and its text editing is for quick fixes rather than reflowing paragraphs.',
+    a: 'For everyday PDF work, yes: reading, annotating, comments, filling and creating forms, digital signatures and verification, redaction, OCR, page organisation, compression and conversion to images. It does not convert to or from Word, Excel or PowerPoint, and its text editing is for quick fixes rather than reflowing paragraphs.',
   },
   {
     q: 'Does it work offline?',

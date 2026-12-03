@@ -61,6 +61,7 @@ Every required feature mapped to **what we reuse / which OSS provides it / what 
 ### Forms (AcroForm)
 - **OSS:** EmbedPDF form fill; `pdf-lib` read/fill/flatten fields (text/checkbox/radio/dropdown).
 - **Build:** form field UI, validation, flatten-on-export.
+- **Prepare a form (authoring) — SHIPPED 2026-12-02:** place text / multi-line / checkbox / radio / dropdown / list / date / signature / reset-button fields (`pdf-lib` writer `packages/pdf-sdk/src/tools/form-author.ts`), auto-detect fields on flat forms from the rendered page + text labels (`tools/form-detect.ts`). Gate: `verify-form-authoring` (E2E) + `verify-form-authoring.test.ts`.
 
 ### Page operations
 - **OSS:** `lopdf` / `pdfium-render` — reorder, rotate, insert, delete, merge, split, extract; `casual-pdf-core` worker runs these off-thread.
