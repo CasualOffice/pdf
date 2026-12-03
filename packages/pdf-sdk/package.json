@@ -48,6 +48,10 @@
       "types": "./src/ocr/index.ts",
       "import": "./src/ocr/index.ts"
     },
+    "./ocr/convert": {
+      "types": "./src/ocr/convert.ts",
+      "import": "./src/ocr/convert.ts"
+    },
     "./tools/split": {
       "types": "./src/tools/split.ts",
       "import": "./src/tools/split.ts"

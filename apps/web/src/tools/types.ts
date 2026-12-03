@@ -32,6 +32,9 @@ export interface ToolContext {
   download(data: Uint8Array | Blob, fileName: string): void;
   /** Close the hub. */
   close(): void;
+  /** Switch the hub to another tool, optionally handing it a PDF to work on
+   *  instead of the open document (e.g. Scan to PDF → Convert to editable). */
+  openTool?(id: string, input?: Uint8Array): void;
   /** Report a result with the app's one notification system (toast): e.g.
    *  `notify('Compressed 4.1 MB → 1.2 MB')`. Optional `action` (Undo, Show…). */
   notify?(message: string, opts?: { kind?: 'success' | 'info' | 'error'; action?: { label: string; onClick: () => void } }): void;
@@ -43,6 +46,8 @@ export interface ToolPanelProps {
   signal: AbortSignal;
   /** Report busy state so the hub blocks closing mid-write (not mid-read). */
   setBusy(busy: boolean): void;
+  /** A PDF handed over by another tool (`ctx.openTool`), used instead of the open document. */
+  input?: Uint8Array;
 }
 
 export interface ToolDef {

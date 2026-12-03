@@ -44,7 +44,15 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
     return (Object.keys(CATEGORY_LABEL) as ToolDef['category'][]).map((c) => ({ c, tools: list.filter((t) => t.category === c) })).filter((g) => g.tools.length);
   }, [query]);
 
-  const ctxWithClose: ToolContext = { ...ctx, close };
+  const [input, setInput] = useState<Uint8Array | undefined>(undefined);
+  const openTool = (id: string, bytes?: Uint8Array) => {
+    const t = TOOLS.find((x) => x.id === id);
+    if (!t) return;
+    leave();
+    setInput(bytes);
+    setActive(t);
+  };
+  const ctxWithClose: ToolContext = { ...ctx, close, openTool };
 
   return (
     <div className="dialog__scrim" role="presentation" onClick={close}>
@@ -65,7 +73,7 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
         </div>
         {active ? (
           <div className="tools-hub__panel">
-            <active.Panel ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setBusy} />
+            <active.Panel key={active.id} ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setBusy} input={input} />
           </div>
         ) : (
           <div className="tools-hub__body">
@@ -78,7 +86,7 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
                   {tools.map((t) => {
                     const disabled = !hasDocument && !t.noDocument;
                     return (
-                      <button key={t.id} type="button" className="tools-hub__card" disabled={disabled} title={disabled ? 'Open a PDF first' : undefined} onClick={() => setActive(t)}>
+                      <button key={t.id} type="button" className="tools-hub__card" disabled={disabled} title={disabled ? 'Open a PDF first' : undefined} onClick={() => { setInput(undefined); setActive(t); }}>
                         <span className="tools-hub__icon"><Icon name={t.icon as never} size={20} /></span>
                         <span className="tools-hub__name">{t.title}</span>
                         <span className="tools-hub__desc">{t.description}</span>

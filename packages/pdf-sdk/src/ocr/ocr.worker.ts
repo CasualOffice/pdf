@@ -115,7 +115,7 @@ async function recognize(bitmap: ImageBitmap) {
   const sx = W / mw;
   const sy = H / mh;
   // 2) Recognise each line from the FULL-resolution page.
-  const lines: { text: string; score: number; x: number; y: number; w: number; h: number }[] = [];
+  const lines: { text: string; score: number; x: number; y: number; w: number; h: number; chars: { c: string; x0: number; x1: number; p: number }[] }[] = [];
   let chars: string[] | null = null;
   for (const b of boxes) {
     const x = b.x0 * sx;
@@ -129,8 +129,16 @@ async function recognize(bitmap: ImageBitmap) {
     const t = out[rec!.outputNames[0]];
     const [T, C] = [t.dims[1], t.dims[2]];
     chars ??= ctcCharset(dict, C);
-    const { text, score } = ctcDecode(t.data as Float32Array, T, C, chars);
-    if (text && score >= 0.5) lines.push({ text, score, x, y, w, h });
+    const dec = ctcDecode(t.data as Float32Array, T, C, chars);
+    // Low-confidence lines are returned too (callers filter): the editable
+    // conversion keeps their pixels and flags them for review.
+    if (dec.text && dec.score >= 0.3) {
+      lines.push({
+        text: dec.text, score: dec.score, x, y, w, h,
+        // Time step t covers crop x ∈ [t, t+1) · w / T → page pixels.
+        chars: dec.chars.map((ch) => ({ c: ch.c, x0: x + (ch.t0 / T) * w, x1: x + ((ch.t1 + 1) / T) * w, p: ch.p })),
+      });
+    }
   }
   return { width: W, height: H, lines };
 }

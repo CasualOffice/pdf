@@ -115,16 +115,20 @@ export function recWidth(cropW: number, cropH: number): number {
   return Math.max(16, Math.min(REC_MAX_WIDTH, Math.ceil((REC_HEIGHT * cropW) / Math.max(1, cropH))));
 }
 
+/** One emitted character: its CTC time steps [t0, t1] (inclusive) and probability. */
+export interface CtcChar { c: string; t0: number; t1: number; p: number }
+
 /**
  * Greedy CTC decode of a [T, C] probability matrix: argmax per step, collapse
  * repeats, drop blank (index 0). `chars[0]` must be the blank placeholder.
- * Score = mean max-probability of the emitted characters.
+ * Score = mean max-probability of the emitted characters. `chars` (out) lists
+ * every emitted character with the time steps it spans — the recognition crop
+ * is laid out left-to-right over T steps, so step t ↔ crop x ≈ (t + 0.5) / T —
+ * aligned with `text` (leading / trailing spaces trimmed from both).
  */
-export function ctcDecode(probs: Float32Array, T: number, C: number, chars: string[]): { text: string; score: number } {
-  let text = '';
+export function ctcDecode(probs: Float32Array, T: number, C: number, chars: string[]): { text: string; score: number; chars: CtcChar[] } {
+  const out: CtcChar[] = [];
   let prev = -1;
-  let sum = 0;
-  let n = 0;
   for (let t = 0; t < T; t++) {
     let best = 0;
     let bestP = -Infinity;
@@ -133,14 +137,20 @@ export function ctcDecode(probs: Float32Array, T: number, C: number, chars: stri
       const v = probs[row + c];
       if (v > bestP) { bestP = v; best = c; }
     }
-    if (best !== 0 && best !== prev) {
-      text += chars[best] ?? '';
-      sum += bestP;
-      n++;
-    }
+    if (best !== 0 && best === prev && out.length) {
+      const last = out[out.length - 1];
+      last.t1 = t;
+      if (bestP > last.p) last.p = bestP;
+    } else if (best !== 0) out.push({ c: chars[best] ?? '', t0: t, t1: t, p: bestP });
     prev = best;
   }
-  return { text: text.trim(), score: n ? sum / n : 0 };
+  let a = 0;
+  let b = out.length;
+  while (a < b && /^\s*$/.test(out[a].c)) a++;
+  while (b > a && /^\s*$/.test(out[b - 1].c)) b--;
+  const kept = out.slice(a, b).filter((ch) => ch.c !== '');
+  const sum = kept.reduce((s, ch) => s + ch.p, 0);
+  return { text: kept.map((ch) => ch.c).join(''), score: kept.length ? sum / kept.length : 0, chars: kept };
 }
 
 /** One YAML scalar from a block-list line (plain, 'single' or "double" quoted). */

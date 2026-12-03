@@ -6,6 +6,7 @@ import { tool as split } from './split';
 import { tool as pdfToImages } from './pdf-to-images';
 import { tool as imagesToPdf } from './images-to-pdf';
 import { tool as scanToPdf } from './scan-to-pdf';
+import { tool as scanToEditable } from './scan-to-editable';
 import { tool as rotate } from './rotate';
 import { tool as crop } from './crop';
 import { tool as flatten } from './flatten';
@@ -30,6 +31,7 @@ export const TOOLS: ToolDef[] = [
   pdfToImages,
   imagesToPdf,
   scanToPdf,
+  scanToEditable,
   rotate,
   crop,
   pageNumbers,

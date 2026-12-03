@@ -1,0 +1,11 @@
+/* Convert scan → editable PDF: the Recreate review step. */
+.scanedit-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3, 0.75rem); max-height: 60vh; overflow: auto; }
+.scanedit-page { display: flex; flex-wrap: wrap; gap: var(--space-3, 0.75rem); padding: var(--space-3, 0.75rem); border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-lg, 0.75rem); }
+.scanedit-pair { display: flex; gap: var(--space-2, 0.5rem); flex: 1 1 18rem; min-width: 0; }
+.scanedit-pair figure { margin: 0; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.scanedit-pair img, .scanedit-wait { width: 100%; aspect-ratio: 0.72; object-fit: contain; background: #fff; border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-md, 0.5rem); }
+.scanedit-wait { display: grid; place-items: center; font-size: var(--text-sm, 0.8125rem); color: var(--color-text-muted, #4b5563); }
+.scanedit-pair figcaption { font-size: var(--text-sm, 0.8125rem); color: var(--color-text-muted, #4b5563); text-align: center; }
+.scanedit-side { flex: 1 1 12rem; display: flex; flex-direction: column; gap: var(--space-2, 0.5rem); min-width: 0; }
+.scanedit-side .signdlg__btn { width: auto; min-width: 2.75rem; }
+.scanedit-review summary { cursor: pointer; }
