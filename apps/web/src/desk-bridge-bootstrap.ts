@@ -85,6 +85,18 @@ export interface DeskApp {
   /** Batch: write one output into `folder` (atomic, chunked; never binds the
    *  window). Returns the written path. */
   writeOutput(folder: string, fileName: string, bytes: ArrayBuffer): Promise<string>;
+  /** Local LibreOffice conversion (`crates/casual-pdf-convert` via the shell's
+   *  optional `convert_info` / `convert_document` commands). `convertInfo`
+   *  resolves false on a shell build without them. */
+  convertInfo(): Promise<DeskConvertInfo | false>;
+  convert(bytes: Uint8Array, from: string, to: string, opts?: { pdfa?: string }): Promise<Uint8Array>;
+}
+
+export interface DeskConvertInfo {
+  available: boolean;
+  version?: string;
+  pdfa: boolean;
+  downloadUrl?: string;
 }
 
 /** What the shell's `print_pdf` reports: `method` is `gtk-print-dialog`,
@@ -340,6 +352,21 @@ declare global {
       const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<DeskPrintResult>;
       if (r.ok === false) throw new Error(r.message || 'Printing failed.');
       return { ok: true, method: typeof r.method === 'string' ? r.method : 'native', message: r.message || undefined };
+    },
+    async convertInfo(): Promise<DeskConvertInfo | false> {
+      let raw: unknown;
+      try {
+        raw = await inv('convert_info');
+      } catch (e) {
+        if (/not found|unknown command|not allowed/i.test(String(e))) return false;
+        throw e;
+      }
+      const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<DeskConvertInfo>;
+      return { available: r.available === true, version: r.version || undefined, pdfa: r.pdfa === true, downloadUrl: r.downloadUrl || undefined };
+    },
+    async convert(bytes: Uint8Array, from: string, to: string, opts?: { pdfa?: string }): Promise<Uint8Array> {
+      const raw = await inv('convert_document', { bytes: Array.from(bytes), from, to, pdfa: opts?.pdfa ?? null });
+      return new Uint8Array(asArrayBuffer(raw));
     },
   };
 

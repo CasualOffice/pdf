@@ -803,7 +803,8 @@ function Tools() {
           <h2 id="tools-h">Split, merge, compress, convert. Every PDF tool in one place.</h2>
           <p>
             Every tool sits in the All tools panel, grouped the way you think about the job. Each one runs on this device, shows its progress, can be
-            cancelled, and explains errors in plain words. Batch mode runs a tool, or a saved Action of up to five steps, on many files at once.
+            cancelled, and explains errors in plain words. Batch mode runs a tool, or a saved Action of up to five steps, on many files at once. Office and PDF/A conversion run in the desktop app or on a conversion server you host
+            yourself, and each tool tells you which one before it starts.
           </p>
         </div>
         <div className="bento">

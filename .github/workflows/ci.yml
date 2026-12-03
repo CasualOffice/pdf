@@ -143,7 +143,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: PyMuPDF (unit tests read generated PDFs back)
-        run: python3 -m pip install --quiet --break-system-packages pymupdf || python3 -m pip install --quiet pymupdf
+        run: python3 -m pip install --quiet --break-system-packages pymupdf openpyxl || python3 -m pip install --quiet pymupdf openpyxl
       - name: Unit suite (ai + mcp)
         run: pnpm test:unit
       - name: Marketing site (build + SEO checks over the generated pages)
@@ -235,6 +235,7 @@ jobs:
           # PyMuPDF decodes CID→unicode for the char-level redaction test (the
           # naive extractor can't read embedded/CID fonts).
           python3 -m pip install --quiet --break-system-packages pymupdf pillow || python3 -m pip install --quiet pymupdf pillow
+          python3 -m pip install --quiet --break-system-packages pymupdf openpyxl || python3 -m pip install --quiet pymupdf openpyxl
           fail=0
           for t in \
             verify-drive \
@@ -277,6 +278,7 @@ jobs:
             verify-restrict \
             verify-tool-compress \
             verify-batch \
+            verify-convert \
             verify-tool-security \
             verify-redact-text \
             verify-tool-pageedit \
@@ -296,3 +298,21 @@ jobs:
             echo "::endgroup::"
           done
           exit $fail
+
+  # Self-hosted conversion service (services/convert): build our API image, then
+  # bring up the real stack (API + Gotenberg + veraPDF) and run the integration
+  # test — DOCX → PDF, PDF → PDF/A-2b, veraPDF FAIL/PASS, PDF → Word.
+  convert-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the API image
+        run: docker build -t casual-pdf-convert:ci services/convert
+      - name: Integration test (docker compose)
+        working-directory: tools/render-parity
+        run: |
+          npm install --no-audit --no-fund
+          node verify-convert-docker.mjs

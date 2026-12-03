@@ -1,0 +1,56 @@
+# Casual PDF conversion service — `docker compose up -d` (see README.md).
+# Only `api` is published; Gotenberg and veraPDF are reachable only from it.
+name: casual-pdf-convert
+
+services:
+  api:
+    build: .
+    image: casual-pdf-convert:latest
+    restart: unless-stopped
+    ports:
+      - "${CONVERT_PORT:-8090}:8090"
+    environment:
+      CONVERT_TOKEN: ${CONVERT_TOKEN:?set CONVERT_TOKEN in .env (a long random string)}
+      CONVERT_CORS_ORIGINS: ${CONVERT_CORS_ORIGINS:-https://pdf.casualoffice.org}
+      CONVERT_MAX_MB: ${CONVERT_MAX_MB:-50}
+      CONVERT_TIMEOUT_S: ${CONVERT_TIMEOUT_S:-120}
+      CONVERT_MAX_CONCURRENT: ${CONVERT_MAX_CONCURRENT:-4}
+      CONVERT_URL_ENABLED: ${CONVERT_URL_ENABLED:-true}
+      GOTENBERG_URL: http://gotenberg:3000
+      VERAPDF_URL: http://verapdf:8080
+    tmpfs:
+      - /tmp # LibreOffice scratch space lives in memory and vanishes with the container
+    depends_on:
+      - gotenberg
+      - verapdf
+    networks: [public, internal]
+
+  # Apache-2.0; runs LibreOffice (MPL-2.0) + Chromium inside its own container.
+  gotenberg:
+    image: gotenberg/gotenberg:8.40.0
+    restart: unless-stopped
+    command:
+      - gotenberg
+      - --api-timeout=${CONVERT_TIMEOUT_S:-120}s
+      - --api-disable-download-from
+      - --webhook-disable
+      - --chromium-deny-private-ips
+      - --libreoffice-deny-private-ips
+      - --log-level=warn
+    tmpfs:
+      - /tmp
+    networks: [internal, egress]
+
+  # veraPDF REST (veraPDF is GPL-3.0+ / MPL-2.0+ dual-licensed) — a separate service.
+  verapdf:
+    image: verapdf/rest:v1.30.4
+    restart: unless-stopped
+    environment:
+      VERAPDF_MAX_FILE_SIZE: ${CONVERT_MAX_MB:-50}
+    networks: [internal]
+
+networks:
+  public: {}
+  internal:
+    internal: true # no route out: veraPDF can't reach the host or the internet
+  egress: {} # Gotenberg's Chromium needs the web for URL → PDF (private IPs denied)

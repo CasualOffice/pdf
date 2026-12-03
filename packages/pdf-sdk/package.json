@@ -173,6 +173,10 @@
       "types": "./src/tools/batch-steps.ts",
       "import": "./src/tools/batch-steps.ts"
     },
+    "./convert": {
+      "types": "./src/convert/index.ts",
+      "import": "./src/convert/index.ts"
+    },
     "./tools/compress": {
       "@casualoffice/source": "./src/tools/compress.ts",
       "types": "./dist/types/tools/compress.d.ts",
