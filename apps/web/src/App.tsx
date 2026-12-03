@@ -3,6 +3,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { CasualPdf, Icon, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { boundVersions } from './versions';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -21,6 +22,19 @@ import { saveSnapshot, loadSnapshot, clearSnapshot, relativeTime, type RecoveryS
 import { isDesktop } from './desk-bridge-bootstrap';
 
 const DEFAULT_PDF = 'https://snippet.embedpdf.com/ebook.pdf';
+
+// Every blob: URL the app mints, with its size — so the version history can be
+// bounded by bytes, not just by count (a 60 MB scan × 20 versions is 1.2 GB).
+const blobUrlBytes = new Map<string, number>();
+function objectUrlFor(blob: Blob): string {
+  const url = URL.createObjectURL(blob);
+  blobUrlBytes.set(url, blob.size);
+  return url;
+}
+function revokeObjectUrlFor(url: string): void {
+  blobUrlBytes.delete(url);
+  URL.revokeObjectURL(url);
+}
 // Collab mode: the AI connects to a collab server's /api/ai (the server env —
 // LLM_ENDPOINT/LLM_API_KEY — picks the provider). Set at deploy time; when unset
 // the AI runs in desktop mode (the shell's local model) only.
@@ -261,20 +275,21 @@ export function App() {
   // text-edit). Annotation-level undo/redo is handled by EmbedPDF's history plugin.
   const undoStack = useRef<string[]>([]);
   const redoStack = useRef<string[]>([]);
-  const revokeUrl = (url: string) => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); };
+  const revokeUrl = (url: string) => { if (url.startsWith('blob:')) revokeObjectUrlFor(url); };
   const clearStack = (stack: { current: string[] }) => {
     stack.current.forEach(revokeUrl);
     stack.current = [];
   };
   // Bound the version history so a long redact/organize/text-edit session can't
-  // grow blob-URL memory without limit. Evicted (oldest) URLs are revoked.
+  // grow blob-URL memory without limit: at most MAX_VERSIONS entries per stack
+  // AND at most MAX_VERSION_BYTES held by undo + redo together. Evicted (oldest)
+  // URLs are revoked; the newest version is always kept, however large.
   const MAX_VERSIONS = 20;
+  const MAX_VERSION_BYTES = 256 * 1024 * 1024;
   const pushVersion = (stack: { current: string[] }, url: string) => {
     stack.current.push(url);
-    while (stack.current.length > MAX_VERSIONS) {
-      const dropped = stack.current.shift();
-      if (dropped) revokeUrl(dropped);
-    }
+    const sibling = stack === undoStack ? redoStack.current : undoStack.current;
+    boundVersions(stack.current, sibling, (u) => blobUrlBytes.get(u) ?? 0, MAX_VERSIONS, MAX_VERSION_BYTES).forEach(revokeUrl);
   };
 
   // Crash recovery (UX-I5): on load, offer to restore the last unsaved session.
@@ -297,7 +312,7 @@ export function App() {
       try {
         const buf = await bridge.loadDocument();
         if (cancelled) return;
-        const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+        const url = objectUrlFor(new Blob([buf], { type: 'application/pdf' }));
         objectUrl.current = url;
         setSrc(url);
         setTitle(bridge.filePath!.split(/[/\\]/).pop()!.replace(/\.pdf$/i, ''));
@@ -374,7 +389,7 @@ export function App() {
     markEdited();
   };
   const pdfBlobUrl = (b: Uint8Array) =>
-    URL.createObjectURL(new Blob([b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer], { type: 'application/pdf' }));
+    objectUrlFor(new Blob([b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer], { type: 'application/pdf' }));
   // Record the version being left on `stack`. `previous` = that version with the
   // viewer's edits baked in (supplied by the editor, or exported here); without
   // it, the last src is exact (nothing unbaked).
@@ -384,7 +399,7 @@ export function App() {
       pushVersion(stack, pdfBlobUrl(previous));
       // The superseded src is referenced by nothing else now (the mounted viewer
       // may still be on viewerSrc — keep that one).
-      if (cur && cur.startsWith('blob:') && cur !== viewerSrcRef.current) URL.revokeObjectURL(cur);
+      if (cur && cur.startsWith('blob:') && cur !== viewerSrcRef.current) revokeObjectUrlFor(cur);
     } else if (cur) {
       pushVersion(stack, cur);
     }
@@ -399,7 +414,7 @@ export function App() {
     clearStack(redoStack);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     const blob = new Blob([buffer], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
+    const url = objectUrlFor(blob);
     objectUrl.current = url;
     keepViewFor(url);
     setSrc(url);
@@ -413,7 +428,7 @@ export function App() {
     unbakedRef.current = false;
     clearStack(redoStack);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
+    const url = objectUrlFor(new Blob([buffer], { type: 'application/pdf' }));
     objectUrl.current = url;
     inPlaceRef.current = true;
     setSrc(url);
@@ -452,7 +467,7 @@ export function App() {
     revokeObjectUrl();
     clearStack(undoStack);
     clearStack(redoStack);
-    const url = URL.createObjectURL(new Blob([snap.bytes], { type: 'application/pdf' }));
+    const url = objectUrlFor(new Blob([snap.bytes], { type: 'application/pdf' }));
     objectUrl.current = url;
     unbakedRef.current = false;
     setSrc(url);
@@ -483,7 +498,7 @@ export function App() {
 
   const revokeObjectUrl = () => {
     if (objectUrl.current) {
-      URL.revokeObjectURL(objectUrl.current);
+      revokeObjectUrlFor(objectUrl.current);
       objectUrl.current = null;
     }
   };
@@ -518,7 +533,7 @@ export function App() {
     clearStack(undoStack);
     clearStack(redoStack);
     setRecovery(null); // dismiss any stale recovery banner from the prior session
-    const url = URL.createObjectURL(file);
+    const url = objectUrlFor(file);
     objectUrl.current = url;
     setSrc(url);
     setTitle(file.name.replace(/\.pdf$/i, ''));
@@ -547,9 +562,9 @@ export function App() {
       if (bytes) {
         const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         const blob = new Blob([ab], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
+        const url = objectUrlFor(blob);
         win.location.href = url;
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        setTimeout(() => revokeObjectUrlFor(url), 30000);
       } else {
         win.location.href = src;
       }
@@ -568,14 +583,14 @@ export function App() {
       });
       return;
     }
-    const url = URL.createObjectURL(blob);
+    const url = objectUrlFor(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    setTimeout(() => revokeObjectUrlFor(url), 10000);
   };
 
   // The file name a download gets: the document's own name (the editable title),
@@ -653,7 +668,7 @@ export function App() {
       const buffer = signed.buffer.slice(signed.byteOffset, signed.byteOffset + signed.byteLength) as ArrayBuffer;
       revokeObjectUrl();
       const blob = new Blob([buffer], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
+      const url = objectUrlFor(blob);
       objectUrl.current = url;
       keepViewFor(url);
       setSrc(url);
@@ -1328,12 +1343,12 @@ export function App() {
             notify: (message, opts) => { notify(message, opts); },
             download: (data, fileName) => {
               const blob = data instanceof Blob ? data : new Blob([data.slice().buffer as ArrayBuffer], { type: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' });
-              const url = URL.createObjectURL(blob);
+              const url = objectUrlFor(blob);
               const a = document.createElement('a');
               a.href = url;
               a.download = fileName;
               a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 30_000);
+              setTimeout(() => revokeObjectUrlFor(url), 30_000);
             },
             close: () => setToolsHub(null),
           }}

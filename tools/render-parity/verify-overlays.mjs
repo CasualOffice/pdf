@@ -174,7 +174,13 @@ try {
   // Drawing on a rotated page lands under the pointer.
   await page.getByRole('radio', { name: 'Edit mode' }).click();
   await page.getByRole('button', { name: /^Rectangle \(R\)$/ }).click();
-  const pr = await page.locator('.cpdf__page').first().boundingBox();
+  // Aim at the most-visible page of the top row: a wide rotated spread row can
+  // be scrolled sideways (the reading page is kept centred), so the first
+  // page's centre may be off the viewport.
+  const rowBoxes = (await pageBoxes()).filter((b) => b.top < vpR.y + vpR.height / 2);
+  const shown = (b) => Math.max(0, Math.min(b.right, vpR.x + vpR.width) - Math.max(b.left, vpR.x));
+  const best = rowBoxes.sort((a, b) => shown(b) - shown(a))[0];
+  const pr = { x: Math.max(best.left, vpR.x), y: best.top, width: shown(best) };
   const cx = pr.x + pr.width * 0.5, cy = Math.max(pr.y, vpR.y) + 120;
   await drag(cx - 40, cy - 25, cx + 40, cy + 25);
   const ob = await page.locator('.cpdf__objbar').boundingBox();
