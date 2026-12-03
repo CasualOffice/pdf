@@ -308,7 +308,7 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
   const disabled = running;
 
   return (
-    <form className="tool-panel" style={{ textAlign: 'left' }} onSubmit={(e) => { e.preventDefault(); void run(); }} aria-busy={running}>
+    <form className="tool-panel" style={{ textAlign: 'left' }} noValidate onSubmit={(e) => { e.preventDefault(); void run(); }} aria-busy={running}>
       {tooSmall && <p className="tool-result" role="note">This PDF has only one page, so there’s nothing to split.</p>}
       <fieldset style={{ border: 0, margin: 0, padding: 0 }} disabled={disabled}>
         <legend className="restrictdlg__label" style={{ marginBottom: '0.5rem' }}>How do you want to split it? ({pagesWord(pageCount)})</legend>
@@ -387,7 +387,7 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
         {kind === 'size' && (
           <>
             <label className="restrictdlg__label" htmlFor={inputId}>Largest file size (MB)</label>
-            <input id={inputId} className="signdlg__owncert-pass" type="number" min={0.05} step={0.5} value={sizeMb} onChange={(e) => setSizeMb(e.target.value)} aria-invalid={!!inputError} aria-describedby={describedBy} style={{ maxWidth: '8rem' }} data-testid="split-size" />
+            <input id={inputId} className="signdlg__owncert-pass" type="number" min={0.05} step="any" inputMode="decimal" value={sizeMb} onChange={(e) => setSizeMb(e.target.value)} aria-invalid={!!inputError} aria-describedby={describedBy} style={{ maxWidth: '8rem' }} data-testid="split-size" />
             <span id={hintId} className="signdlg__owncert-hint">Pages stay in order; each file is checked after it’s made. Email limits are often 10–25 MB.</span>
           </>
         )}

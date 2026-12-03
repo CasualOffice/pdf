@@ -113,6 +113,21 @@ try {
   const counts = await Promise.all(Object.values(each).map(pageCount));
   assert(counts.length === 3 && counts.every((c) => c === 1), `one-per-page ZIP has 3 single-page PDFs (${counts})`);
 
+  // FUN-4: By file size with the DEFAULT (5) and a typed whole number (8) runs —
+  // the native step constraint used to reject both and Split silently did nothing.
+  for (const mb of ['5', '8']) {
+    await dialog.getByRole('button', { name: 'Split another way' }).click({ timeout: 3000 });
+    await dialog.getByRole('radio', { name: /By file size/ }).check({ timeout: 3000 });
+    await dialog.getByTestId('split-size').fill(mb, { timeout: 3000 });
+    const [sizeDl] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20000 }),
+      dialog.locator('button[type=submit]').click({ timeout: 3000 }),
+    ]);
+    const sizePath = join(dir, `size-${mb}.pdf`);
+    await sizeDl.saveAs(sizePath);
+    assert((await pageCount(await readFile(sizePath))) === 3, `split by size ${mb} MB runs and downloads (all 3 pages fit in one file)`);
+  }
+
   // Done closes the hub; the open document is untouched.
   await dialog.getByRole('button', { name: 'Done' }).click({ timeout: 3000 });
   await dialog.waitFor({ state: 'detached', timeout: 3000 });
