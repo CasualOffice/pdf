@@ -454,22 +454,22 @@ export function fieldTypeItems(fa: FormAuthor, disabled: boolean, arm: (k: Field
 export function FormAuthorPanel({
   fa,
   onDetect,
-  onSave,
-  onDiscard,
   currentPage,
 }: {
   fa: FormAuthor;
   onDetect: (scope: 'page' | 'all') => void;
-  onSave: () => void;
-  onDiscard: () => void;
   currentPage: number;
 }) {
   const sel = fa.selected;
+  // Save / Discard live in the panel's sticky footer (chrome.tsx), so they
+  // never scroll away; the selected field's properties come first.
   return (
     <div className="cpdf__fpanel">
+      {fa.error && <p className="cpdf__fpanel-error" role="alert">{fa.error}</p>}
+      {sel && <FieldProperties key={sel.id} fa={fa} f={sel} />}
       <section className="cpdf__tp-section" aria-label="Auto-detect">
         <h3 className="cpdf__tp-heading">Auto-detect</h3>
-        <p className="cpdf__fpanel-hint">Finds blank lines, boxes and checkboxes on a flat form and suggests fields named after their labels.</p>
+        <p className="cpdf__fpanel-hint">Finds blank lines, boxes and checkboxes and suggests named fields.</p>
         <div className="cpdf__fpanel-row">
           <button type="button" className="cpdf__btn" disabled={!!fa.busy} onClick={() => onDetect('page')}>Detect on page {currentPage}</button>
           <button type="button" className="cpdf__btn" disabled={!!fa.busy} onClick={() => onDetect('all')}>All pages</button>
@@ -482,20 +482,24 @@ export function FormAuthorPanel({
           </div>
         )}
       </section>
-      {sel && <FieldProperties key={sel.id} fa={fa} f={sel} />}
       <TabOrder fa={fa} />
-      <section className="cpdf__tp-section cpdf__fpanel-save" aria-label="Save fields">
-        {fa.error && <p className="cpdf__fpanel-error" role="alert">{fa.error}</p>}
-        <div className="cpdf__fpanel-row">
-          <button type="button" className="cpdf__btn cpdf__btn--primary" disabled={!fa.fields.length || !!fa.busy} onClick={onSave} data-testid="form-save">
-            {fa.busy === 'save' ? 'Saving…' : fa.fields.length ? `Save ${fa.fields.length} field${fa.fields.length === 1 ? '' : 's'}` : 'Save fields'}
-          </button>
-          <button type="button" className="cpdf__btn" disabled={!!fa.busy} onClick={onDiscard}>{fa.fields.length ? 'Discard' : 'Close'}</button>
-        </div>
-      </section>
     </div>
   );
 }
+
+/** Footer actions while authoring: Save N fields · Discard / Close. */
+export function FormAuthorActions({ fa, onSave, onDiscard }: { fa: FormAuthor; onSave: () => void; onDiscard: () => void }) {
+  return (
+    <>
+      <button type="button" className="cpdf__btn cpdf__btn--primary" disabled={!fa.fields.length || !!fa.busy} onClick={onSave} data-testid="form-save">
+        {fa.busy === 'save' ? 'Saving…' : fa.fields.length ? `Save ${fa.fields.length} field${fa.fields.length === 1 ? '' : 's'}` : 'Save fields'}
+      </button>
+      <button type="button" className="cpdf__btn" disabled={!!fa.busy} onClick={onDiscard}>{fa.fields.length ? 'Discard' : 'Close'}</button>
+    </>
+  );
+}
+
+export { KIND_LABEL };
 
 function Labeled({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor: string }) {
   return (
@@ -580,6 +584,8 @@ function FieldProperties({ fa, f }: { fa: FormAuthor; f: DraftField }) {
           <input id={id('def')} className="cpdf__input" value={def} placeholder={f.kind === 'button' ? 'Reset form' : ''} onChange={(e) => setDef(e.target.value)} onBlur={() => def !== (f.defaultValue ?? '') && fa.update(f.id, { defaultValue: def || undefined })} onKeyDown={enter(() => def !== (f.defaultValue ?? '') && fa.update(f.id, { defaultValue: def || undefined }))} />
         </Labeled>
       ) : null}
+      <details className="cpdf__tp-more cpdf__fprop-more">
+      <summary>More options</summary>
       {hasFontSize(f.kind) && (
         <Labeled label="Font size" htmlFor={id('fs')}>
           <select id={id('fs')} className="cpdf__input" value={f.fontSize ?? 0} onChange={(e) => fa.update(f.id, { fontSize: Number(e.target.value) || undefined })}>
@@ -591,6 +597,7 @@ function FieldProperties({ fa, f }: { fa: FormAuthor; f: DraftField }) {
       <Labeled label="Tooltip" htmlFor={id('tip')}>
         <input id={id('tip')} className="cpdf__input" value={tip} placeholder="Shown on hover and read by screen readers" onChange={(e) => setTip(e.target.value)} onBlur={() => tip !== (f.tooltip ?? '') && fa.update(f.id, { tooltip: tip || undefined })} onKeyDown={enter(() => tip !== (f.tooltip ?? '') && fa.update(f.id, { tooltip: tip || undefined }))} />
       </Labeled>
+      </details>
       <div className="cpdf__fpanel-row">
         <button type="button" className="cpdf__btn" onClick={() => fa.duplicate(f.id)} title="Duplicate (⌘D)"><Icon name="copy" size={16} />Duplicate</button>
         <button type="button" className="cpdf__btn" onClick={() => fa.remove(f.id)} title="Delete (Del) — ⌘Z brings it back"><Icon name="trash" size={16} />Delete</button>
@@ -602,8 +609,8 @@ function FieldProperties({ fa, f }: { fa: FormAuthor; f: DraftField }) {
 function TabOrder({ fa }: { fa: FormAuthor }) {
   if (!fa.fields.length) return null;
   return (
-    <section className="cpdf__tp-section" aria-label="Tab order">
-      <h3 className="cpdf__tp-heading">Tab order</h3>
+    <details className="cpdf__tp-section cpdf__tp-more" aria-label="Tab order">
+      <summary>Tab order ({fa.fields.length})</summary>
       <ol className="cpdf__ftab" data-testid="form-taborder">
         {fa.fields.map((f, i) => (
           <li key={f.id} data-selected={f.id === fa.selectedId ? 'true' : undefined}>
@@ -618,7 +625,7 @@ function TabOrder({ fa }: { fa: FormAuthor }) {
         ))}
       </ol>
       <button type="button" className="cpdf__btn cpdf__ftab-auto" onClick={fa.autoOrder}>Order by position</button>
-    </section>
+    </details>
   );
 }
 

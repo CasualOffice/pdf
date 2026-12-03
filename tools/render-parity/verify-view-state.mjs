@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { tool, appMenu, appMenuItem } from './ui-helpers.mjs';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -214,7 +214,8 @@ try {
   await step('insert PDF (host remount)', async () => {
     const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
     chooser.catch(() => {});
-    await appMenuItem(page, 'Insert PDF…');
+    await appMenu(page);
+    await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
     await (await chooser).setFiles(resolve(here, 'fixtures/sample.pdf'));
     await page.waitForTimeout(2500);
   }, { keys: KEYS.filter((k) => k !== 'topPage' && k !== 'offset') });
@@ -272,7 +273,8 @@ try {
   await step('insert PDF with fit-width + horizontal (host remount)', async () => {
     const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
     chooser.catch(() => {});
-    await appMenuItem(page, 'Insert PDF…');
+    await appMenu(page);
+    await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
     await (await chooser).setFiles(resolve(here, 'fixtures/sample.pdf'));
     await page.waitForTimeout(2500);
   }, { keys: ['fitWidth', 'horizontal', 'spread', 'rotated'] });

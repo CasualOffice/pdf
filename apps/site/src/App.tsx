@@ -64,6 +64,7 @@ import {
   ZoomIn,
   ZoomOut,
   MousePointerClick,
+  Signpost,
   Smartphone,
   Volume2,
   Printer,
@@ -492,6 +493,7 @@ function Features() {
           </p>
           <Points
             items={[
+              [Signpost, 'Guided tools', 'Each tool shows its steps and what to do next, with a short animated example the first time. Save, Apply and Done always stay on screen, even on a small laptop or a phone.'],
               [MousePointerClick, 'Right-click menus', 'Context menus on text, annotations, the page and thumbnails, also by long-press and Shift+F10.'],
               [Smartphone, 'Works on a phone', 'A bottom toolbar with Undo and Redo always in reach, colours one tap away, bottom-sheet panels, and press-and-hold to select text.'],
               [Volume2, 'Read aloud', 'Listen to a page or from the text you selected, with the sentence highlighted as it is read. Pick the speed and voice; it carries on to the next page.'],
@@ -502,7 +504,7 @@ function Features() {
               [Ruler, 'Measure', 'Distance, perimeter and area at a scale you set, such as 1 in = 10 ft, labelled on the page.'],
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
-              [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself.'],
+              [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself. Save, then fill it right away.'],
               [Type, 'Quick text edits', 'Fix a typo or a value in place, in the document’s own embedded font. Angle, spacing, outline, opacity, underlines and layering stay exactly as they were.'],
               [Image, 'Edit images', 'Move, resize, crop, rotate, flip, replace or delete the pictures already in a PDF, or save one out as its original file.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],

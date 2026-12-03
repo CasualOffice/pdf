@@ -79,7 +79,9 @@ import { BookmarksPanel } from './BookmarksPanel';
 import { describeTarget, isSafeUri, specFromTarget, uriLabel, type LinkSpec, type LinkTarget } from '../tools/links';
 import { writeOutline, type OutlineDest, type OutlineItem } from '../tools/outline';
 import { loadPdf, countSignatures } from '../tools/pageedit-util';
-import { useFormAuthor, useFormAuthorKeys, FormAuthorLayer, FormAuthorPanel, fieldTypeItems, pageGray, newFormFieldId, type Proposal } from './form-author-ui';
+import { useFormAuthor, useFormAuthorKeys, FormAuthorLayer, FormAuthorPanel, FormAuthorActions, KIND_LABEL, fieldTypeItems, pageGray, newFormFieldId, type Proposal } from './form-author-ui';
+import { Guide, EmptyState, markGuideDone } from './guide';
+import { Illustration } from './illustrations';
 import { uniqueName, defaultName, type FieldKind } from '../tools/form-fields.ts';
 import { eraseInk, inkBounds, type EraseMode, type InkStroke } from '../ink-erase';
 import { measure, kindForIntent, labelRect, labelSize, coerceScale, formatScale, PAPER_UNITS, REAL_UNITS, type MeasureScale, type Pt, type PaperUnit, type RealUnit } from '../measure';
@@ -1813,7 +1815,9 @@ type ToolItem = {
   disabled?: boolean;
   onSelect: () => void;
 };
-type ToolSection = { heading?: string; items: ToolItem[] };
+/** `grid` lays the rows out two-up (compact); `more` folds the section behind a
+ *  "More …" disclosure so the panel's main actions stay above the fold. */
+type ToolSection = { heading?: string; items: ToolItem[]; grid?: boolean; more?: boolean };
 type ToolCategory = {
   id: string;
   label: string;
@@ -1826,7 +1830,14 @@ type ToolCategory = {
   /** Picking runs `onOpen` only — no contextual panel (Ask AI). */
   direct?: boolean;
   extra?: ReactNode;
+  /** Steps / next action / first-use hint, pinned above the sections. */
+  guide?: ReactNode;
+  /** Primary + secondary actions, in a footer that never scrolls away. */
+  actions?: ReactNode;
 };
+/** Panels whose tools are used ON the page: on a phone their sheet "peeks"
+ *  (shorter, no scrim) so the page stays reachable above it. */
+const PAGE_TOOL_PANELS = new Set(['edit', 'comment', 'sign', 'forms', 'redact']);
 /** The top-bar tabs (Acrobat: All tools · Edit · Convert · E-Sign). */
 const TOOL_TABS: { id: string; label: string }[] = [
   { id: 'all', label: 'All tools' },
@@ -2037,6 +2048,7 @@ function AllToolsPanel({
   onClose,
   footer,
   phone,
+  peek,
 }: {
   categories: ToolCategory[];
   current: string;
@@ -2044,6 +2056,9 @@ function AllToolsPanel({
   onClose: () => void;
   footer?: ReactNode;
   phone?: boolean;
+  /** Phone: a shorter sheet with no scrim, so the page above stays tappable
+   *  (for tools you use ON the page — place a field, mark, draw, edit). */
+  peek?: boolean;
 }) {
   const cat = current === 'all' ? null : categories.find((c) => c.id === current) ?? null;
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -2061,7 +2076,7 @@ function AllToolsPanel({
     target?.focus();
   }, [current]);
   return (
-    <aside className="cpdf__toolpanel" id="cpdf-tools-panel" aria-label={cat ? `${cat.label} tools` : 'All tools'} data-cat={cat?.id ?? 'all'}>
+    <aside className="cpdf__toolpanel" id="cpdf-tools-panel" aria-label={cat ? `${cat.label} tools` : 'All tools'} data-cat={cat?.id ?? 'all'} data-peek={phone && peek ? 'true' : undefined}>
       {phone && <SheetHandle onClose={onClose} />}
       <div className="cpdf__tp-head">
         {cat && (
@@ -2091,12 +2106,12 @@ function AllToolsPanel({
             ))}
           </ul>
         )}
+        {cat?.guide}
         {cat &&
-          cat.sections.map((s, si) =>
-            s.items.length === 0 ? null : (
-              <section key={si} className="cpdf__tp-section" aria-label={s.heading}>
-                {s.heading && <h3 className="cpdf__tp-heading">{s.heading}</h3>}
-                <ul className="cpdf__tp-list" role="list">
+          cat.sections.map((s, si) => {
+            if (s.items.length === 0) return null;
+            const list = (
+                <ul className={`cpdf__tp-list${s.grid ? ' cpdf__tp-list--grid' : ''}`} role="list">
                   {s.items.map((it) => (
                     <li key={it.id}>
                       <button
@@ -2115,11 +2130,22 @@ function AllToolsPanel({
                     </li>
                   ))}
                 </ul>
+            );
+            return s.more ? (
+              <details key={si} className="cpdf__tp-section cpdf__tp-more">
+                <summary>{s.heading ?? 'More options'}</summary>
+                {list}
+              </details>
+            ) : (
+              <section key={si} className="cpdf__tp-section" aria-label={s.heading}>
+                {s.heading && <h3 className="cpdf__tp-heading">{s.heading}</h3>}
+                {list}
               </section>
-            ),
-          )}
+            );
+          })}
         {cat?.extra}
       </div>
+      {cat?.actions && <div className="cpdf__tp-foot cpdf__tp-foot--actions" data-testid="tp-actions">{cat.actions}</div>}
       {!cat && footer}
     </aside>
   );
@@ -3012,6 +3038,12 @@ function SearchPanel({
         </>
       )}
       <IconButton icon="close" label="Close find" onClick={onClose} />
+      {snap.query && snap.status === 'done' && total === 0 && (
+        <div className="cpdf__search-empty" data-testid="search-empty">
+          <Illustration name="search" size={56} />
+          <span><strong>No matches for “{snap.query}”</strong>Check the spelling or try fewer words. Scanned pages need Recognize text first.</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -3271,15 +3303,12 @@ function CommentsSidebar({
       )}
       <div className="cpdf__panel-body">
         {comments.threads.length === 0 ? (
-          <div className="cpdf__empty">
-            <span className="cpdf__empty-icon">
-              <Icon name="comments" size={28} />
-            </span>
-            <span className="cpdf__empty-title">No comments yet</span>
-            <span className="cpdf__empty-hint">
-              {canEdit ? 'Start a discussion on this page above.' : 'Comments will appear here.'}
-            </span>
-          </div>
+          <EmptyState
+            illustration="comments"
+            testId="empty-comments"
+            title="No comments yet"
+            hint={canEdit ? 'Type a comment above, or select text on the page and choose Comment.' : 'Comments people add will appear here.'}
+          />
         ) : (
           <>
             {shown.map((t) => (
@@ -3416,6 +3445,13 @@ function RequestSignaturesForm({ signing }: { signing: SigningState }) {
   };
   return (
     <div className="cpdf__sign-form">
+      <Guide
+        id="request"
+        steps={['Add people', 'Send', 'Track']}
+        current={clean.length ? 1 : 0}
+        illustration="signature"
+        hint={clean.length ? 'Ready — click Request signatures. You’ll see who has signed here.' : 'Add the name and email of everyone who needs to sign.'}
+      />
       <input className="cpdf__sign-input" aria-label="Document title" placeholder="Document title" value={title} onChange={(e) => setTitle(e.target.value)} />
       {recips.map((r, i) => (
         <div key={i} className="cpdf__sign-recip">
@@ -3525,18 +3561,13 @@ function SigningSidebar({ signing, canEdit, onClose, onSwitchToEdit, editLabel =
           canEdit ? (
             <RequestSignaturesForm signing={signing} />
           ) : (
-            <div className="cpdf__empty">
-              <span className="cpdf__empty-icon">
-                <Icon name="sign" size={28} />
-              </span>
-              <span className="cpdf__empty-title">No signature request</span>
-              <span className="cpdf__empty-hint">Requesting signatures needs editing access.</span>
+            <EmptyState illustration="signature" testId="empty-signatures" title="No signature request" hint="Requesting signatures needs editing access.">
               {onSwitchToEdit && (
                 <button type="button" className="cpdf__btn cpdf__btn--primary cpdf__switch-edit" onClick={onSwitchToEdit}>
                   Switch to {editLabel}
                 </button>
               )}
-            </div>
+            </EmptyState>
           )
         ) : (
           <SigningStatus signing={signing} envelope={envelope} canEdit={canEdit} />
@@ -4034,7 +4065,7 @@ function OrganizeOverlay({
       <div className="cpdf__organize-bar">
         <span className="cpdf__organize-title">Organize pages</span>
         <span className="cpdf__organize-hint" role="status" aria-live="polite">
-          {status ?? (n ? `${n} of ${items.length} selected` : `${items.length} page${items.length === 1 ? '' : 's'} · drag to reorder`)}
+          {status ?? (n ? `${n} of ${items.length} selected` : `${items.length} page${items.length === 1 ? '' : 's'} · drag to reorder, click to select · then Apply changes`)}
         </span>
         <div className="cpdf__organize-tools" role="toolbar" aria-label="Page actions">
           <ToolBtn icon="check" label="Select all" title="Select all (⌘A)" onClick={() => setSel(n === items.length ? new Set() : new Set(items.map((it) => it.src)))} labelled />
@@ -4667,6 +4698,9 @@ export function Viewer({
   }, [documentId]);
 
   const [redactBusy, setRedactBusy] = useState(false);
+  /** Success states shown in the tool panels ("Form saved — 12 fields"). */
+  const [redactDone, setRedactDone] = useState<number | null>(null);
+  const [formSaved, setFormSaved] = useState<number | null>(null);
   const [redactError, setRedactError] = useState<string | null>(null);
   const [confirmRedact, setConfirmRedact] = useState(false);
   // Redaction method (user decision 2026-07-06): 'text' = surgical — remove the
@@ -4803,6 +4837,11 @@ export function Viewer({
   bookmarkCapRef.current = bookmarkCap;
   const { provides: sigCap } = useSignatureCapability();
   const signaturePlacement = useActivePlacement(documentId);
+  const hadPlacement = useRef(false);
+  useEffect(() => {
+    if (signaturePlacement) hadPlacement.current = true;
+    else if (hadPlacement.current) { hadPlacement.current = false; markGuideDone('sign'); }
+  }, [signaturePlacement]);
   const { rotation: viewRotation, provides: rotateApi } = useRotate(documentId);
   const { state: fs, provides: fsApi } = useFullscreen();
   // View capabilities for the command list (menus + ⌘K) — the same calls the
@@ -5480,6 +5519,8 @@ export function Viewer({
       const n = redactions.length;
       setRedactions([]);
       setRedacting(false);
+      setRedactDone(n);
+      markGuideDone('redact');
       notify(`${n} redaction${n === 1 ? '' : 's'} applied — the marked content is removed from the file.`, {
         action: onUndo ? { label: 'Undo', onClick: onUndo } : undefined,
       });
@@ -5695,6 +5736,7 @@ export function Viewer({
         }
       }
       await acceptEditBytes(pageIndex, out);
+      markGuideDone('edit');
       // Be honest about what an edit did. Residual (original still in the file)
       // is the more serious disclosure, so it takes precedence.
       setEditNote(
@@ -6070,6 +6112,7 @@ export function Viewer({
     closeInlineEditors();
     setSearchOpen(false);
     rotateApi?.setRotation(Rotation.Degree0); // drafts live in native page space
+    setFormSaved(null);
     fa.start();
   };
   const armFormField = (kind: FieldKind) => {
@@ -6169,6 +6212,8 @@ export function Viewer({
       else onDocumentReplacedRef.current?.(out, before);
       onEdited?.();
       fa.reset();
+      setFormSaved(count);
+      markGuideDone('forms');
       notify(
         `${count} form field${count === 1 ? '' : 's'} added — the form is ready to fill.${renamed.length ? ` Renamed ${renamed.map((r) => `“${r.from}” → “${r.to}”`).join(', ')} to stay unique.` : ''}`,
         { testId: 'form-saved', ...(onUndo ? { action: { label: 'Undo', onClick: onUndo } } : {}) },
@@ -6617,6 +6662,23 @@ export function Viewer({
       toggleLeft(p);
     }
   };
+  const hostDownload = actions.find((a) => a.id === 'download');
+  // After Save: close the panel and put the cursor in the first new field.
+  const fillFormNow = () => {
+    setFormSaved(null);
+    setToolsPanel(null);
+    // Fields are filled in View (in Edit the page belongs to the edit tools).
+    if (mode !== 'view') onModeChange?.('view');
+    pickSelect();
+    let tries = 0;
+    const focusFirst = () => {
+      const f = document.querySelector<HTMLElement>('.cpdf__page input:not([type=hidden]), .cpdf__page textarea, .cpdf__page select');
+      if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); return; }
+      if (++tries < 20) setTimeout(focusFirst, 100);
+    };
+    setTimeout(focusFirst, 50);
+    notify('Type in a field to fill it in. Press Tab to go to the next one.', { kind: 'info', testId: 'form-fill-hint' });
+  };
   const styledTool = !!activeToolId && (STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId) || MARKUP_TOOLS.has(activeToolId));
   const categories: ToolCategory[] = ([
     ...(aiPanel ? [{ id: 'ai', label: 'Ask AI', icon: 'sparkles' as IconName, hue: 'var(--hue-ai)', sections: [], direct: true, onOpen: () => openDock('ai') }] : []),
@@ -6632,18 +6694,31 @@ export function Viewer({
         ] },
         { heading: 'Page design', items: hostIn('edit') },
       ],
+      guide: blocked ? undefined : textEditing ? (
+        <Guide id="edit" steps={['Click text or a picture', 'Make your change', 'Click Done']} current={editBusy ? 1 : 0} demo="edit-text"
+          hint="Click any text to change it — press Enter to keep it. Click a picture to move, resize or replace it." />
+      ) : activeToolId === 'link' ? (
+        <Guide id="link" demo="link" hint="Drag over the text or area that should become a link." />
+      ) : (
+        <Guide id="edit-start" illustration="edit-text" hint="Pick Edit text or Edit images, then click on the page." />
+      ),
+      actions: textEditing ? (
+        <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={pickTextEdit} data-testid="edit-done">Done editing</button>
+      ) : undefined,
     },
     {
       id: 'comment', label: 'Add comments', icon: 'comments', hue: 'var(--hue-comment)',
       sections: [
-        { heading: 'Comment', items: [toolItem('textComment'), toolItem('highlight'), toolItem('underline'), toolItem('strikeout'), toolItem('squiggly'), toolItem('freeText'), toolItem('freeTextCallout')] },
-        { heading: 'Draw', items: [toolItem('ink'), toolItem('eraser')] },
-        { heading: 'Shapes', items: SHAPE_TOOLS.filter((id) => id !== 'freeTextCallout').map((id) => toolItem(id)) },
-        { heading: 'Measure', items: MEASURE_TOOLS.map((id) => toolItem(id)) },
+        { heading: 'Comment', grid: true, items: [toolItem('textComment'), toolItem('highlight'), toolItem('underline'), toolItem('strikeout'), toolItem('squiggly'), toolItem('freeText'), toolItem('freeTextCallout')] },
+        { heading: 'Draw', grid: true, items: [toolItem('ink'), toolItem('eraser')] },
+        { heading: 'Shapes', grid: true, items: SHAPE_TOOLS.filter((id) => id !== 'freeTextCallout').map((id) => toolItem(id)) },
+        { heading: 'Measure', grid: true, items: MEASURE_TOOLS.map((id) => toolItem(id)) },
         { heading: 'Review', items: [{ id: 'cpanel', label: 'Show all comments', icon: 'comments', active: rightPanel === 'comments', onSelect: () => openDock('comments') }] },
       ],
-      extra: (
+      // The active tool's options sit at the TOP, so they're never below the fold.
+      guide: (
         <>
+          <Guide id="comment" firstUseOnly={false} hint={activeToolId ? `${toolDef(activeToolId)?.label ?? 'Tool'}: ${MEASURE_TOOLS.includes(activeToolId) ? 'drag for a distance; click points and double-click to finish an area.' : MARKUP_TOOLS.has(activeToolId) ? 'drag across the text on the page.' : 'click or drag on the page.'}` : 'Pick a tool below, then click or drag on the page.'} />
           {styledTool && editing && (
             <section className="cpdf__tp-section" aria-label="Tool options">
               <h3 className="cpdf__tp-heading">{toolDef(activeToolId!)?.label ?? 'Tool'} options</h3>
@@ -6652,6 +6727,10 @@ export function Viewer({
           )}
           {activeToolId === 'eraser' && <EraserOptions radius={eraserRadius} mode={eraserMode} onRadius={setEraserRadius} onMode={setEraserMode} />}
           {activeToolId && MEASURE_TOOLS.includes(activeToolId) && <MeasureOptions scale={measureScale} onChange={setMeasureScale} />}
+        </>
+      ),
+      extra: (
+        <>
           <StampGallery
             disabled={blocked}
             userName={identity?.name ?? 'You'}
@@ -6671,13 +6750,48 @@ export function Viewer({
         { heading: 'Get signatures', items: [{ id: 'request', label: 'Request e-signatures', icon: 'send', active: leftPanel === 'signatures', onSelect: () => openDock('signatures') }] },
         { heading: 'Forms', items: [{ id: 'prepare', label: 'Prepare a form', icon: 'select-rect', disabled: blocked, onSelect: () => { if (!blocked) { startFormAuthoring(); setToolsPanel('forms'); } } }] },
       ],
+      guide: blocked ? undefined : (
+        <Guide id="sign" steps={['Create your signature', 'Place it on the page', 'Download']} current={signaturePlacement ? 1 : 0} demo="sign"
+          hint={signaturePlacement ? 'Click on the page where your signature should go.' : 'Choose Add my signature, then draw, type or upload it.'} />
+      ),
+      actions: blocked ? undefined : (
+        <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={pickSign} data-testid="sign-primary">Add my signature</button>
+      ),
     },
     {
       id: 'forms', label: 'Prepare a form', icon: 'select-rect', hue: 'var(--hue-forms, #b4501f)',
       onOpen: () => { if (!blocked) startFormAuthoring(); },
-      sections: [{ heading: 'Add a field', items: fieldTypeItems(fa, blocked, armFormField) }],
-      extra: blocked ? undefined : (
-        <FormAuthorPanel fa={fa} currentPage={currentPage ?? 1} onDetect={(sc) => void detectFormFields(sc)} onSave={() => void saveFormFields()} onDiscard={discardFormAuthoring} />
+      sections: formSaved != null ? [] : [{ heading: 'Add a field', grid: true, items: fieldTypeItems(fa, blocked, armFormField) }],
+      guide: blocked ? undefined : (
+        <Guide
+          id="forms"
+          steps={['Detect or place fields', 'Name & set properties', 'Save', 'Try filling']}
+          current={formSaved != null ? 3 : fa.busy === 'save' ? 2 : fa.fields.length ? 1 : 0}
+          demo={!fa.fields.length && !fa.placing ? 'form' : undefined}
+          firstUseOnly={false}
+          hint={
+            fa.placing
+              ? `Click on the page where the ${KIND_LABEL[fa.placing].toLowerCase()} should go — or drag to size it.`
+              : fa.fields.length
+                ? fa.selected
+                  ? 'Name the field and set its options below. Then Save.'
+                  : `${fa.fields.length} field${fa.fields.length === 1 ? '' : 's'} placed. Click one to name it, or Save when you’re done.`
+                : 'Pick a field type, then click the page. Or let Detect find the blanks for you.'
+          }
+          done={formSaved != null ? <>Form saved — {formSaved} field{formSaved === 1 ? '' : 's'}. Fill it in to try it, or download it.</> : undefined}
+        />
+      ),
+      extra: blocked || formSaved != null ? undefined : (
+        <FormAuthorPanel fa={fa} currentPage={currentPage ?? 1} onDetect={(sc) => void detectFormFields(sc)} />
+      ),
+      actions: blocked ? undefined : formSaved != null ? (
+        <>
+          <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={fillFormNow} data-testid="form-fill-now">Fill it now</button>
+          {hostDownload && <button type="button" className="cpdf__btn" disabled={hostDownload.disabled} onClick={hostDownload.onSelect}>Download</button>}
+          <button type="button" className="cpdf__btn" onClick={() => startFormAuthoring()}>Add more fields</button>
+        </>
+      ) : (
+        <FormAuthorActions fa={fa} onSave={() => void saveFormFields()} onDiscard={discardFormAuthoring} />
       ),
     },
     {
@@ -6691,6 +6805,8 @@ export function Viewer({
         ] },
         { heading: 'More', items: hostIn('organize') },
       ],
+      guide: blocked ? undefined : <Guide id="organize" demo="organize" hint="Drag pages to reorder them. Select pages to rotate, delete or extract them, then Apply changes." />,
+      actions: blocked ? undefined : <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={openOrganize}>Open page organizer</button>,
     },
     {
       id: 'redact', label: 'Redact a PDF', icon: 'redact', hue: 'var(--hue-redact)',
@@ -6704,19 +6820,41 @@ export function Viewer({
           { id: 'text', label: 'Remove text only', icon: 'text-tool', active: redactMode === 'text', onSelect: () => setRedactMode('text') },
           { id: 'flatten', label: 'Flatten pages', icon: 'layers', active: redactMode === 'flatten', onSelect: () => setRedactMode('flatten') },
         ] },
-        { heading: 'Apply', items: [
-          { id: 'apply', label: redactions.length ? `Apply ${redactions.length} redaction${redactions.length === 1 ? '' : 's'}…` : 'Apply marked areas…', icon: 'check', disabled: !redactions.length || redactBusy, onSelect: () => setConfirmRedact(true) },
-        ] },
       ],
+      guide: blocked ? undefined : (
+        <Guide
+          id="redact"
+          steps={['Mark', 'Review', 'Apply']}
+          current={redactBusy ? 2 : redactions.length ? 1 : 0}
+          demo={redactions.length ? undefined : 'redact'}
+          firstUseOnly={false}
+          hint={redactions.length
+            ? `${redactions.length} area${redactions.length === 1 ? '' : 's'} marked. Check them on the page, pick a method, then apply.`
+            : 'Drag over text or an area on the page to mark it. Or use Find to mark every match.'}
+          done={redactDone != null && !redactions.length ? <>Redacted {redactDone} area{redactDone === 1 ? '' : 's'} — the content is gone from the file. Download to keep it.</> : undefined}
+        />
+      ),
+      actions: blocked ? undefined : (
+        <>
+          <button type="button" className="cpdf__btn cpdf__btn--primary" data-testid="redact-apply" disabled={!redactions.length || redactBusy} onClick={() => setConfirmRedact(true)}>
+            {redactBusy ? 'Applying…' : redactions.length ? `Apply ${redactions.length} redaction${redactions.length === 1 ? '' : 's'}…` : 'Apply marked areas…'}
+          </button>
+          {redactDone != null && !redactions.length && hostDownload && <button type="button" className="cpdf__btn" onClick={hostDownload.onSelect}>Download</button>}
+        </>
+      ),
     },
     {
       id: 'ocr', label: 'Scan & OCR', icon: 'scan', hue: 'var(--hue-ocr)',
       sections: [{ heading: 'Recognize text', items: [{ id: 'ocr', label: 'Recognize text in this file', icon: 'scan', disabled: blocked || ocr.phase === 'running', onSelect: pickOcr }] }],
+      guide: <Guide id="ocr" illustration="ocr" hint="Turns scanned pages into text you can search, select and copy. Runs on this device." />,
+      actions: blocked ? undefined : (
+        <button type="button" className="cpdf__btn cpdf__btn--primary" disabled={ocr.phase === 'running'} onClick={pickOcr}>{ocr.phase === 'running' ? 'Recognizing…' : 'Recognize text'}</button>
+      ),
     },
     { id: 'protect', label: 'Protect a PDF', icon: 'lock', hue: 'var(--hue-protect)', sections: [{ items: hostIn('protect') }] },
     { id: 'convert', label: 'Export & convert', icon: 'convert', hue: 'var(--hue-convert)', sections: [{ items: hostIn('convert') }] },
     { id: 'optimize', label: 'Compress & optimize', icon: 'compress', hue: 'var(--hue-optimize)', sections: [{ items: hostIn('optimize') }] },
-  ] as ToolCategory[]).filter((c) => c.direct || c.sections.some((s) => s.items.length > 0));
+  ] as ToolCategory[]).filter((c) => c.direct || !!c.actions || c.sections.some((s) => s.items.length > 0));
   const hubActions = hostIn('hub');
   const pickCategory = (id: string) => {
     const c = categories.find((x) => x.id === id);
@@ -7197,6 +7335,9 @@ export function Viewer({
   const annoNear = useNearPages(documentId, 1);
   // Opening a sheet closes the other one (one sheet at a time on a phone).
   useEffect(() => { if (phone && toolsPanel && dock) setToolsPanel(null); }, [phone, dock]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The page organizer is a full-screen surface on a phone: close the sheet so
+  // its scrim never sits over the organizer's Apply button.
+  useEffect(() => { if (phone && organizing && toolsPanel) setToolsPanel(null); }, [phone, organizing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <AnnotationRendererProvider>
@@ -7217,13 +7358,14 @@ export function Viewer({
           />
         )}
         <div className="cpdf__main">
-          {!presenting && phone && (toolsPanel || dock) && (
+          {!presenting && phone && ((toolsPanel && !PAGE_TOOL_PANELS.has(toolsPanel)) || dock) && (
             <div className="cpdf__sheet-scrim" aria-hidden="true" onClick={() => { setToolsPanel(null); closeDock(); }} />
           )}
           {!presenting && toolsPanel && (
             <AllToolsPanel
               categories={categories}
               current={toolsPanel}
+              peek={PAGE_TOOL_PANELS.has(toolsPanel)}
               onPick={pickCategory}
               onClose={() => setToolsPanel(null)}
               phone={phone}

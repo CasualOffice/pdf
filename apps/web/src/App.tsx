@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 import { boundVersions } from './versions';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
@@ -602,13 +602,7 @@ export function App() {
       const bytes = await buildPrint(c);
       const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       if (desktop && window.__deskApp__) {
-        const printed = await window.__deskApp__.printPdf(buf, title.trim() || undefined);
-        if (printed) {
-          // e.g. "opened in your PDF viewer — print it from there".
-          if (printed.message) notify(printed.message);
-          setPrinting(false);
-          return;
-        }
+        if (await window.__deskApp__.printPdf(buf)) { setPrinting(false); return; }
       }
       const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
       if (useTab) {
@@ -1125,8 +1119,7 @@ export function App() {
       label: 'Menu',
       icon: <Icon name="menu" size={20} />,
       // Grouped under the menu-bar names so the long list stays scannable.
-      // Grouped like Acrobat's menu: File ▸, Edit ▸, View ▸ … each opens its own short list.
-      items: () => menus.map((m) => ({ label: m.label, submenu: () => menuItemsOf(m) })),
+      items: () => menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), { heading: m.label }, ...menuItemsOf(m)]),
     },
   ];
   // Acrobat layout: Menu + logo at the start, the document name centred,
@@ -1369,7 +1362,7 @@ export function App() {
             <div className="welcome__dropzone" role="button" tabIndex={0} aria-label="Open PDF — click or drop a file"
               onClick={() => fileRef.current?.click()}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}>
-              <Icon name="open" size={32} />
+              <Illustration name="document" size={112} />
               <span className="welcome__drop-label">Drop a PDF here</span>
               <span className="welcome__drop-hint">or click to browse</span>
             </div>

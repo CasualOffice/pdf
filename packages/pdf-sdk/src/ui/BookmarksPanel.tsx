@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 
 import { useBookmarkCapability } from '@embedpdf/plugin-bookmark/react';
 import { Icon } from './icons';
 import { IconButton } from './IconButton';
+import { EmptyState } from './guide';
 import type { IconName } from './icons';
 import type { MenuEntry } from './chrome';
 import {
@@ -377,15 +378,12 @@ export function BookmarksPanel({ documentId, canWrite, beforeEdit, onCommit, cur
             })}
           </div>
         ) : (
-          <div className="cpdf__empty">
-            <span className="cpdf__empty-icon">
-              <Icon name="outline" size={28} />
-            </span>
-            <span className="cpdf__empty-title">No bookmarks</span>
-            <span className="cpdf__empty-hint">
-              {canWrite ? 'Add a bookmark to jump back to this page — drag bookmarks to reorder or nest them.' : 'This document has no bookmarks.'}
-            </span>
-          </div>
+          <EmptyState
+            illustration="bookmarks"
+            testId="empty-bookmarks"
+            title="No bookmarks"
+            hint={canWrite ? 'Click Add bookmark to mark this page. Drag bookmarks to reorder or nest them.' : 'This document has no bookmarks.'}
+          />
         )}
         {busy && <span className="cpdf__sr" role="status">Saving bookmarks…</span>}
       </div>

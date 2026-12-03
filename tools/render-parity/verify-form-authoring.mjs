@@ -24,7 +24,7 @@ import { toolPanel, tool } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
-const port = 8193;
+const port = Number(process.env.FA_PORT || 8193);
 const SHOTS = process.env.SHOTS_DIR || '';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.pdf': 'application/pdf', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.png': 'image/png' };
 const server = createServer(async (req, res) => {

@@ -144,6 +144,7 @@ function makeVisualOrderEngine(engine: any): any {
 }
 import { createPluginRegistration, type DocumentState } from '@embedpdf/core';
 import { PdfErrorCode } from '@embedpdf/models';
+import { Illustration } from './ui/illustrations';
 import { EmbedPDF } from '@embedpdf/core/react';
 import { usePdfiumEngine } from '@embedpdf/engines/react';
 import { ViewportPluginPackage } from '@embedpdf/plugin-viewport/react';
@@ -243,9 +244,7 @@ function OpenError({ documentId, state, src, onRequestOpen, onPasswordAccepted }
   };
   return (
     <div className="cpdf__status" role="alert">
-      <span className={`cpdf__status-icon ${needsPassword ? '' : 'cpdf__status-icon--error'}`}>
-        <Icon name={needsPassword ? 'lock' : 'warning'} size={40} />
-      </span>
+      <Illustration name={needsPassword ? 'protect' : unreachable || /failed to fetch|network/i.test(msg) ? 'offline' : 'error'} size={120} className="cpdf__status-illus" />
       <span className="cpdf__status-title">{copy.title}</span>
       <span className="cpdf__status-sub">{copy.sub}</span>
       {needsPassword && (

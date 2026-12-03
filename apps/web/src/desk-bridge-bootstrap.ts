@@ -74,19 +74,8 @@ export interface DeskApp {
   clearRecovery(): Promise<void>;
   /** Send a print-ready PDF to the OS print dialog via the shell's native
    *  `print_pdf` command. Resolves false when this shell build has no such
-   *  command (the app then prints from the webview, or saves a copy); rejects
-   *  with the shell's message when native printing fails. The result's
-   *  `message` (e.g. "print it from your PDF viewer" when the shell could only
-   *  open the file) should be shown to the user. */
-  printPdf(bytes: ArrayBuffer, title?: string): Promise<DeskPrintResult | false>;
-}
-
-/** What the shell's `print_pdf` reports: `method` is `gtk-print-dialog`,
- *  `macos-print-panel`, `shell-print-verb`, `opened-viewer` or `cancelled`. */
-export interface DeskPrintResult {
-  ok: boolean;
-  method: string;
-  message?: string;
+   *  command (the app then prints from the webview, or saves a copy). */
+  printPdf(bytes: ArrayBuffer): Promise<boolean>;
 }
 
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -308,19 +297,16 @@ declare global {
         /* best-effort */
       }
     },
-    async printPdf(bytes: ArrayBuffer, title?: string): Promise<DeskPrintResult | false> {
+    async printPdf(bytes: ArrayBuffer): Promise<boolean> {
       // Optional shell command: older shells don't register it (invoke rejects
       // with "command … not found") — report false so the app falls back.
-      let raw: unknown;
       try {
-        raw = await inv('print_pdf', { bytes: Array.from(new Uint8Array(bytes)), title: title ?? null });
+        await inv('print_pdf', { bytes: Array.from(new Uint8Array(bytes)) });
+        return true;
       } catch (e) {
         if (/not found|unknown command|not allowed/i.test(String(e))) return false;
         throw e;
       }
-      const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<DeskPrintResult>;
-      if (r.ok === false) throw new Error(r.message || 'Printing failed.');
-      return { ok: true, method: typeof r.method === 'string' ? r.method : 'native', message: r.message || undefined };
     },
   };
 

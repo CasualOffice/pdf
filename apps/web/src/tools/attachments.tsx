@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AttachmentInfo, NewAttachment } from '@casualoffice/pdf/tools/attachments';
 import type { ToolDef, ToolPanelProps } from './types';
+import { EmptyState } from '@casualoffice/pdf';
 import { ErrorBox, ResultBox, plainError, useDocumentBytes } from './pageedit-ui';
 import { CancellableProgress, formatBytes, plural, useToolRun } from './run-ui';
 
@@ -91,7 +92,7 @@ function AttachmentsPanel({ ctx, signal, setBusy }: ToolPanelProps) {
       {!list && !error && <p className="pe-muted">Reading attachments…</p>}
       {list && (
         <section aria-label="Attached files">
-          {docLevel.length + pendingAdd.length === 0 && pageLevel.length === 0 && <p className="tool-result" data-testid="attach-empty">This PDF has no attached files.</p>}
+          {docLevel.length + pendingAdd.length === 0 && pageLevel.length === 0 && <EmptyState illustration="attachments" testId="attach-empty" title="This PDF has no attached files." hint="Click Add files… to attach a spreadsheet, image or any other file." />}
           {(docLevel.length > 0 || pendingAdd.length > 0) && (
             <ul className="attach-list" data-testid="attach-list">
               {docLevel.map((a) => {
