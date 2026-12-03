@@ -21,7 +21,7 @@ import {
 import { checkUrl, type Lookup } from './url-guard.ts';
 import type { RunOffice, OfficeTarget } from './office.ts';
 
-export const VERSION = '1.0.0';
+export const VERSION = '0.1.0'; // = package.json version; checked by the release workflow
 
 export interface Deps {
   fetch: typeof fetch;

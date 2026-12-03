@@ -12,9 +12,10 @@
  * A one-time migration lifts any legacy `localStorage` identity into the new
  * store and wipes the plaintext copy. Signing is
  * done with the in-policy JS stack (@signpdf + node-forge, MIT/BSD-3):
- *   1. @signpdf/placeholder-plain appends a signature field + /ByteRange +
- *      zero-padded /Contents placeholder as an INCREMENTAL update (original
- *      bytes preserved → decision #5 / UX-F2),
+ *   1. `sign-placeholder.ts` appends a signature field + /ByteRange +
+ *      zero-padded /Contents placeholder as a real INCREMENTAL update (new
+ *      object revisions + a new xref section; original bytes preserved →
+ *      decision #5 / UX-F2),
  *   2. @signpdf/signer-p12 builds a detached PKCS#7/CMS over the ByteRange and
  *      **embeds the signer certificate** (so any validator — Acrobat, or our own
  *      `@casualoffice/pdf/verify` — can show details and check it).
@@ -28,6 +29,7 @@
  * `@casualoffice/pdf/sign` subpath.
  */
 import forge from 'node-forge';
+import type { PlaceholderOptions } from './sign-placeholder.ts';
 
 /** Legacy localStorage key prefix — the pre-vault web identity store. Retained
  *  only to migrate an existing identity into the native vault / IndexedDB. */
@@ -45,6 +47,8 @@ export interface SignPdfOptions {
   reason?: string;
   location?: string;
   contactInfo?: string;
+  /** See `SignWithP12Options.extraCheck`. */
+  extraCheck?: (bytes: Uint8Array) => Promise<void>;
 }
 
 function binString(u8: Uint8Array): string {
@@ -220,19 +224,18 @@ export async function signPdfWithP12(
   pdf: Uint8Array,
   p12: Uint8Array,
   passphrase: string,
-  opts: { signerName?: string; reason?: string; location?: string; contactInfo?: string } = {},
+  opts: SignWithP12Options = {},
 ): Promise<Uint8Array> {
-  const [placeholderMod, signpdfMod, signerMod] = await Promise.all([
-    import('@signpdf/placeholder-plain'),
+  const [signpdfMod, signerMod, verifyMod] = await Promise.all([
     import('@signpdf/signpdf'),
     import('@signpdf/signer-p12'),
+    import('./verify.ts'),
   ]);
   // These are CJS packages: depending on the bundler's interop (Vite, esbuild —
   // the published dist —, webpack, raw Node) their exports arrive either as named
   // bindings or only under `default`. Accept both.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cjs = <T,>(m: any, name: string): T => (m[name] ?? m.default?.[name]) as T;
-  const plainAddPlaceholder = cjs<typeof import('@signpdf/placeholder-plain').plainAddPlaceholder>(placeholderMod, 'plainAddPlaceholder');
   const P12Signer = cjs<typeof import('@signpdf/signer-p12').P12Signer>(signerMod, 'P12Signer');
   // Construct a signer from the SignPdf class — resolves across ESM/CJS interop
   // (the browser bundle vs raw Node, where the ready instance is buried).
@@ -244,18 +247,32 @@ export async function signPdfWithP12(
   // CN — never a document title or a product default (BUG-16).
   const signerName = opts.signerName?.trim() || p12CommonName(p12, passphrase) || 'Unknown signer';
 
-  const placeholderOpts = {
+  const placeholderOpts: PlaceholderOptions = {
     reason: opts.reason ?? 'Signed in Casual PDF',
     contactInfo: opts.contactInfo ?? signerName,
     name: signerName,
     location: opts.location ?? '',
     signatureLength: 8192,
   };
-  const withPlaceholder = await addPlaceholder(plainAddPlaceholder, pdf, placeholderOpts);
+  const { bytes: withPlaceholder, base } = await addPlaceholder(pdf, placeholderOpts);
+  const priorSigs = await verifyMod.verifyPdfSignatures(base);
 
   const signer = new P12Signer(Buffer.from(p12), { passphrase });
-  const signed = await signpdf.sign(withPlaceholder, signer);
-  return new Uint8Array(signed);
+  const signed = new Uint8Array(await signpdf.sign(Buffer.from(withPlaceholder), signer));
+  // Fail closed: never hand back a file other readers would see as broken or
+  // unsigned (FUN-22/23).
+  await checkSignedOutput(base, signed, priorSigs, opts.extraCheck);
+  return signed;
+}
+
+export interface SignWithP12Options {
+  signerName?: string;
+  reason?: string;
+  location?: string;
+  contactInfo?: string;
+  /** Extra fail-closed check on the signed bytes (the web app passes "PDFium
+   *  opens it and sees the same pages"). Throw to refuse the output. */
+  extraCheck?: (bytes: Uint8Array) => Promise<void>;
 }
 
 /** The subject CN of the (first key-matching) certificate in a PKCS#12, or null. */
@@ -280,26 +297,22 @@ export function p12CommonName(p12: Uint8Array, passphrase: string): string | nul
 const SIG_RE = /\/ByteRange\s*\[|\/Type\s*\/Sig\b/;
 
 /**
- * Add the signature placeholder as an incremental update. `@signpdf/placeholder-plain`
- * only understands classic xref tables, so it fails on the very common modern
- * shapes — cross-reference STREAMS / object streams (PDF 1.5+), linearized and
- * damaged files (found by the compat corpus: every such file failed to sign).
- * When the file carries no signature yet, it is normalised once (pdf-lib full
- * rewrite to a classic xref, content unchanged) and the placeholder appended to
- * that. A file that is ALREADY signed is never rewritten (that would break the
- * existing signature); we say so instead.
+ * Add the signature placeholder as an incremental update (`sign-placeholder.ts`
+ * — a real object writer over pdf-lib's parser; classic xref tables AND xref
+ * streams / object streams). Only when the file's own cross-reference chain is
+ * damaged AND it carries no signature yet is it normalised once (pdf-lib full
+ * rewrite, content unchanged) and the placeholder appended to that. A file that
+ * is ALREADY signed is never rewritten (that would break the existing
+ * signature); we say so instead.
  */
-async function addPlaceholder(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  plainAddPlaceholder: (o: any) => Buffer,
-  pdf: Uint8Array,
-  opts: Record<string, unknown>,
-): Promise<Buffer> {
+async function addPlaceholder(pdf: Uint8Array, opts: PlaceholderOptions): Promise<{ bytes: Uint8Array; base: Uint8Array }> {
+  const { addSignaturePlaceholder, PlaceholderError } = await import('./sign-placeholder.ts');
   try {
-    return plainAddPlaceholder({ ...opts, pdfBuffer: Buffer.from(pdf) });
+    return { bytes: (await addSignaturePlaceholder(pdf, opts)).bytes, base: pdf };
   } catch (first) {
+    if (!(first instanceof PlaceholderError) || first.code !== 'damaged') throw first;
     if (SIG_RE.test(latin1Head(pdf))) {
-      throw new Error('This PDF is already signed and uses a compressed cross-reference format that can’t take another signature without breaking the first one.');
+      throw new Error('This PDF is already signed, but its cross-reference table is damaged, so another signature can’t be added without breaking the first one.');
     }
     const { PDFDocument } = await import('pdf-lib');
     let normal: Uint8Array;
@@ -309,7 +322,7 @@ async function addPlaceholder(
     } catch {
       throw first;
     }
-    return plainAddPlaceholder({ ...opts, pdfBuffer: Buffer.from(normal) });
+    return { bytes: (await addSignaturePlaceholder(normal, opts)).bytes, base: normal };
   }
 }
 
@@ -319,13 +332,104 @@ function latin1Head(u8: Uint8Array): string {
   return s;
 }
 
+/** The signed file failed the post-signing check; nothing should be saved. */
+export class SignatureCheckError extends Error {
+  constructor(detail: string) {
+    super(`Signing stopped: the signed file didn’t pass the safety check (${detail}). Nothing was saved — your document is unchanged.`);
+    this.name = 'SignatureCheckError';
+  }
+}
+
+/**
+ * Re-read a freshly signed file the way other readers will, and refuse it unless
+ * it is right (audit FUN-22 / FUN-23 — the old writer produced files no reader
+ * could see a signature in, while we reported "Certified"):
+ *
+ *   1. the original bytes are an exact prefix (incremental update);
+ *   2. pdf-lib parses it with no invalid objects (when the source parsed cleanly);
+ *   3. every form field of the source is still in /AcroForm /Fields, every source
+ *      annotation of page 1 is still in its /Annots, plus the new field;
+ *   4. our verifier finds exactly one more signature, reachable from the form,
+ *      cryptographically valid and covering the whole file;
+ *   5. every signature that was valid before is still valid.
+ *
+ * `extraCheck` (e.g. "PDFium opens it") runs last. Throws `SignatureCheckError`.
+ */
+export async function checkSignedOutput(
+  base: Uint8Array,
+  signed: Uint8Array,
+  priorSigs: Awaited<ReturnType<typeof import('./verify.ts').verifyPdfSignatures>>,
+  extraCheck?: (bytes: Uint8Array) => Promise<void>,
+): Promise<void> {
+  if (signed.length <= base.length) throw new SignatureCheckError('the output is not longer than the input');
+  for (let i = 0; i < base.length; i++) {
+    if (signed[i] !== base[i]) throw new SignatureCheckError('the original bytes were changed');
+  }
+  const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef } = await import('pdf-lib');
+  const strictOk = async (b: Uint8Array) => {
+    try {
+      await PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if ((await strictOk(base)) && !(await strictOk(signed))) throw new SignatureCheckError('the file has a syntax error');
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const refsOf = async (b: Uint8Array): Promise<{ fields: Set<string>; annots: Set<string> }> => {
+    const doc = await PDFDocument.load(b, { ignoreEncryption: true, updateMetadata: false });
+    const ctx = doc.context;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const resolve = (o: any) => (o instanceof PDFRef ? ctx.lookup(o) : o);
+    const key = (o: unknown) => (o instanceof PDFRef ? `${o.objectNumber} ${o.generationNumber}` : 'direct');
+    const acro = resolve(doc.catalog.get(PDFName.of('AcroForm')));
+    const fields = acro instanceof PDFDict ? resolve(acro.get(PDFName.of('Fields'))) : null;
+    const annots = resolve(doc.getPages()[0]?.node.get(PDFName.of('Annots')));
+    return {
+      fields: new Set(fields instanceof PDFArray ? fields.asArray().map(key) : []),
+      annots: new Set(annots instanceof PDFArray ? annots.asArray().map(key) : []),
+    };
+  };
+  let before, after;
+  try {
+    before = await refsOf(base);
+    after = await refsOf(signed);
+  } catch {
+    throw new SignatureCheckError('the signed file can’t be read back');
+  }
+  for (const f of before.fields) if (!after.fields.has(f)) throw new SignatureCheckError('a form field was lost');
+  for (const a of before.annots) if (!after.annots.has(a)) throw new SignatureCheckError('an annotation was lost');
+  if (after.fields.size !== before.fields.size + 1) throw new SignatureCheckError('the signature field is not in the form');
+
+  const { verifyPdfSignatures } = await import('./verify.ts');
+  const sigs = await verifyPdfSignatures(signed);
+  if (sigs.length !== priorSigs.length + 1) throw new SignatureCheckError(`expected ${priorSigs.length + 1} signature(s), found ${sigs.length}`);
+  // "Intact" = the bytes and the cryptography check out. (Key usage is a
+  // property of the certificate the user chose; the verifier reports it.)
+  const intact = (s: (typeof sigs)[number]) => s.byteRangeValid && s.digestValid && s.signatureValid;
+  const whole = sigs.filter((s) => s.coversWholeDocument && intact(s));
+  if (whole.length !== 1) throw new SignatureCheckError('the new signature does not verify');
+  const validBefore = priorSigs.filter(intact).length;
+  const validAfter = sigs.filter((s) => intact(s) && !s.coversWholeDocument).length;
+  if (validAfter < validBefore) throw new SignatureCheckError('an earlier signature no longer verifies');
+  if (extraCheck) {
+    try {
+      await extraCheck(signed);
+    } catch (e) {
+      throw new SignatureCheckError(e instanceof Error ? e.message : String(e));
+    }
+  }
+}
+
 export async function signPdf({
   pdf,
   signerName = 'Casual PDF Signer',
   reason = 'Signed in Casual PDF',
   location,
   contactInfo,
+  extraCheck,
 }: SignPdfOptions): Promise<Uint8Array> {
   const p12 = await getIdentityP12(signerName);
-  return signPdfWithP12(pdf, p12, PASSPHRASE, { signerName, reason, location, contactInfo });
+  return signPdfWithP12(pdf, p12, PASSPHRASE, { signerName, reason, location, contactInfo, extraCheck });
 }

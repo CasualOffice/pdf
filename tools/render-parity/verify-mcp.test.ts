@@ -20,7 +20,7 @@ async function onePagePdf(path: string, label: string) {
   const doc = await lib.PDFDocument.create();
   const font = await doc.embedFont(lib.StandardFonts.Helvetica);
   doc.addPage([300, 200]).drawText(label, { x: 20, y: 150, size: 14, font });
-  // Classic xref table (not an object stream) so @signpdf/placeholder-plain can read it.
+  // Classic xref table (not an object stream) — the simplest shape to sign.
   await writeFile(path, await doc.save({ useObjectStreams: false }));
 }
 const pageCount = async (path: string) => (await (await import('pdf-lib')).PDFDocument.load(await readFile(path))).getPageCount();

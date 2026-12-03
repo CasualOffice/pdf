@@ -16,7 +16,7 @@
 import { protect_pdf_wasm, unlock_pdf_wasm, pdf_security_status_wasm } from '../wasm/casual_pdf_core.js';
 import { withCore } from '../core-wasm';
 
-export type SecurityErrorCode = 'PASSWORD_REQUIRED' | 'WRONG_PASSWORD' | 'NOT_ENCRYPTED' | 'ALREADY_ENCRYPTED' | 'UNREADABLE';
+export type SecurityErrorCode = 'PASSWORD_REQUIRED' | 'WRONG_PASSWORD' | 'NOT_ENCRYPTED' | 'ALREADY_ENCRYPTED' | 'UNREADABLE' | 'DECRYPT_FAILED';
 
 export class SecurityError extends Error {
   constructor(public code: SecurityErrorCode, message: string) {
@@ -31,6 +31,7 @@ function toSecurityError(e: unknown): SecurityError {
     case 'PASSWORD_REQUIRED': return new SecurityError('PASSWORD_REQUIRED', 'This PDF needs its password to be unlocked.');
     case 'WRONG_PASSWORD': return new SecurityError('WRONG_PASSWORD', 'That password didn’t work. Check it and try again.');
     case 'NOT_ENCRYPTED': return new SecurityError('NOT_ENCRYPTED', 'This PDF has no password or restrictions to remove.');
+    case 'DECRYPT_FAILED': return new SecurityError('DECRYPT_FAILED', 'This PDF’s encryption couldn’t be removed cleanly, so nothing was changed. Try the other password (the open password if you used the permissions password, or the other way round).');
   }
   if (/already encrypted/i.test(raw)) {
     return new SecurityError('ALREADY_ENCRYPTED', 'This PDF already has a password. Remove it first (Unlock PDF), then protect it again.');
@@ -74,11 +75,35 @@ export async function protectPdf(pdf: Uint8Array, opts: ProtectOptions): Promise
 
 /** Remove all encryption from `pdf`. `password` may be empty for restrictions-only
  *  files. Throws `SecurityError` (PASSWORD_REQUIRED / WRONG_PASSWORD / NOT_ENCRYPTED…). */
-export async function unlockPdf(pdf: Uint8Array, password = ''): Promise<Uint8Array> {
+export async function unlockPdf(pdf: Uint8Array, password = '', opts: { verify?: boolean } = {}): Promise<Uint8Array> {
+  let out: Uint8Array;
   try {
-    return await withCore(() => unlock_pdf_wasm(pdf, password));
+    out = await withCore(() => unlock_pdf_wasm(pdf, password));
   } catch (e) {
     throw toSecurityError(e);
+  }
+  // Fail closed (audit FUN-1): the unlocked file must READ the same as the locked
+  // one in PDFium — same pages, same text. Never hand back still-encrypted bytes
+  // marked as unencrypted (blank pages). Skipped only when PDFium itself can't
+  // open the source (nothing to compare against).
+  if (opts.verify !== false) await assertUnlockedMatches(pdf, password, out);
+  return out;
+}
+
+async function assertUnlockedMatches(locked: Uint8Array, password: string, plain: Uint8Array): Promise<void> {
+  const { openPdfiumDocument } = await import('../textedit-pdfium.ts');
+  let src;
+  try {
+    src = await openPdfiumDocument(locked, password);
+  } catch {
+    return; // PDFium can't read the original either — the Rust core's own check stands
+  }
+  src.close();
+  const { assertSameDocument } = await import('./render.ts');
+  try {
+    await assertSameDocument(locked, plain, { beforePassword: password, ignoreBlankBefore: true });
+  } catch {
+    throw new SecurityError('DECRYPT_FAILED', 'This PDF’s encryption couldn’t be removed cleanly, so nothing was changed. Try the other password (the open password if you used the permissions password, or the other way round).');
   }
 }
 
