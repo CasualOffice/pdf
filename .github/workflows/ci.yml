@@ -230,6 +230,7 @@ jobs:
             verify-tool-security \
             verify-redact-text \
             verify-tool-pageedit \
+            verify-edit-images \
             verify-context-menus \
             verify-form-authoring \
             verify-links-bookmarks \

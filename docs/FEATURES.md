@@ -68,6 +68,11 @@ Every required feature mapped to **what we reuse / which OSS provides it / what 
 - **OSS:** `lopdf` / `pdfium-render` — reorder, rotate, insert, delete, merge, split, extract; `casual-pdf-core` worker runs these off-thread.
 - **Build:** thumbnail page manager (drag to reorder), merge/split UI.
 
+### Edit images (existing image objects) — SHIPPED 2026-12-02
+- **OSS:** PDFium page-object API in the bundled PDFium-WASM (`FPDFPageObj_*`, `FPDFImageObj_*`, EmbedPDF's `EPDFImageObj_SetJpeg/SetPng`) — the same engine + in-place page-patch path as quick text edits.
+- **Build:** `imageedit-geometry.ts` (pure matrix math: move / resize / rotate 90° / flip / crop-to-unit-square / fit-in-frame), `imageedit-core.ts` (list / transform / remove / replace / crop / extract on a PDFium handle — Node-testable), `imageedit-pdfium.ts` (browser glue, bounded decode), `ui/image-edit.tsx` (selection frame + handles, drag preview, bar, keyboard, context menu). Images inside Form XObjects are listed as **locked** with a plain-language reason (extract still works).
+- **Gates:** `verify-edit-images.mjs` (E2E: move / resize / replace / delete / crop verified with PyMuPDF bboxes + image xref counts) + `verify-edit-images.test.ts` (geometry + real-PDFium engine).
+
 ### Redaction (true removal)
 - **OSS/Build:** mark regions in UI → `casual-pdf-core` (Rust) physically removes content streams + text runs + images, then re-rasterizes.
 - **Gates:** UX-S5 (verified by text-extraction assertion).

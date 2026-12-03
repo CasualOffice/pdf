@@ -110,6 +110,10 @@ export const FAQ: Faq[] = [
     a: 'For quick fixes, yes: you can change a line of text in place, keeping a matching typeface where one is available. It does not reflow whole paragraphs the way a word processor would.',
   },
   {
+    q: 'Can I edit the images in a PDF?',
+    a: 'Yes. Choose Edit images and click a picture: drag it to move it, drag a corner to resize it, or crop, rotate, flip, replace it with another PNG or JPEG, or delete it. Extract image saves the picture as its original file. A picture that is part of a grouped graphic is marked as locked, and the editor tells you why.',
+  },
+  {
     q: 'Can it split, merge, compress or convert PDFs?',
     a: 'Yes. The Tools hub splits a PDF by ranges, every N pages or one file per page; merges another PDF in; compresses at three levels; saves pages as JPG or PNG and turns images into a PDF; and rotates, crops, flattens, compares, protects and unlocks. Every tool runs on your device.',
   },

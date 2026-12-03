@@ -126,7 +126,9 @@ export type IconName =
   | 'eraser'
   | 'ruler'
   | 'perimeter'
-  | 'area';
+  | 'area'
+  | 'flip-h'
+  | 'flip-v';
 
 interface IconProps {
   name: IconName;

@@ -83,6 +83,8 @@ import { eraseInk, inkBounds, type EraseMode, type InkStroke } from '../ink-eras
 import { measure, kindForIntent, labelRect, labelSize, coerceScale, formatScale, PAPER_UNITS, REAL_UNITS, type MeasureScale, type Pt, type PaperUnit, type RealUnit } from '../measure';
 import { cloudGeometry, CLOUD_INTENSITY } from '../shapes';
 import { STANDARD_STAMPS, DYNAMIC_STAMPS, dynamicLine, buildStampAppearance, loadCustomStamps, saveCustomStamps, imageFileToPng, dataUrlBytes, type StampDef, type CustomStamp } from '../stamps';
+import { ImageEditLayer, type ImageActions } from './image-edit';
+import type { ImageEdit } from '../imageedit-pdfium';
 import './viewer.css';
 
 const ROOT_ID = 'cpdf-root';
@@ -4364,6 +4366,11 @@ export function Viewer({
   // edit core operates on; set when the tool activates and after each commit.
   const [textEditing, setTextEditing] = useState(false);
   const [editBytes, setEditBytes] = useState<Uint8Array | null>(null);
+  // Edit images (same session as text edits): the selected image object.
+  const [imageSel, setImageSel] = useState<{ pageIndex: number; key: string } | null>(null);
+  useEffect(() => { if (!textEditing) setImageSel(null); }, [textEditing]);
+  // Stable per-page select callbacks (the image layer depends on them in effects).
+  const selectImageOn = useRef<Record<number, (key: string | null) => void>>({}).current;
   // True once at least one text-edit commit has been made; triggers an
   // onDocumentReplaced call on exit so the text layer re-indexes.
   const [editBusy, setEditBusy] = useState(false);
@@ -4610,6 +4617,34 @@ export function Viewer({
     return history.onHistoryChange(() => reportHistory());
   }, [history, documentId, textEditing, editBytes, reportHistory, fa.active, fa.canUndo, fa.canRedo]);
 
+  // Undo / redo one text-or-image edit step (whole byte states; repaint every
+  // page an edit has touched). Ref so the API, toasts and the layers share it.
+  const editStepRef = useRef({ undo: () => {}, redo: () => {} });
+  editStepRef.current = {
+    undo: () => {
+      if (!textEditingRef.current || editBusyRef.current || textEditUndoStackRef.current.length === 0) return;
+      const curr = editBytesRef.current;
+      const prev = textEditUndoStackRef.current.pop()!;
+      if (curr) textEditRedoStackRef.current.push(curr);
+      editBytesRef.current = prev; setEditBytes(prev);
+      void repatchRef.current(prev);
+      setEditNote(null);
+      setEditError(null);
+      reportHistory();
+    },
+    redo: () => {
+      if (!textEditingRef.current || editBusyRef.current || textEditRedoStackRef.current.length === 0) return;
+      const curr = editBytesRef.current;
+      const next = textEditRedoStackRef.current.pop()!;
+      if (curr) textEditUndoStackRef.current.push(curr);
+      editBytesRef.current = next; setEditBytes(next);
+      void repatchRef.current(next);
+      setEditNote(null);
+      setEditError(null);
+      reportHistory();
+    },
+  };
+
   // Imperative API for host menus.
   useEffect(() => {
     if (!apiRef) return;
@@ -4654,27 +4689,13 @@ export function Viewer({
           : history?.canRedo() ?? false,
       undo: () => {
         if (faRef.current.active) { faRef.current.undo(); return; }
-        if (textEditingRef.current) {
-          if (editBusyRef.current || textEditUndoStackRef.current.length === 0) return;
-          const curr = editBytesRef.current;
-          const prev = textEditUndoStackRef.current.pop()!;
-          if (curr) textEditRedoStackRef.current.push(curr);
-          editBytesRef.current = prev; setEditBytes(prev);
-          void repatchRef.current(prev);
-          reportHistory();
-        } else { history?.undo(); }
+        if (textEditingRef.current) editStepRef.current.undo();
+        else history?.undo();
       },
       redo: () => {
         if (faRef.current.active) { faRef.current.redo(); return; }
-        if (textEditingRef.current) {
-          if (editBusyRef.current || textEditRedoStackRef.current.length === 0) return;
-          const curr = editBytesRef.current;
-          const next = textEditRedoStackRef.current.pop()!;
-          if (curr) textEditUndoStackRef.current.push(curr);
-          editBytesRef.current = next; setEditBytes(next);
-          void repatchRef.current(next);
-          reportHistory();
-        } else { history?.redo(); }
+        if (textEditingRef.current) editStepRef.current.redo();
+        else history?.redo();
       },
       deleteSelection: () => {
         const sel = annoApi?.getSelectedAnnotations() ?? [];
@@ -5244,6 +5265,55 @@ export function Viewer({
     for (const k of Object.keys(pagePatchesRef.current)) await patchPage(bytes, Number(k));
   };
 
+  // A committed text/image edit: repaint ONLY the edited page from the new bytes
+  // (no document reload, no re-render of every page — the document is reloaded
+  // once, when the user leaves editing), push an undo step, keep the bytes.
+  const acceptEditBytes = async (pageIndex: number, out: Uint8Array) => {
+    await patchPage(out, pageIndex);
+    // Push pre-commit bytes onto the per-session undo stack (cap at 20 to bound memory).
+    const prev = editBytesRef.current;
+    if (prev) {
+      const stack = textEditUndoStackRef.current;
+      stack.push(prev);
+      // Bound by count AND bytes: 20 full copies of a 60 MB scan is 1.2 GB.
+      const total = () => stack.reduce((n, b) => n + b.byteLength, 0);
+      while (stack.length > 20 || (stack.length > 1 && total() > TEXT_EDIT_UNDO_BYTES)) stack.shift();
+    }
+    textEditRedoStackRef.current = []; // new commit forks the redo branch
+    editBytesRef.current = out; setEditBytes(out); // updated bytes for the next commit
+    editDirtyRef.current = true;
+  };
+
+  // Edit images: one PDFium image-object edit (move / resize / rotate / flip /
+  // crop / replace / delete) on the session bytes — same in-place path as a text
+  // commit. Never queued: the image layer blocks gestures while busy.
+  const commitImageEdit = async (pageIndex: number, edit: ImageEdit, done: string): Promise<boolean> => {
+    if (!editBytesRef.current || commitInFlightRef.current) return false;
+    commitInFlightRef.current = true;
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      const { editImage } = await import('../imageedit-pdfium');
+      const r = await editImage(editBytesRef.current, pageIndex, edit);
+      await acceptEditBytes(pageIndex, r.bytes);
+      setEditNote(r.note ?? done);
+      if (edit.kind === 'delete') notify('Image deleted.', { action: { label: 'Undo', onClick: () => editStepRef.current.undo() } });
+      onEdited?.();
+      return true;
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : 'The image edit failed — the document is unchanged.');
+      return false;
+    } finally {
+      commitInFlightRef.current = false;
+      setEditBusy(false);
+      const queued = pendingParentCommitRef.current;
+      if (queued) {
+        pendingParentCommitRef.current = null;
+        void commitTextEdit(...queued);
+      }
+    }
+  };
+
   const commitTextEdit = async (pageIndex: number, run: PdfTextRun, spans: EditSpan[], analysis: RunAnalysis | null) => {
     if (!editBytesRef.current || !docCap) return;
     if (commitInFlightRef.current) {
@@ -5311,22 +5381,7 @@ export function Viewer({
         substituted = r.substituted;
         residual = r.residual;
       }
-      // Repaint ONLY the edited page from the new bytes (no document reload, no
-      // re-render of every page). The document itself is reloaded once, when the
-      // user leaves text editing (deactivateTextEdit → onDocumentReplaced).
-      await patchPage(out, pageIndex);
-      // Push pre-commit bytes onto the per-session undo stack (cap at 20 to bound memory).
-      const prev = editBytesRef.current;
-      if (prev) {
-        const stack = textEditUndoStackRef.current;
-        stack.push(prev);
-        // Bound by count AND bytes: 20 full copies of a 60 MB scan is 1.2 GB.
-        const total = () => stack.reduce((n, b) => n + b.byteLength, 0);
-        while (stack.length > 20 || (stack.length > 1 && total() > TEXT_EDIT_UNDO_BYTES)) stack.shift();
-      }
-      textEditRedoStackRef.current = []; // new commit forks the redo branch
-      editBytesRef.current = out; setEditBytes(out); // updated bytes for the next commit
-      editDirtyRef.current = true;
+      await acceptEditBytes(pageIndex, out);
       // Be honest about what an edit did. Residual (original still in the file)
       // is the more serious disclosure, so it takes precedence.
       setEditNote(
@@ -6172,6 +6227,7 @@ export function Viewer({
     { id: 'image', label: 'Insert image', group: 'Draw', icon: 'image', disabled: !canWrite, run: () => { ensureWrite(); imageInputRef.current?.click(); } },
     { id: 'edittext', label: 'Edit text', group: 'Edit', icon: 'text-edit', disabled: !canWrite, run: () => { ensureWrite(); if (!textEditing) void toggleTextEdit(); } },
     { id: 'tool-link', label: 'Add link', group: 'Edit', icon: 'link', disabled: !canWrite, run: () => { if (activeToolId !== 'link') pickLink(); } },
+    { id: 'editimages', label: 'Edit images', group: 'Edit', icon: 'image', disabled: !canWrite, run: () => { ensureWrite(); if (!textEditing) void toggleTextEdit(); } },
     // Pages (rotate / extract / delete live in the Organize grid)
     { id: 'organize', label: 'Organize pages', group: 'Pages', icon: 'organize', disabled: !canWrite, run: openOrganize },
     { id: 'rotate-pages', label: 'Rotate pages', group: 'Pages', icon: 'rotate', disabled: !canWrite, run: openOrganize },
@@ -6196,6 +6252,7 @@ export function Viewer({
   // ── Acrobat workspace data: All tools categories, quick tools, rail ──────
   const blocked = writeMode === null;
   const roleTip = 'Your access is view-only';
+  const pageSizeOf = (i: number) => docCap?.getDocument(documentId)?.pages?.[i]?.size as { width: number; height: number } | undefined;
   const pickTool = (id: string) => {
     ensureWrite();
     if (isPanning) panApi?.togglePan();
@@ -6238,6 +6295,7 @@ export function Viewer({
       sections: [
         { heading: 'Edit content', items: [
           { id: 'edittext', label: textEditing ? 'Stop editing text' : 'Edit text', icon: 'text-edit', title: 'Quick text edits — fix typos & short values', active: textEditing, disabled: blocked, onSelect: pickTextEdit },
+          { id: 'editimages', label: textEditing ? 'Stop editing images' : 'Edit images', icon: 'image', title: 'Move, resize, crop, rotate, replace or delete the pictures in this PDF', active: textEditing, disabled: blocked, onSelect: pickTextEdit },
           toolItem('freeText', 'Add text box'),
           { id: 'image', label: 'Add image', icon: 'image', keys: 'I', disabled: blocked, onSelect: pickImage },
           { id: 'link', label: 'Add or edit link', icon: 'link', title: 'Drag over the area that should be a link — or select text and right-click → Add link', active: activeToolId === 'link', disabled: blocked, onSelect: pickLink },
@@ -6414,6 +6472,7 @@ export function Viewer({
       id: 'more', label: 'More tools', title: 'More tools', icon: 'more', onMain: () => { setToolsPanel('all'); },
       flyout: { label: 'More tools', entries: [
         { kind: 'item', id: 'edittext', label: textEditing ? 'Stop editing text' : 'Edit text', icon: 'text-edit', disabled: blocked, onSelect: pickTextEdit },
+        { kind: 'item', id: 'editimages', label: textEditing ? 'Stop editing images' : 'Edit images', icon: 'image', disabled: blocked, onSelect: pickTextEdit },
         { kind: 'item', id: 'image', label: 'Add image', icon: 'image', disabled: blocked, onSelect: pickImage },
         { kind: 'item', id: 'link', label: 'Add link', icon: 'link', checked: activeToolId === 'link', disabled: blocked, onSelect: pickLink },
         { kind: 'item', id: 'redact', label: redacting ? 'Stop redacting' : 'Redact', icon: 'redact', disabled: blocked, onSelect: () => { ensureWrite(); toggleRedact(); } },
@@ -6484,6 +6543,27 @@ export function Viewer({
         { kind: 'item', id: 'link', label: 'Add link…', icon: 'link', disabled: writeMode === null, onSelect: linkFromSelection },
         { kind: 'item', id: 'redact', label: 'Redact', icon: 'redact', disabled: writeMode === null, onSelect: redactSelection },
         ...(q ? [{ kind: 'sep', id: 's2' } as MenuEntry, { kind: 'item', id: 'search', label: `Search for “${q}”`, icon: 'search', onSelect: () => { selectionCap?.clear(documentId); setSearchSeed({ q: short.slice(0, 200), n: Date.now() }); openFind(); } } as MenuEntry] : []),
+      ],
+    };
+  };
+  const imageMenu = (x: number, y: number, a: ImageActions, returnFocus: HTMLElement | null): CtxMenuState => {
+    const lockWhy = a.locked ? ' — inside a grouped graphic' : '';
+    const can = !a.locked && !editBusy;
+    return {
+      x, y, returnFocus, label: 'Image',
+      entries: [
+        ...(a.locked ? [{ kind: 'heading', id: 'h-lock', label: 'Locked: part of a grouped graphic' } as MenuEntry] : []),
+        { kind: 'item', id: 'img-replace', label: `Replace image…${lockWhy}`, icon: 'image', disabled: !can, onSelect: a.replace },
+        { kind: 'item', id: 'img-crop', label: `Crop image${lockWhy}`, icon: 'crop', disabled: !can, onSelect: a.crop },
+        { kind: 'sep', id: 's1' },
+        { kind: 'item', id: 'img-rot-cw', label: 'Rotate clockwise', icon: 'rotate', keys: 'R', disabled: !can, onSelect: () => a.rotate(true) },
+        { kind: 'item', id: 'img-rot-ccw', label: 'Rotate counter-clockwise', icon: 'rotate-left', keys: '⇧R', disabled: !can, onSelect: () => a.rotate(false) },
+        { kind: 'item', id: 'img-flip-h', label: 'Flip horizontally', icon: 'flip-h', disabled: !can, onSelect: () => a.flip('h') },
+        { kind: 'item', id: 'img-flip-v', label: 'Flip vertically', icon: 'flip-v', disabled: !can, onSelect: () => a.flip('v') },
+        { kind: 'sep', id: 's2' },
+        { kind: 'item', id: 'img-extract', label: 'Extract image', icon: 'export', onSelect: a.extract },
+        { kind: 'sep', id: 's3' },
+        { kind: 'item', id: 'img-delete', label: `Delete image${lockWhy}`, icon: 'trash', keys: 'Del', disabled: !can, onSelect: a.remove },
       ],
     };
   };
@@ -6801,7 +6881,7 @@ export function Viewer({
                         : editNote
                           ? editNote
                           : textRunsReady
-                            ? 'Click text to edit it in place · Enter to apply · Esc to cancel · ⌘B / ⌘I · ⌘Z undo'
+                            ? 'Click text to edit it, or a picture to move, resize, crop or replace it · Enter to apply · Esc to cancel · ⌘Z undo'
                             : 'Analyzing text runs…'}
                   </span>
                   {(editError || editNote) && (
@@ -7044,6 +7124,20 @@ export function Viewer({
                       <TextEditLayer documentId={documentId} pageIndex={pageIndex} bytes={editBytes} onCommit={commitTextEdit} onReady={() => setTextRunsReady(true)} editBusy={editBusy} />
                     )}
                     {editing && activeToolId === 'eraser' && <InkEraser documentId={documentId} pageIndex={pageIndex} radius={eraserRadius} mode={eraserMode} />}
+                    {editing && textEditing && editBytes && pageSizeOf(pageIndex) && (
+                      <ImageEditLayer
+                        pageIndex={pageIndex}
+                        size={pageSizeOf(pageIndex)!}
+                        bytes={editBytes}
+                        rotation={viewRotation as number}
+                        busy={editBusy}
+                        selectedKey={imageSel?.pageIndex === pageIndex ? imageSel.key : null}
+                        onSelect={selectImageOn[pageIndex] ??= (key: string | null) => setImageSel((cur) => (key == null ? (cur?.pageIndex === pageIndex ? null : cur) : { pageIndex, key }))}
+                        onEdit={(edit, done) => commitImageEdit(pageIndex, edit, done)}
+                        onMenu={(x, y, _label, acts, el) => setCtxMenu(imageMenu(x, y, acts, el))}
+                        onNotice={(m, kind) => (kind === 'info' ? notify(m) : setEditNote(m))}
+                      />
+                    )}
                     {editing && pendingImage && (
                       <ImagePlacer documentId={documentId} pageIndex={pageIndex} image={pendingImage} onPlaced={() => setPendingImage(null)} />
                     )}
