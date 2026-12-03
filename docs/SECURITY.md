@@ -96,7 +96,42 @@ The whole editor E2E suite runs against the built `dist` (and therefore against
 this CSP). `verify-security-content.mjs` additionally asserts zero
 `securitypolicyviolation` events.
 
-## 4. Dependency audit
+## 4. Signature verification (trust claims)
+
+`packages/pdf-sdk/src/verify.ts` keeps three questions separate, and the UI only
+goes green when all three pass:
+
+1. **Is it a signature?** Only signature dictionaries reached from the document
+   structure (AcroForm `/FT /Sig` fields, signature widgets) count. A
+   `/ByteRange` in a comment or stream is ignored, so it can't set the badge or
+   lock the document (audit SEC-3).
+2. **Are the signed bytes intact?** The `/ByteRange` must start at 0, and its
+   gap must be exactly that dictionary's `/Contents` hex string. The content
+   digest and the signature over the signed attributes must verify against the
+   signer certificate, which is picked by issuer and serial. That certificate
+   must allow signing (key usage). Any non-whitespace bytes after the signed
+   range give the verdict **"Document changed after signing"**, and the dialog
+   says what was appended (audit SEC-4).
+3. **Is the signer who they say they are?** The verifier builds the chain from
+   the embedded certificates and checks every link: the issuer signature, that
+   the issuer is a CA, and validity at the claimed signing time. The chain must
+   end at a configured **trust anchor** (`verifyPdfSignatures(pdf, {
+   trustAnchors })`). **No CA list is bundled**, so in the app every identity
+   reads as **"Signature intact, but the signer's identity is NOT verified"**.
+   The dialog explains whether that is because the certificate is self-signed,
+   the issuer is unknown, or the root is untrusted. A forged "issued by
+   DigiCert" certificate is therefore never shown as valid (audit SEC-2).
+
+The badge reads "Signed · unverified", "Changed after signing" or "Signature
+invalid". It reads "Signed" (green) only for a trusted chain. The signer name is
+the name typed in the Sign dialog, or the CN of the user's own certificate. It
+is never the document title (BUG-16). Gates:
+`tools/render-parity/verify-signature-trust.test.ts` (forged issuer,
+self-signed, real chain with and without an anchor, same-name fake root, key
+usage, expiry, a fake `/ByteRange`, appended bytes, wrapping, signer name),
+`verify-signature-tamper.test.ts`, and `verify-signature-{details,owncert,openssl}.mjs`.
+
+## 5. Dependency audit
 
 The `security` job runs `pnpm audit`. The full report is non-blocking, and any
 **critical** advisory **fails** the build. It also runs `cargo audit` on the

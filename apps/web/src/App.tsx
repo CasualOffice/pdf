@@ -48,32 +48,18 @@ function revokeObjectUrlFor(url: string): void {
 // the AI runs in desktop mode (the shell's local model) only.
 const COLLAB_WS_URL = import.meta.env.VITE_COLLAB_WS_URL as string | undefined;
 
-type SignatureStatus = 'certified' | 'signed' | 'unsigned' | 'unknown';
-
-function bytesInclude(bytes: Uint8Array, ascii: string): boolean {
-  const needle = new TextEncoder().encode(ascii);
-  outer:
-  for (let i = 0; i <= bytes.length - needle.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (bytes[i + j] !== needle[j]) continue outer;
-    }
-    return true;
-  }
-  return false;
-}
-
-
-// A *visible* signature is a stamp annotation, not a cryptographic signature.
-// Detect only stamp subtypes here — NOT the generic `/Type/Annot`, which every
-// PDF with a link/form field/comment carries and would falsely badge as signed.
-// (This still can't distinguish a signature stamp from an inserted-image stamp;
-// the reliable trust signal is hasPdfSignature, the certified badge.)
-function hasVisibleSignatureBytes(bytes: Uint8Array): boolean {
-  return (
-    bytesInclude(bytes, '/Subtype/Stamp') ||
-    bytesInclude(bytes, '/Subtype /Stamp')
-  );
-}
+// Badge states come ONLY from a real, structurally-found signature dictionary
+// (audit SEC-3): 'verified' = intact + identity chained to a trusted authority,
+// 'unverified' = intact but identity not verified (self-signed / unknown issuer),
+// 'modified' = signed part intact but content added afterwards, 'invalid' =
+// does not verify. No signature dictionary → 'unsigned' → no badge.
+type SignatureStatus = 'verified' | 'unverified' | 'modified' | 'invalid' | 'unsigned' | 'unknown';
+const SIGNATURE_BADGE: Partial<Record<SignatureStatus, { label: string; title: string }>> = {
+  verified: { label: 'Signed', title: 'Signed by a verified identity — view details' },
+  unverified: { label: 'Signed · unverified', title: 'Signature intact, but the signer’s identity is not verified — view details' },
+  modified: { label: 'Changed after signing', title: 'Content was added after the document was signed — view details' },
+  invalid: { label: 'Signature invalid', title: 'A signature in this document does not verify — view details' },
+};
 
 function titleFromSrc(value: string | null): string {
   if (!value) return '';
@@ -759,7 +745,7 @@ export function App() {
   // Sign the current PDF. With no argument → a self-signed identity (managed by
   // the SDK). With an own-cert p12 → sign with the user's CA-issued .p12/.pfx so
   // the signature carries a verified (not self-asserted) identity.
-  const signDocument = async (ownCert?: { p12: Uint8Array; passphrase: string }) => {
+  const signDocument = async (ownCert?: { p12: Uint8Array; passphrase: string }, signerName?: string) => {
     if (!src) return;
     if (signBusy) return;
     setSignBusy(true);
@@ -774,7 +760,10 @@ export function App() {
       }
       if (!bytes) throw new Error('Could not read the current document.');
       const signMod = await import('@casualoffice/pdf/sign'); // lazy: node-forge
-      const opts = { signerName: title || 'Casual PDF Signer', reason: 'Signed in Casual PDF' };
+      // The signer is the person (typed name) or the certificate's CN — never the
+      // document title (BUG-16). signPdfWithP12 reads the CN when no name is given.
+      const opts = { signerName: ownCert ? undefined : signerName?.trim() || undefined, reason: 'Signed in Casual PDF' };
+      if (!ownCert && !opts.signerName) throw new Error('Enter your name to sign.');
       const signed = ownCert
         ? await signMod.signPdfWithP12(bytes, ownCert.p12, ownCert.passphrase, opts)
         : await signMod.signPdf({ pdf: bytes, ...opts });
@@ -932,7 +921,7 @@ export function App() {
 
   // Certified document: leaving View needs an explicit "Edit anyway" (an edit
   // changes the bytes the signature covers → it would show as invalid).
-  const signedLock = signatureStatus === 'certified' && !signedEditOk;
+  const signedLock = (signatureStatus === 'verified' || signatureStatus === 'unverified') && !signedEditOk;
   const [signedNudge, setSignedNudge] = useState(0);
   const changeMode = (m: Mode) => {
     if (m !== 'view' && signedLock) { setSignedNudge((n) => n + 1); return; }
@@ -972,47 +961,28 @@ export function App() {
     }
     let cancelled = false;
     setSignatureStatus('unsigned');
-    const withTimeout = async <T,>(promise: Promise<T> | undefined, ms: number): Promise<T | null> => {
-      if (!promise) return null;
-      return await Promise.race([
-        promise.then((value) => value ?? null).catch(() => null),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms)),
-      ]);
-    };
     const check = async () => {
-      // "Certified" must mean exactly what the details dialog shows: a real,
-      // parseable cryptographic signature in the PRISTINE loaded bytes. We run
-      // the SAME verifier on the SAME fetch(src) bytes the dialog uses, so the
-      // badge can never claim "Certified" for a signature the dialog then
-      // reports as "not found" (a string-match on the PDFium re-export could —
-      // e.g. an empty/unsigned /Sig field survives the re-export).
+      // The badge runs the SAME verifier on the SAME pristine fetch(src) bytes
+      // the details dialog uses, and only counts signature dictionaries the
+      // document structure points at — a stray "/ByteRange" in a comment or a
+      // stamp annotation is not a signature (audit SEC-3).
       try {
         const res = await fetch(src);
         const pristine = new Uint8Array(await res.arrayBuffer());
         if (cancelled) return;
         const { verifyPdfSignatures } = await import('@casualoffice/pdf/verify');
-        const sigs = await verifyPdfSignatures(pristine);
+        const sigs = (await verifyPdfSignatures(pristine)).filter((s) => s.verdict !== 'unreadable');
         if (cancelled) return;
-        if (sigs.length > 0) {
-          setSignatureStatus('certified');
-          return;
+        if (!sigs.length) return setSignatureStatus('unsigned');
+        if (sigs.some((s) => s.verdict === 'invalid')) return setSignatureStatus('invalid');
+        // The newest signature (last revision) decides "changed after signing".
+        if (sigs.every((s) => s.verdict === 'modified')) return setSignatureStatus('modified');
+        if (sigs.every((s) => s.verdict === 'trusted' || (s.verdict === 'modified' && s.laterChanges?.signatures))) {
+          return setSignatureStatus('verified');
         }
+        setSignatureStatus('unverified');
       } catch {
-        /* fall through to the visible-stamp check */
-      }
-      // A *visible* signature is a stamp annotation in the overlay — check the
-      // live baked bytes (retry while the viewer is still initializing).
-      for (let i = 0; i < 4 && !cancelled; i++) {
-        try {
-          const live = await withTimeout(api.current?.getBytes(), 500);
-          if (live?.byteLength) {
-            if (!cancelled) setSignatureStatus(hasVisibleSignatureBytes(live) ? 'signed' : 'unsigned');
-            return;
-          }
-        } catch {
-          /* retry while the viewer is still initializing */
-        }
-        await new Promise((resolve) => window.setTimeout(resolve, 300));
+        if (!cancelled) setSignatureStatus('unsigned');
       }
     };
     void check();
@@ -1252,15 +1222,15 @@ export function App() {
         onFocus={(e) => src && e.target.select()}
       />
       {dirty && <span className="appbar__dirty" aria-label="Unsaved changes" title="Unsaved changes" />}
-      {src && (signatureStatus === 'certified' || signatureStatus === 'signed') && (
+      {src && SIGNATURE_BADGE[signatureStatus] && (
         <button
           type="button"
           className="appbar__sigstatus"
           data-state={signatureStatus}
           onClick={() => setSigInfo(true)}
-          title="View signature details & verification"
+          title={SIGNATURE_BADGE[signatureStatus]!.title}
         >
-          {signatureStatus === 'certified' ? 'Certified' : 'Signed'}
+          {SIGNATURE_BADGE[signatureStatus]!.label}
         </button>
       )}
     </div>
@@ -1323,7 +1293,7 @@ export function App() {
           {busyMsg}
         </div>
       )}
-      {src && signatureStatus === 'certified' && signedLock && (
+      {src && signedLock && (
         <div className="recoverybar recoverybar--signed" role="status" data-testid="signed-banner" key={signedNudge} data-nudge={signedNudge > 0 ? 'true' : undefined}>
           <Icon name="shield" size={16} />
           <span className="recoverybar__text">
@@ -1548,7 +1518,7 @@ export function App() {
         <SignDialog
           onClose={() => setCertSigning(false)}
           onAddVisibleSignature={addVisibleSignature}
-          onSignDocument={signDocument}
+          onSignDocument={(name) => signDocument(undefined, name)}
           onSignWithOwnCert={(p12, passphrase) => signDocument({ p12, passphrase })}
           busy={signBusy}
         />

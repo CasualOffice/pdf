@@ -39,8 +39,11 @@ try {
   await p1.waitForTimeout(900);
   const preBadge = ((await p1.locator('.appbar__sigstatus').textContent().catch(() => '')) || '').trim();
   console.log('unsigned badge:', preBadge);
-  assert(preBadge !== 'Certified', 'unsigned document is NOT badged Certified');
+  assert(preBadge === '', 'unsigned document carries NO signature badge');
   await appMenuItem(p1, /Certify with digital ID/); await p1.waitForTimeout(300);
+  // BUG-16: the signer is the name typed here, never the document title.
+  assert(!(await p1.getByRole('button', { name: /Sign and download/ }).isEnabled()) || (await p1.getByLabel('Your name').inputValue()) !== '', 'signing needs a signer name');
+  await p1.getByLabel('Your name').fill('Test Signer');
   const [dl] = await Promise.all([
     p1.waitForEvent('download', { timeout: 30000 }),
     p1.getByRole('button', { name: /Sign and download/ }).click(),
@@ -58,11 +61,13 @@ try {
   const badge = p2.locator('.appbar__sigstatus');
   const badgeText = (await badge.textContent())?.trim();
   console.log('badge:', badgeText);
-  assert(badgeText === 'Certified', 'badge shows Certified for a signed PDF');
+  assert(badgeText === 'Signed · unverified', 'badge: signed, identity unverified (self-signed — never a green Certified)');
   await badge.click(); await p2.waitForTimeout(1500);
   const dlgText = await p2.locator('.dialog--form').textContent();
   console.log('dialog text (trimmed):', dlgText?.replace(/\s+/g,' ').slice(0, 300));
-  assert(/Signature valid/i.test(dlgText || ''), 'dialog reports Signature valid');
+  assert(/Signature intact, but the signer’s identity is NOT verified/i.test(dlgText || ''), 'dialog: intact, identity NOT verified');
+  assert(!/Signature valid/i.test(dlgText || ''), 'dialog never says the green “Signature valid” for a self-signed ID');
+  assert(/Test Signer/.test(dlgText || ''), 'signer is the typed name (not the document title)');
   assert(/Content digest matches/i.test(dlgText || ''), 'digest matches (document intact)');
   assert(/Cryptographically valid/i.test(dlgText || ''), 'signature cryptographically valid');
   assert(/self-signed/i.test(dlgText || ''), 'self-signed identity caveat shown');

@@ -4,6 +4,8 @@
 import { useRef, useState } from 'react';
 import { Guide, Icon, useModalDialog } from '@casualoffice/pdf';
 
+const SIGNER_NAME_KEY = 'casualpdf.signerName';
+
 export function SignDialog({
   onClose,
   onAddVisibleSignature,
@@ -13,13 +15,24 @@ export function SignDialog({
 }: {
   onClose: () => void;
   onAddVisibleSignature: () => void;
-  onSignDocument: () => void;
+  onSignDocument: (signerName: string) => void;
   onSignWithOwnCert: (p12: Uint8Array, passphrase: string) => void;
   busy?: boolean;
 }) {
   const [useOwnCert, setUseOwnCert] = useState(false);
   const [p12File, setP12File] = useState<File | null>(null);
   const [passphrase, setPassphrase] = useState('');
+  // The signer's identity (BUG-16): the name the user types, remembered on this
+  // device — never the document title. Own-certificate signing uses the
+  // certificate's own name instead.
+  const [signerName, setSignerName] = useState(() => {
+    try {
+      return localStorage.getItem(SIGNER_NAME_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const nameOk = signerName.trim().length > 0;
   const certInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   // Shared dialog behaviour: focus lands on the first control (the own-cert
@@ -34,7 +47,14 @@ export function SignDialog({
   // visible during the (lazy-loaded, ~85 KB) crypto + PKCS#7 work. The parent
   // closes the dialog when signing succeeds; on failure it stays open to retry.
   const signNow = () => {
-    onSignDocument();
+    const name = signerName.trim();
+    if (!name) return;
+    try {
+      localStorage.setItem(SIGNER_NAME_KEY, name);
+    } catch {
+      /* not remembered — still signs */
+    }
+    onSignDocument(name);
   };
   const signWithCert = async () => {
     if (!p12File) return;
@@ -79,6 +99,27 @@ export function SignDialog({
           <span>Use my own certificate (.p12 / .pfx)</span>
         </label>
 
+        {!useOwnCert && (
+          <label className="signdlg__owncert">
+            <span>Your name (shown as the signer)</span>
+            <input
+              type="text"
+              className="signdlg__owncert-pass"
+              autoComplete="name"
+              disabled={busy}
+              value={signerName}
+              aria-label="Your name"
+              placeholder="e.g. Dana Smith"
+              onChange={(e) => setSignerName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && nameOk && !busy) signNow(); }}
+            />
+            <span className="signdlg__owncert-hint">
+              A digital ID is made on this device for this name. Others will see the signature as intact, but the name is
+              not verified by any authority — use your own certificate for a verified identity.
+            </span>
+          </label>
+        )}
+
         {useOwnCert && (
           <div className="signdlg__owncert">
             <input
@@ -118,7 +159,7 @@ export function SignDialog({
               {busy ? 'Signing…' : 'Sign with certificate'}
             </button>
           ) : (
-            <button data-dialog-primary type="button" className="signdlg__btn signdlg__btn--primary" onClick={signNow} disabled={busy} aria-live="polite">
+            <button data-dialog-primary type="button" className="signdlg__btn signdlg__btn--primary" onClick={signNow} disabled={busy || !nameOk} aria-live="polite">
               {busy ? 'Signing…' : 'Sign and download'}
             </button>
           )}

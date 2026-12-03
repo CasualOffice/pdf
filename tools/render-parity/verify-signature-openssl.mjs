@@ -29,6 +29,7 @@ try {
   await page.goto('http://127.0.0.1:8185/?src=%2Fsample.pdf', { waitUntil:'networkidle', timeout:60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state:'visible', timeout:60000 });
   await appMenuItem(page, /Certify with digital ID/); await page.waitForTimeout(300);
+  await page.getByLabel('Your name').fill('OpenSSL Tester');
   const [dl] = await Promise.all([ page.waitForEvent('download',{timeout:30000}), page.getByRole('button',{name:/Sign and download/}).click() ]);
   await dl.saveAs('/tmp/sig-ossl.pdf');
   await page.close();
