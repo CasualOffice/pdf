@@ -29,6 +29,8 @@ export interface DeepLink {
   command?: string;
   /** Flows the host runs itself. */
   special?: 'merge' | 'fill-form';
+  /** Option the hub tool starts with (`toolSession.preset`), e.g. Excel in PDF to Office. */
+  preset?: string;
 }
 
 const EDITOR_LINKS: DeepLink[] = [
@@ -42,6 +44,8 @@ const EDITOR_LINKS: DeepLink[] = [
   { id: 'watermark', label: 'Add a watermark, header or Bates numbers', needsDocument: true, command: 'host-furniture' },
   { id: 'fill-form', label: 'Fill in a PDF form', needsDocument: true, special: 'fill-form' },
   { id: 'merge', label: 'Merge PDFs', needsDocument: false, special: 'merge' },
+  // Aliases of hub tools that start on one option (the site's /pdf-to-excel/ page).
+  { id: 'pdf-to-excel', label: 'Convert a PDF to Excel', needsDocument: true, hub: 'pdf-to-office', preset: 'xlsx' },
 ];
 
 /** Every deep-link id → what it opens. */

@@ -86,9 +86,9 @@
 .il-sigline { display: block; height: 1px; background: var(--il-line); }
 .il-redline { display: flex; gap: 0.2rem; align-items: center; }
 .il-redline .ln { flex: none; }
-.il-bar { display: block; flex: 1; height: 0.45rem; background: #09090b; border-radius: 0.05rem; }
-.il-bar--short { width: 55%; flex: none; }
-:root[data-theme="dark"] .il-bar { background: #000; box-shadow: 0 0 0 1px var(--os-border-strong); }
+.il-rbar { display: block; flex: 1; height: 0.45rem; background: #09090b; border-radius: 0.05rem; }
+.il-rbar--short { width: 55%; flex: none; }
+:root[data-theme="dark"] .il-rbar { background: #000; box-shadow: 0 0 0 1px var(--os-border-strong); }
 .il-badge { position: absolute; right: -0.1rem; bottom: -0.1rem; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.5rem 0 0 0; background: var(--os-accent-fill); color: var(--os-on-accent); }
 .il-badge--open { background: var(--os-st-done); }
 .il-badge--muted { background: var(--os-surface-2, var(--os-surface)); color: var(--os-muted); box-shadow: 0 0 0 1px var(--il-line); }
@@ -111,6 +111,11 @@
 .il-book .il-sheet { width: 4.25rem; }
 .il-book .il-sheet:first-child { border-radius: 0.3rem 0 0 0.3rem; box-shadow: 0 0 0 1px var(--il-line), inset -0.4rem 0 0.4rem -0.3rem var(--os-illus-shadow); }
 .il-book .il-sheet:last-child { border-radius: 0 0.3rem 0.3rem 0; box-shadow: 0 0 0 1px var(--il-line), 0.2rem 0.2rem 0 var(--os-illus-shadow); }
-.il-size { position: absolute; right: 0.35rem; bottom: 0.35rem; padding: 0.1rem 0.25rem; border-radius: 0.2rem; background: var(--os-accent-soft); color: var(--os-accent); font: 700 0.5rem/1 var(--os-font-mono); }
+.il-papersize { position: absolute; right: 0.35rem; bottom: 0.35rem; padding: 0.1rem 0.25rem; border-radius: 0.2rem; background: var(--os-accent-soft); color: var(--os-accent); font: 700 0.5rem/1 var(--os-font-mono); }
 .il-tool .il-img { height: 2.5rem; }
 @media (max-width: 24em) { .il-tool { transform: scale(0.88); } }
+.tool-card__txt .tool-card__tag { justify-self: start; margin-top: 0.125rem; padding: 0.0625rem 0.4375rem; border-radius: 99px; box-shadow: 0 0 0 1px var(--os-border-strong); color: var(--os-text); font-size: 0.75rem; }
+/* A small spreadsheet (PDF to Excel, Extract tables). */
+.il-table { display: grid; grid-template-columns: 1.6fr 0.8fr 1fr; width: 6.5rem; border-radius: 0.3rem; overflow: hidden; background: var(--os-bg); box-shadow: 0 0 0 1px var(--il-line), 0.2rem 0.2rem 0 var(--os-illus-shadow); font: 500 0.5rem/1 var(--os-font-mono); color: var(--os-muted); }
+.il-table span { padding: 0.3rem 0.25rem; box-shadow: inset -1px -1px 0 var(--il-line); }
+.il-table .is-head { background: var(--os-accent-soft); color: var(--os-accent); font-weight: 700; }
