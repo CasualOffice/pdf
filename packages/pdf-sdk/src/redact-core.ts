@@ -12,14 +12,9 @@
  * Marks are the SDK's native fractional top-left rects; the Rust side converts
  * them to user space per page using the MediaBox.
  */
-import init, { redact_pdf_wasm } from './wasm/casual_pdf_core.js';
-import wasmUrl from './wasm/casual_pdf_core_bg.wasm?url';
+import { redact_pdf_wasm } from './wasm/casual_pdf_core.js';
+import { withCore } from './core-wasm';
 
-let ready: Promise<unknown> | null = null;
-function ensureInit(): Promise<unknown> {
-  if (!ready) ready = init({ module_or_path: wasmUrl });
-  return ready;
-}
 
 export interface SurgicalMark {
   pageIndex: number;
@@ -60,9 +55,10 @@ export interface SurgicalResult {
  *  callers should fall back to the flatten path so a redaction never silently
  *  no-ops. */
 export async function redactSurgical(pdf: Uint8Array, marks: SurgicalMark[]): Promise<SurgicalResult> {
-  await ensureInit();
-  const r = redact_pdf_wasm(pdf, packSpec(marks));
-  const result = { bytes: r.bytes, lowConfidencePages: Array.from(r.low_confidence_pages) };
-  r.free();
-  return result;
+  return withCore(() => {
+    const r = redact_pdf_wasm(pdf, packSpec(marks));
+    const result = { bytes: r.bytes, lowConfidencePages: Array.from(r.low_confidence_pages) };
+    r.free();
+    return result;
+  });
 }

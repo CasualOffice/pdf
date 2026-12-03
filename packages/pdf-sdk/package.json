@@ -179,7 +179,7 @@
     "@signpdf/signpdf": "^3.3.0",
     "fflate": "^0.8.3",
     "jpeg-js": "^0.4.4",
-    "node-forge": "^1.4.0",
+    "node-forge": "^1.4.4",
     "onnxruntime-web": "1.23.2",
     "pdf-lib": "^1.17.1"
   },

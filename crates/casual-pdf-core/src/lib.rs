@@ -14,6 +14,7 @@
 //! same PDFium, so fidelity is identical by construction (gate UX-F1).
 
 // Pure-Rust structure ops (lopdf) — compile on BOTH native and wasm32, no PDFium.
+pub mod guard;
 pub mod redact;
 pub mod restrict;
 pub mod sign;

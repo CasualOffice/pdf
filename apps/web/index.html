@@ -3,6 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Strict CSP (GitHub Pages can't send headers, so it's a meta tag; frame-ancestors
+      is therefore not enforceable here). No inline/eval script: only same-origin
+      modules + 'wasm-unsafe-eval' for PDFium / the Rust core / onnxruntime. Workers
+      come from 'self' or blob: (EmbedPDF's engine worker). Network: jsdelivr (fonts),
+      Hugging Face (OCR models + their CDN redirects), Google Fonts (design-system CSS), and the collab WebSocket.
+      See docs/SECURITY.md.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: blob: https://cdn.jsdelivr.net https://fonts.gstatic.com; connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co wss: ws://localhost:* ws://127.0.0.1:*; media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; manifest-src 'self'"
+    />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" href="/favicon.ico" sizes="any" />

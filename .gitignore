@@ -28,3 +28,7 @@ crates/**/target/
 *.log
 .env
 .env.local
+
+# Compat corpus is regenerated at test time (tools/render-parity/compat/make-corpus.py)
+tools/render-parity/compat/corpus/
+tools/render-parity/compat/fuzz-failures/

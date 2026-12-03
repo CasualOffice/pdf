@@ -144,11 +144,9 @@ fn page_ids(doc: &Document) -> Vec<ObjectId> {
 
 /// List the editable text runs on a page (for hit-testing + overlay placement).
 pub fn list_text_runs(pdf: &[u8], page_index: usize) -> Result<Vec<TextRun>, EditError> {
-    let doc = Document::load_mem(pdf).map_err(|e| EditError::Parse(e.to_string()))?;
+    let doc = crate::guard::load_mem(pdf).map_err(EditError::Parse)?;
     let page_id = *page_ids(&doc).get(page_index).ok_or(EditError::NotFound)?;
-    let content = doc
-        .get_and_decode_page_content(page_id)
-        .map_err(|e| EditError::Parse(e.to_string()))?;
+    let content = crate::guard::page_content(&doc, page_id).map_err(EditError::Parse)?;
 
     let mut runs = Vec::new();
     let mut ctm = IDENTITY;
@@ -300,11 +298,9 @@ fn rewrite_show<F: Fn(&Operation) -> Vec<Operation>>(
     target: usize,
     f: F,
 ) -> Result<Vec<u8>, EditError> {
-    let mut doc = Document::load_mem(pdf).map_err(|e| EditError::Parse(e.to_string()))?;
+    let mut doc = crate::guard::load_mem(pdf).map_err(EditError::Parse)?;
     let page_id = *page_ids(&doc).get(page_index).ok_or(EditError::NotFound)?;
-    let content = doc
-        .get_and_decode_page_content(page_id)
-        .map_err(|e| EditError::Parse(e.to_string()))?;
+    let content = crate::guard::page_content(&doc, page_id).map_err(EditError::Parse)?;
 
     let mut out = Vec::with_capacity(content.operations.len());
     let mut idx = 0usize;
