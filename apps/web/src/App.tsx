@@ -1203,7 +1203,8 @@ export function App() {
       label: 'Menu',
       icon: <Icon name="menu" size={20} />,
       // Grouped under the menu-bar names so the long list stays scannable.
-      items: () => menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), { heading: m.label }, ...menuItemsOf(m)]),
+      // Grouped like Acrobat's menu: File ▸, Edit ▸, View ▸ … each opens its own short list.
+      items: () => menus.map((m) => ({ label: m.label, submenu: () => menuItemsOf(m) })),
     },
   ];
   // Acrobat layout: Menu + logo at the start, the document name centred,

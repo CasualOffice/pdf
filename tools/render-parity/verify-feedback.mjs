@@ -64,9 +64,10 @@ const waitDoc = (page) => page.locator('.cpdf__viewport img').first().waitFor({ 
 const total = async (page) => Number(((await page.locator('.cpdf__pagetotal').textContent()) || '').replace(/\D/g, '')) || 0;
 const field = (page) => page.locator('.cpdf__page input[type="text"], .cpdf__page input:not([type]), .cpdf__page textarea').first();
 // The app's commands live under the single ☰ Menu (grouped by File / Edit / …).
-const menuItem = async (page, _group, item) => {
+const menuItem = async (page, group, item) => {
   await page.getByRole('button', { name: 'Menu', exact: true }).first().click();
-  return page.getByRole('menu', { name: 'Menu' }).getByRole('menuitem', { name: item }).first();
+  await page.getByRole('menu', { name: 'Menu' }).getByRole('menuitem', { name: group }).first().click();
+  return page.getByRole('menu', { name: group }).getByRole('menuitem', { name: item }).first();
 };
 
 try {
@@ -161,6 +162,7 @@ try {
     await page.getByRole('button', { name: 'Close side panel' }).click();
     // Theme stays reachable on a phone: Menu → Dark theme.
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('menu', { name: 'Menu' }).getByRole('menuitem', { name: 'View' }).first().click();
     assert(await page.getByRole('menuitem', { name: /theme/i }).or(page.getByRole('menuitemcheckbox', { name: /theme/i })).or(page.getByRole('menuitemradio', { name: /theme/i })).first().isVisible(), 'the theme toggle is reachable from the Menu at 390px');
     await page.keyboard.press('Escape');
     await ctx.close();

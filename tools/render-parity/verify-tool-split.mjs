@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 import { PDFDocument } from 'pdf-lib';
-import { tool, appMenu } from './ui-helpers.mjs';
+import { tool, appMenu, appMenuItem } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -44,8 +44,7 @@ try {
   await page.goto(`http://127.0.0.1:${port}/?src=${encodeURIComponent('/fixtures/multi.pdf')}`, { waitUntil: 'networkidle', timeout: 30000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 30000 });
 
-  await appMenu(page);
-  await page.getByRole('menuitem', { name: 'All tools…' }).click({ timeout: 5000 });
+  await appMenuItem(page, 'All tools…');
   const hub = page.getByRole('dialog', { name: 'All tools' });
   await hub.waitFor({ timeout: 5000 });
   await hub.getByRole('button', { name: /^Split PDF/ }).click({ timeout: 5000 });

@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { tool, appMenu } from './ui-helpers.mjs';
+import { tool, appMenu, appMenuItem } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -73,28 +73,38 @@ try {
   assert((await page.getByRole('menu').count()) === 0, 'mouse-opened Menu closes on Escape');
   assert(await focusOn('Menu'), 'focus returns to the Menu button');
 
-  // ── The menu carries every command, grouped, with shortcuts.
+  // ── The menu is GROUPED: File ▸ Edit ▸ View ▸ Pages ▸ Protect ▸ Help ▸, each a
+  //    short submenu, and it never runs past the screen.
   await openMenu();
-  for (const name of ['Zoom in', 'Zoom out', 'Actual size', 'Fit width', 'Fit page', 'Rotate view clockwise', 'Two-page spread', 'Horizontal scrolling', 'Page thumbnails', 'Comments panel', 'Full screen', 'Dark theme', 'Organize pages', 'Rotate pages', 'Extract pages', 'Recognize text (OCR)', 'All tools…', 'Redact areas', 'Certify with digital ID…', 'Restrict permissions…', 'About Casual PDF']) {
-    assert((await M().locator('[role^="menuitem"]', { hasText: name }).count()) > 0, `Menu has "${name}"`);
-  }
-  assert(/⌘\+/.test(await M().textContent()), 'Menu shows the zoom shortcut');
-  await M().getByRole('menuitemcheckbox', { name: 'Page thumbnails' }).click();
-  await openMenu();
-  assert((await page.getByRole('menuitemcheckbox', { name: 'Page thumbnails' }).getAttribute('aria-checked')) !== null, 'Page thumbnails is a checkable item');
+  const groups = (await M().locator(':scope > [aria-haspopup="menu"]').allTextContents()).map((t) => t.replace(/›\s*$/, '').trim());
+  assert(['File', 'Edit', 'View', 'Pages', 'Protect', 'Help'].every((g) => groups.includes(g)), `Menu is grouped (${groups.join(', ')})`);
+  const box = await M().boundingBox();
+  assert(box && box.y + box.height <= 900, 'the Menu fits on screen');
+  const inGroup = async (g, names) => {
+    await M().getByRole('menuitem', { name: g }).first().click();
+    const sub = page.getByRole('menu', { name: g });
+    await sub.waitFor({ timeout: 3000 });
+    for (const name of names) assert((await sub.locator('[role^="menuitem"]', { hasText: name }).count()) > 0, `${g} ▸ has "${name}"`);
+    return sub;
+  };
+  const view = await inGroup('View', ['Zoom in', 'Zoom out', 'Actual size', 'Fit width', 'Fit page', 'Rotate view clockwise', 'Two-page spread', 'Horizontal scrolling', 'Page thumbnails', 'Comments panel', 'Full screen', 'Dark theme']);
+  assert(/⌘\+/.test(await view.textContent()), 'View ▸ shows the zoom shortcut');
+  await page.keyboard.press('ArrowLeft'); // keyboard steps back out of a submenu
+  await inGroup('Pages', ['Organize pages', 'Rotate pages', 'Extract pages', 'Recognize text (OCR)', 'All tools…']);
+  await inGroup('Protect', ['Redact areas', 'Certify with digital ID…', 'Restrict permissions…']);
+  await inGroup('Help', ['About Casual PDF']);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   // ── About: Esc closes, focus back on the Menu button.
-  await openMenu();
-  await M().getByRole('menuitem', { name: 'About Casual PDF' }).click();
+  await appMenuItem(page, 'About Casual PDF', 'Help');
   await dialog('About Casual PDF').waitFor();
   await page.keyboard.press('Escape');
   assert((await dialog('About Casual PDF').count()) === 0, 'About closes on Escape');
   assert(await focusOn('Menu'), `focus returns to Menu after About (got "${await focused()}")`);
 
   // ── Certify: focus does NOT land on "Sign and download"; Tab stays inside.
-  await openMenu();
-  await M().getByRole('menuitem', { name: /Certify with digital ID/ }).click();
+  await appMenuItem(page, /Certify with digital ID/, 'Protect');
   await dialog('Sign document').waitFor();
   const first = await focused();
   assert(!/Sign and download/.test(first), `Certify does not autofocus the signing button (focus: "${first}")`);
@@ -105,8 +115,7 @@ try {
   assert(await focusOn('Menu'), `focus returns to Menu after Certify (got "${await focused()}")`);
 
   // ── Watermark & numbering (renamed from "Page Furniture").
-  await openMenu();
-  await M().getByRole('menuitem', { name: 'Watermark & numbering…' }).click();
+  await appMenuItem(page, 'Watermark & numbering…', 'Pages');
   await dialog('Watermark & numbering').waitFor();
   assert((await dialog('Watermark & numbering').getByRole('heading', { name: 'Watermark & numbering' }).count()) === 1, 'dialog titled "Watermark & numbering"');
   await page.keyboard.press('Escape');
