@@ -602,7 +602,13 @@ export function App() {
       const bytes = await buildPrint(c);
       const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       if (desktop && window.__deskApp__) {
-        if (await window.__deskApp__.printPdf(buf)) { setPrinting(false); return; }
+        const printed = await window.__deskApp__.printPdf(buf, title.trim() || undefined);
+        if (printed) {
+          // e.g. "opened in your PDF viewer — print it from there".
+          if (printed.message) notify(printed.message);
+          setPrinting(false);
+          return;
+        }
       }
       const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
       if (useTab) {
