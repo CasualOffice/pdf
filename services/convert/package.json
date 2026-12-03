@@ -1,0 +1,14 @@
+{
+  "name": "@casual-pdf/convert",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Self-hosted conversion API for Casual PDF (wraps Gotenberg + veraPDF; no runtime dependencies).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node --experimental-strip-types --no-warnings src/main.ts"
+  }
+}

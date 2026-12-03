@@ -56,9 +56,15 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
             </button>
           )}
           <h2 id="tools-hub-title" className="dialog__title">{active ? active.title : 'All tools'}</h2>
-          <span className="tools-hub__local" title="Files are processed in your browser and never uploaded">
-            <Icon name="shield" size={16} /> Runs on this device
-          </span>
+          {active?.runsOn === 'converter' ? (
+            <span className="tools-hub__local" title="Runs in the desktop app or on your own conversion server — never a third party">
+              <Icon name="shield" size={16} /> Your own converter
+            </span>
+          ) : (
+            <span className="tools-hub__local" title="Files are processed in your browser and never uploaded">
+              <Icon name="shield" size={16} /> Runs on this device
+            </span>
+          )}
           <button type="button" className="tools-hub__close" onClick={close} disabled={busy} aria-label="Close">
             <Icon name="close" size={20} />
           </button>

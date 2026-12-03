@@ -88,6 +88,10 @@
       "types": "./src/tools/pageedit-util.ts",
       "import": "./src/tools/pageedit-util.ts"
     },
+    "./convert": {
+      "types": "./src/convert/index.ts",
+      "import": "./src/convert/index.ts"
+    },
     "./tools/compress": {
       "types": "./src/tools/compress.ts",
       "import": "./src/tools/compress.ts"

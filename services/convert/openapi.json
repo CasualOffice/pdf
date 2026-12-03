@@ -1,0 +1,164 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Casual PDF conversion API",
+    "version": "1.0.0",
+    "description": "Self-hosted conversion for the Casual PDF editor. Wraps Gotenberg (Office/HTML/Markdown/URL to PDF, PDF to PDF/A), LibreOffice (PDF to Word/PowerPoint) and veraPDF (PDF/A + PDF/UA validation), each running as a separate process or container. Files are processed in memory for one request and never retained.",
+    "license": { "name": "Apache-2.0", "identifier": "Apache-2.0" }
+  },
+  "components": {
+    "securitySchemes": { "token": { "type": "http", "scheme": "bearer", "description": "The shared CONVERT_TOKEN." } },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "enum": ["unauthorized", "too_large", "bad_request", "unsupported_format", "not_pdf", "bad_url", "disabled", "busy", "timeout", "conversion_failed", "validation_failed", "upstream_unavailable", "not_found", "method_not_allowed", "internal"] },
+              "message": { "type": "string", "description": "Plain-language message safe to show to the user." }
+            },
+            "required": ["code", "message"]
+          }
+        }
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "toPdf": { "type": "array", "items": { "type": "string" }, "description": "Accepted file extensions for /v1/to-pdf." },
+          "urlToPdf": { "type": "boolean" },
+          "fromPdf": { "type": "array", "items": { "type": "string", "enum": ["docx", "pptx"] } },
+          "pdfa": { "type": "array", "items": { "type": "string", "enum": ["1b", "2b", "3b"] } },
+          "validate": { "type": "array", "items": { "type": "string" } },
+          "maxBytes": { "type": "integer" },
+          "timeoutMs": { "type": "integer" }
+        }
+      },
+      "FileUpload": {
+        "type": "object",
+        "properties": { "file": { "type": "string", "format": "binary" } },
+        "required": ["file"]
+      }
+    },
+    "responses": {
+      "Pdf": { "description": "The converted PDF.", "content": { "application/pdf": { "schema": { "type": "string", "format": "binary" } } } },
+      "Error": { "description": "A plain-language error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    }
+  },
+  "security": [{ "token": [] }],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness + dependency status (no auth).",
+        "security": [],
+        "responses": {
+          "200": { "description": "All services up." },
+          "503": { "description": "Gotenberg or veraPDF is down (status: degraded)." }
+        }
+      }
+    },
+    "/openapi.json": { "get": { "summary": "This document (no auth).", "security": [], "responses": { "200": { "description": "OpenAPI 3.1" } } } },
+    "/v1/capabilities": {
+      "get": {
+        "summary": "What this server can do (also verifies the token).",
+        "responses": {
+          "200": { "description": "Capabilities", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Capabilities" } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/to-pdf": {
+      "post": {
+        "summary": "Word/Excel/PowerPoint/ODF/RTF/TXT/CSV/HTML/Markdown to PDF.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [{ "$ref": "#/components/schemas/FileUpload" }],
+                "properties": {
+                  "pdfa": { "type": "string", "enum": ["1b", "2b", "3b"], "description": "Also make the result PDF/A." },
+                  "pdfua": { "type": "string", "enum": ["true", "false"], "description": "Request PDF/UA (tagged) output." }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "$ref": "#/components/responses/Pdf" }, "4XX": { "$ref": "#/components/responses/Error" }, "5XX": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/url-to-pdf": {
+      "post": {
+        "summary": "A public web page to PDF (private/loopback addresses refused).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "type": "object", "properties": { "url": { "type": "string", "format": "uri" }, "pdfa": { "type": "string", "enum": ["1b", "2b", "3b"] } }, "required": ["url"] } },
+            "multipart/form-data": { "schema": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] } }
+          }
+        },
+        "responses": { "200": { "$ref": "#/components/responses/Pdf" }, "4XX": { "$ref": "#/components/responses/Error" }, "5XX": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/from-pdf": {
+      "post": {
+        "summary": "PDF to Word (docx) or PowerPoint (pptx) via LibreOffice's PDF import. Layout-preserving frames, not reflowable text.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [{ "$ref": "#/components/schemas/FileUpload" }],
+                "properties": { "to": { "type": "string", "enum": ["docx", "pptx"] } },
+                "required": ["to"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The Office file.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "4XX": { "$ref": "#/components/responses/Error" },
+          "5XX": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/pdfa": {
+      "post": {
+        "summary": "PDF to PDF/A-1b, -2b (default) or -3b.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [{ "$ref": "#/components/schemas/FileUpload" }],
+                "properties": { "level": { "type": "string", "enum": ["1b", "2b", "3b"], "default": "2b" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "$ref": "#/components/responses/Pdf" }, "4XX": { "$ref": "#/components/responses/Error" }, "5XX": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/validate": {
+      "post": {
+        "summary": "Validate against a PDF/A or PDF/UA profile with veraPDF. Returns veraPDF's JSON report unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [{ "$ref": "#/components/schemas/FileUpload" }],
+                "properties": { "profile": { "type": "string", "enum": ["auto", "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u", "4", "4e", "4f", "ua1", "ua2"], "default": "auto" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "veraPDF report (report.jobs[0].validationResult[0])", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "4XX": { "$ref": "#/components/responses/Error" },
+          "5XX": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  }
+}

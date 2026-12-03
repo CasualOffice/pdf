@@ -56,3 +56,19 @@ The marketing website (apps/site) bundles the Geist and Geist Mono typefaces
 License 1.1, apps/site/src/fonts/OFL-1.1-Geist.txt) and Lucide icons (ISC), and
 adapts the CasualOffice site system from OpenSeal / OpenCanvas / OpenCalc
 (Apache-2.0, same owner).
+
+Optional conversion service and desktop conversion (licence boundary)
+---------------------------------------------------------------------
+services/convert (Apache-2.0, no npm dependencies) is a separately deployed,
+optional HTTP service. It talks over HTTP or a process boundary to components
+that run as SEPARATE programs. None of them is linked into or bundled with
+Casual PDF's editor, SDK or Rust crates:
+  - Gotenberg (Apache-2.0), in its own container (gotenberg/gotenberg), which
+    runs LibreOffice (MPL-2.0) and Chromium (BSD-3-Clause) inside that container.
+  - veraPDF (GPL-3.0-or-later / MPL-2.0-or-later dual licence), in its own
+    container (verapdf/rest).
+  - LibreOffice (MPL-2.0), installed from Debian packages in the service's API
+    image and run as a child process (`soffice --headless`) for PDF to Word and
+    PDF to PowerPoint.
+In the desktop app, conversion runs the user's own installed LibreOffice as a
+separate process. LibreOffice is not shipped with Casual PDF.

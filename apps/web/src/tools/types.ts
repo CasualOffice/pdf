@@ -5,7 +5,8 @@
  * Tools hub contract (iLovePDF-style tools INSIDE the editor). Every tool is
  * one file `apps/web/src/tools/<id>.tsx` exporting `tool: ToolDef`, listed in
  * `registry.ts`. Heavy work lives in the SDK (`packages/pdf-sdk/src/tools/…`,
- * pure + unit-tested, lazy-imported). Files never leave the device.
+ * pure + unit-tested, lazy-imported). Files never leave the device — except
+ * `runsOn: 'converter'` tools, which may use the user's OWN conversion server.
  *
  * Every Panel MUST provide (reliability-first):
  *  - sensible defaults with the recommended option marked;
@@ -55,5 +56,10 @@ export interface ToolDef {
   category: ToolCategory;
   /** True if the tool can run with no document open (e.g. Images → PDF). */
   noDocument?: boolean;
+  /** Where the work happens. Default `device` (in this browser). `converter` =
+   *  the Convert tools: LibreOffice via the desktop app, or the user's own
+   *  self-hosted conversion server (services/convert). The panel itself says
+   *  which one ("Runs on: …") and how to enable one when neither is available. */
+  runsOn?: 'device' | 'converter';
   Panel: ComponentType<ToolPanelProps>;
 }
