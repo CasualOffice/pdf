@@ -5811,9 +5811,10 @@ export function Viewer({
           id: nextRedactId(),
           pageIndex: s.pageIndex,
           x: r.origin.x / size.width,
-          // PDF origin is bottom-left; CSS is top-left. Flip so the mark lands
-          // over the selected text in the page overlay (top-left fraction).
-          y: 1 - (r.origin.y + r.size.height) / size.height,
+          // Selection rects are already TOP-LEFT page points (the same space
+          // the search highlights and comment pins draw in) — no y-flip. A flip
+          // mirrored the mark and left the selected text in the file (UXD-2).
+          y: r.origin.y / size.height,
           w: r.size.width / size.width,
           h: r.size.height / size.height,
         });
@@ -5842,8 +5843,9 @@ export function Viewer({
           id: nextRedactId(),
           pageIndex: res.pageIndex,
           x: r.origin.x / size.width,
-          // PDF origin is bottom-left; CSS is top-left. Flip to overlay correctly.
-          y: 1 - (r.origin.y + r.size.height) / size.height,
+          // Search rects are TOP-LEFT page points (SearchHighlights draws them
+          // as-is) — no y-flip (UXD-3).
+          y: r.origin.y / size.height,
           w: r.size.width / size.width,
           h: r.size.height / size.height,
         });

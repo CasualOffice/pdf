@@ -266,6 +266,12 @@ pub fn redact_pdf(bytes: &[u8], pages: &[PageRects]) -> Result<RedactOutcome, Re
         }
     }
 
+    // Drop every object no longer reachable from the trailer. lopdf writes ALL
+    // objects it holds: a page whose /Contents was an array gets a NEW stream and
+    // the old streams — still holding the removed text — would otherwise ship in
+    // the bytes, orphaned but extractable.
+    doc.prune_objects();
+
     let mut buf = Vec::new();
     doc.save_to(&mut buf)
         .map_err(|e| RedactError::Save(e.to_string()))?;
@@ -575,8 +581,41 @@ fn redact_content(
     let mut ts = TextState::default();
     // Cleared if we redact from a font we can't decode precisely (→ flatten page).
     let mut confident = true;
+    // Bounding box (page user space) of the path under construction.
+    let mut path: Option<Rect> = None;
 
     for op in ops {
+        // Non-text content under a mark can't be removed glyph-by-glyph: an image
+        // (XObject or inline) or a small vector drawing (outlined text, a drawn
+        // signature) under a mark flags the page so the caller flattens it.
+        match op.operator.as_str() {
+            "m" | "l" if op.operands.len() == 2 => grow(&mut path, ctm, &op.operands),
+            "c" if op.operands.len() == 6 => grow(&mut path, ctm, &op.operands),
+            "v" | "y" if op.operands.len() == 4 => grow(&mut path, ctm, &op.operands),
+            "re" if op.operands.len() == 4 => {
+                let (x, y, w, h) = (
+                    num(&op.operands[0]),
+                    num(&op.operands[1]),
+                    num(&op.operands[2]),
+                    num(&op.operands[3]),
+                );
+                for (px, py) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+                    grow_pt(&mut path, apply(ctm, px, py));
+                }
+            }
+            "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" => {
+                if let Some(b) = path.take() {
+                    if drawing_revealed(&b, rects) {
+                        confident = false;
+                    }
+                }
+            }
+            "n" => path = None,
+            "BI" if rects.iter().any(|r| unit_square(ctm).intersects(r)) => {
+                confident = false;
+            }
+            _ => {}
+        }
         match op.operator.as_str() {
             // Graphics/text STATE operators: update our tracking copy AND pass the
             // operator through verbatim — the output must keep the CTM, font,
@@ -721,6 +760,11 @@ fn redact_content(
             // XObject's own content stream is edited. Image XObjects have no text.
             "Do" if op.operands.len() == 1 => {
                 if let Object::Name(name) = &op.operands[0] {
+                    if is_image_xobject(ctx.doc, resources, name)
+                        && rects.iter().any(|r| unit_square(ctm).intersects(r))
+                    {
+                        confident = false; // pixels under the mark → flatten page
+                    }
                     if !descend_form_xobject(name, ctm, rects, resources, ctx) {
                         confident = false; // couldn't safely descend → flatten page
                     }
@@ -731,6 +775,84 @@ fn redact_content(
         }
     }
     (out, confident)
+}
+
+/// Grow a path bbox by the (x, y) operand pairs of a path-construction operator.
+fn grow(path: &mut Option<Rect>, ctm: Mat, operands: &[Object]) {
+    for pair in operands.chunks(2) {
+        if pair.len() == 2 {
+            grow_pt(path, apply(ctm, num(&pair[0]), num(&pair[1])));
+        }
+    }
+}
+
+fn grow_pt(path: &mut Option<Rect>, (x, y): (f64, f64)) {
+    *path = Some(match *path {
+        None => Rect {
+            x0: x,
+            y0: y,
+            x1: x,
+            y1: y,
+        },
+        Some(r) => Rect {
+            x0: r.x0.min(x),
+            y0: r.y0.min(y),
+            x1: r.x1.max(x),
+            y1: r.y1.max(y),
+        },
+    });
+}
+
+/// The page-space bounding box of the unit square under `ctm` (where an image
+/// XObject or an inline image is painted).
+fn unit_square(ctm: Mat) -> Rect {
+    let mut r: Option<Rect> = None;
+    for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        grow_pt(&mut r, apply(ctm, x, y));
+    }
+    r.unwrap_or(Rect {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 0.0,
+        y1: 0.0,
+    })
+}
+
+/// Would a painted path reveal something under a mark? A path that lies MOSTLY
+/// inside a mark (>= 50 % of its box) is content — outlined text, a drawn
+/// signature, a chart detail — and can't be removed glyph-by-glyph. A large
+/// background fill or a table rule merely crossing the mark reveals nothing.
+/// The box is padded to 1 pt so hairlines have area.
+fn drawing_revealed(b: &Rect, rects: &[Rect]) -> bool {
+    let pad = |lo: f64, hi: f64| {
+        if hi - lo < 1.0 {
+            let m = (lo + hi) / 2.0;
+            (m - 0.5, m + 0.5)
+        } else {
+            (lo, hi)
+        }
+    };
+    let (x0, x1) = pad(b.x0, b.x1);
+    let (y0, y1) = pad(b.y0, b.y1);
+    let area = (x1 - x0) * (y1 - y0);
+    rects.iter().any(|r| {
+        let ix = (x1.min(r.x1) - x0.max(r.x0)).max(0.0);
+        let iy = (y1.min(r.y1) - y0.max(r.y0)).max(0.0);
+        ix * iy > 0.0 && ix * iy >= 0.5 * area
+    })
+}
+
+/// `Do /name` paints an image XObject?
+fn is_image_xobject(doc: &Document, resources: &Dictionary, name: &[u8]) -> bool {
+    let Some(Object::Dictionary(xobjects)) =
+        resources.get(b"XObject").ok().and_then(|o| resolve(doc, o))
+    else {
+        return false;
+    };
+    let Some(Object::Stream(stream)) = xobjects.get(name).ok().and_then(|o| resolve(doc, o)) else {
+        return false;
+    };
+    matches!(stream.dict.get(b"Subtype"), Ok(Object::Name(n)) if n.as_slice() == b"Image")
 }
 
 /// Redact a Form XObject invoked by `Do /name` at the given CTM. Returns `true`
@@ -1370,6 +1492,140 @@ mod tests {
             xobject_shown_text(&doc).contains("SECRET"),
             "shared XObject left untouched (page is flattened by the caller instead)"
         );
+    }
+
+    /// One-page PDF with an image XObject `/Im0` (a 1×1 gray image) and a Helvetica
+    /// font, drawing `content` (raw content-stream text). `contents_array` splits
+    /// the content into two streams (a `/Contents [a b]` array).
+    fn build_page_pdf(content: &str, contents_array: bool) -> Vec<u8> {
+        let mut doc = Document::with_version("1.5");
+        let widths: Vec<Object> = (32u8..=126).map(|_| Object::Real(600.0)).collect();
+        let font_id = doc.add_object(lopdf::dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+            "FirstChar" => 32i64, "LastChar" => 126i64, "Widths" => Object::Array(widths),
+        });
+        let img_id = doc.add_object(Stream::new(
+            lopdf::dictionary! {
+                "Type" => "XObject", "Subtype" => "Image", "Width" => 1i64, "Height" => 1i64,
+                "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8i64,
+            },
+            vec![0x80],
+        ));
+        let resources = lopdf::dictionary! {
+            "Font" => lopdf::dictionary! { "F1" => font_id },
+            "XObject" => lopdf::dictionary! { "Im0" => img_id },
+        };
+        let contents: Object = if contents_array {
+            let (a, b) = content.split_at(content.len() / 2);
+            let a_id = doc.add_object(Stream::new(Dictionary::new(), a.as_bytes().to_vec()));
+            let b_id = doc.add_object(Stream::new(Dictionary::new(), b.as_bytes().to_vec()));
+            Object::Array(vec![a_id.into(), b_id.into()])
+        } else {
+            doc.add_object(Stream::new(Dictionary::new(), content.as_bytes().to_vec()))
+                .into()
+        };
+        let pages_id = doc.new_object_id();
+        let page_id = doc.add_object(lopdf::dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => contents,
+            "Resources" => resources,
+            "MediaBox" => Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()]),
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(lopdf::dictionary! {
+                "Type" => "Pages", "Kids" => Object::Array(vec![page_id.into()]), "Count" => 1i64,
+            }),
+        );
+        let catalog_id =
+            doc.add_object(lopdf::dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog_id);
+        let mut buf = Vec::new();
+        doc.save_to(&mut buf).unwrap();
+        buf
+    }
+
+    fn redact_one(pdf: &[u8], r: FracRect) -> RedactOutcome {
+        redact_pdf(
+            pdf,
+            &[PageRects {
+                page_index: 0,
+                rects: vec![r],
+            }],
+        )
+        .expect("redact")
+    }
+
+    #[test]
+    fn an_image_under_a_mark_flags_the_page_for_flatten() {
+        // 200×100 image at (100, 600).
+        let pdf = build_page_pdf("q 200 0 0 100 100 600 cm /Im0 Do Q", false);
+        let hit = redact_one(&pdf, frac(150.0, 620.0, 180.0, 650.0));
+        assert_eq!(
+            hit.low_confidence_pages,
+            vec![0],
+            "image under the mark → flatten"
+        );
+        let miss = redact_one(&pdf, frac(400.0, 100.0, 450.0, 150.0));
+        assert!(
+            miss.low_confidence_pages.is_empty(),
+            "image elsewhere → surgical is fine"
+        );
+    }
+
+    #[test]
+    fn an_inline_image_under_a_mark_flags_the_page() {
+        // One gray byte ("X") of image data.
+        let pdf = build_page_pdf(
+            "q 200 0 0 100 100 600 cm BI /W 1 /H 1 /CS /DeviceGray /BPC 8 ID X EI Q",
+            false,
+        );
+        let hit = redact_one(&pdf, frac(150.0, 620.0, 180.0, 650.0));
+        assert_eq!(
+            hit.low_confidence_pages,
+            vec![0],
+            "inline image under the mark → flatten"
+        );
+    }
+
+    #[test]
+    fn small_vector_drawing_under_a_mark_flags_the_page_but_a_background_does_not() {
+        // A small stroked squiggle (e.g. a drawn signature / outlined glyphs).
+        let ink = build_page_pdf("q 2 w 150 620 m 160 640 l 170 625 l 178 645 l S Q", false);
+        let hit = redact_one(&ink, frac(140.0, 610.0, 190.0, 660.0));
+        assert_eq!(
+            hit.low_confidence_pages,
+            vec![0],
+            "ink inside the mark → flatten"
+        );
+        // A full-page background fill under the mark reveals nothing.
+        let bg = build_page_pdf("q 1 1 0.9 rg 0 0 612 792 re f Q", false);
+        let ok = redact_one(&bg, frac(140.0, 610.0, 190.0, 660.0));
+        assert!(
+            ok.low_confidence_pages.is_empty(),
+            "page background → surgical is fine"
+        );
+    }
+
+    #[test]
+    fn replaced_content_streams_are_not_left_in_the_file() {
+        // Text split across a /Contents ARRAY: lopdf replaces it with a new stream
+        // and used to leave the old ones (with the secret) orphaned in the bytes.
+        let pdf = build_page_pdf("BT /F1 24 Tf 100 700 Td (SECRET PUBLIC) Tj ET", true);
+        let adv = 600.0 / 1000.0 * 24.0;
+        let out = redact_one(&pdf, frac(95.0, 695.0, 100.0 + 6.0 * adv + 1.0, 730.0));
+        let hay = out.bytes.clone();
+        let doc = Document::load_mem(&hay).unwrap();
+        for obj in doc.objects.values() {
+            if let Object::Stream(s) = obj {
+                let c = s
+                    .decompressed_content()
+                    .unwrap_or_else(|_| s.content.clone());
+                assert!(
+                    !c.windows(6).any(|w| w == b"SECRET"),
+                    "no stream in the output may still hold the redacted text"
+                );
+            }
+        }
     }
 
     #[test]
