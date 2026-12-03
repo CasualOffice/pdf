@@ -59,12 +59,34 @@ export interface PdfTextWriter {
  * Fetches fallback fonts only when a string actually needs them; throws a
  * plain-language error if a needed font can't be downloaded (e.g. offline).
  */
-export async function textWriter(doc: PDFDocument, texts: string[], opts: { bold?: boolean } = {}): Promise<PdfTextWriter> {
+export async function textWriter(
+  doc: PDFDocument,
+  texts: string[],
+  opts: {
+    bold?: boolean;
+    /** A standard-14 base face (pdf-lib `StandardFonts` value, e.g. 'Times-Roman'); default Helvetica. */
+    standardFont?: string;
+    /** A TrueType/OpenType base face (e.g. a bundled OFL font); overrides `standardFont`. */
+    fontBytes?: Uint8Array;
+  } = {},
+): Promise<PdfTextWriter> {
   const lib = await import('pdf-lib');
   const fonts = new Map<Kind, PDFFont>();
-  fonts.set('base', await doc.embedFont(opts.bold ? lib.StandardFonts.HelveticaBold : lib.StandardFonts.Helvetica));
-  const base = fonts.get('base')!;
-  const baseOk = (ch: string) => { try { base.encodeText(ch); return true; } catch { return false; } };
+  let baseOk: (ch: string) => boolean;
+  if (opts.fontBytes) {
+    const fontkit = (await import('./fontkit.ts')).default;
+    doc.registerFontkit(fontkit);
+    const face = fontkit.create(opts.fontBytes) as unknown as { hasGlyphForCodePoint(cp: number): boolean };
+    let f: PDFFont;
+    try { f = await doc.embedFont(opts.fontBytes, { subset: true }); } catch { f = await doc.embedFont(opts.fontBytes, { subset: false }); }
+    fonts.set('base', f);
+    baseOk = (ch: string) => face.hasGlyphForCodePoint(ch.codePointAt(0)!);
+  } else {
+    const std = opts.standardFont ?? (opts.bold ? lib.StandardFonts.HelveticaBold : lib.StandardFonts.Helvetica);
+    fonts.set('base', await doc.embedFont(std as (typeof lib.StandardFonts)[keyof typeof lib.StandardFonts]));
+    const base = fonts.get('base')!;
+    baseOk = (ch: string) => { try { base.encodeText(ch); return true; } catch { return false; } };
+  }
 
   // Which fallbacks are needed? Load lazily, in priority order.
   const need = new Set<string>();

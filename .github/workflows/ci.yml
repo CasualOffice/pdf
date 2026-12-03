@@ -231,6 +231,7 @@ jobs:
             verify-redact-text \
             verify-tool-pageedit \
             verify-edit-images \
+            verify-page-tools-2 \
             verify-context-menus \
             verify-form-authoring \
             verify-links-bookmarks \

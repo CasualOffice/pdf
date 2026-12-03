@@ -1220,6 +1220,29 @@ button.appbar__sigstatus:focus-visible {
 .pe-crop__stage { overflow: hidden; }
 .pe-crop__side { flex: 1 1 14rem; display: flex; flex-direction: column; gap: var(--space-3, 0.75rem); min-width: 0; }
 .tool-panel { text-align: left; }
+/* Page tools (wave 2): page-number preview + 3×3 position grid, N-up diagram,
+   blank-page thumbnails, attachment list. */
+.pn-preview { position: relative; flex: none; max-width: 100%; border: 1px solid var(--color-border, #e2e5ea); background: #fff; overflow: hidden; }
+.pn-preview__label { position: absolute; white-space: pre; line-height: 1; pointer-events: none; }
+.pn-grid { display: grid; grid-template-columns: repeat(3, 2rem); gap: 0.25rem; }
+.pn-grid__cell { position: relative; display: block; width: 2rem; height: 2rem; cursor: pointer; }
+.pn-grid__cell input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.pn-grid__cell span { display: block; width: 100%; height: 100%; border: 1px solid var(--color-border-strong, #858c99); border-radius: var(--radius-sm, 0.25rem); background: var(--color-surface, #fff); }
+.pn-grid__cell input:checked + span { background: var(--color-accent, #2563eb); border-color: var(--color-accent, #2563eb); }
+.pn-grid__cell input:focus-visible + span { outline: 2px solid var(--color-accent, #2563eb); outline-offset: 2px; }
+.lay-diagram { display: grid; flex: none; width: 9rem; max-height: 13rem; gap: 0.25rem; padding: 0.375rem; border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-md, 0.5rem); background: var(--color-surface-alt, #f2f4f7); }
+.lay-diagram span { display: grid; place-items: center; border-radius: 0.125rem; background: var(--color-surface, #fff); border: 1px solid var(--color-border, #e2e5ea); font-size: var(--text-sm, 0.8125rem); color: var(--color-text-muted, #4b5563); }
+.blank-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--space-2, 0.5rem); max-height: 18rem; overflow: auto; padding: 0.125rem; }
+.blank-thumb { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.375rem; border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-md, 0.5rem); cursor: pointer; }
+.blank-thumb canvas { width: 100%; height: auto; max-height: 8rem; object-fit: contain; border: 1px solid var(--color-border, #e2e5ea); background: #fff; }
+.blank-thumb--removed { border-color: var(--color-danger, #b91c1c); background: color-mix(in srgb, var(--color-danger, #b91c1c) 6%, transparent); }
+.attach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2, 0.5rem); }
+.attach-list__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--space-3, 0.75rem); padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem); border: 1px solid var(--color-border, #e2e5ea); border-radius: var(--radius-md, 0.5rem); }
+.attach-list__name { font-weight: 600; overflow-wrap: anywhere; }
+.attach-list__actions { grid-row: 1 / span 2; grid-column: 2; display: flex; align-items: center; gap: var(--space-2, 0.5rem); }
+.attach-list__item--gone .attach-list__name { text-decoration: line-through; color: var(--color-text-muted, #4b5563); }
+.attach-list__item--new { border-style: dashed; border-color: var(--color-accent, #2563eb); }
+.attach-list .signdlg__btn { width: auto; }
 .tool-actions .signdlg__btn, .pe-row .signdlg__btn { width: auto; }
 
 /* ═══ Acrobat top bar — host pieces (Menu · logo | document name | Share ·

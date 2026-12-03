@@ -3,7 +3,9 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SplitFilePlan, SplitMode, SplitOutput } from '@casualoffice/pdf/tools/split';
+import type { Bookmark } from '@casualoffice/pdf/tools/split-more';
 import type { ToolDef, ToolPanelProps } from './types';
+import { ResultBox } from './pageedit-ui';
 
 /**
  * Split PDF — iLovePDF-style modes: custom ranges (optionally merged), every N
@@ -12,7 +14,13 @@ import type { ToolDef, ToolPanelProps } from './types';
  * (`@casualoffice/pdf/tools/split`, pdf-lib + fflate) is lazy-loaded on run.
  */
 
-type ModeKind = SplitMode['kind'];
+type ModeKind = SplitMode['kind'] | 'bookmarks' | 'size' | 'half';
+type More = typeof import('@casualoffice/pdf/tools/split-more');
+let morePromise: Promise<More> | null = null;
+const loadMore = () => {
+  morePromise ??= import('@casualoffice/pdf/tools/split-more').catch((e) => { morePromise = null; throw e; });
+  return morePromise;
+};
 
 // Pure range parsing is tiny; import it eagerly-but-lazily so validation is live
 // without pulling pdf-lib into the hub (pdf-lib/fflate load inside splitPdf/zipFiles).
@@ -28,6 +36,9 @@ const MODES: { kind: ModeKind; title: string; desc: string; recommended?: boolea
   { kind: 'every', title: 'Every N pages', desc: 'Fixed-size chunks, e.g. every 2 pages' },
   { kind: 'extract', title: 'Extract pages', desc: 'Pick pages and save them as one PDF' },
   { kind: 'each', title: 'One file per page', desc: 'Every page becomes its own PDF' },
+  { kind: 'bookmarks', title: 'By bookmarks', desc: 'A new file at each chapter or section' },
+  { kind: 'size', title: 'By file size', desc: 'Files no bigger than a size, e.g. for email' },
+  { kind: 'half', title: 'Split pages in half', desc: 'Cut scanned two-page spreads into single pages' },
 ];
 
 const pagesWord = (n: number) => (n === 1 ? '1 page' : `${n} pages`);
@@ -47,8 +58,9 @@ function defaultRanges(pageCount: number): string {
 
 type Phase =
   | { k: 'idle' }
-  | { k: 'running'; done: number; total: number; zipping: boolean }
-  | { k: 'done'; outputs: { name: string; pageCount: number; size: number }[]; fileName: string; size: number; blob: Blob }
+  | { k: 'running'; done: number; total: number; zipping: boolean; measuring?: string }
+  | { k: 'done'; outputs: { name: string; pageCount: number; size: number }[]; fileName: string; size: number; blob: Blob; oversized?: number[] }
+  | { k: 'halved'; bytes: Uint8Array; pageCount: number; split: number }
   | { k: 'error'; message: string };
 
 function SplitPanel({ ctx, signal }: ToolPanelProps) {
@@ -60,6 +72,14 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
   const [extractText, setExtractText] = useState(() => `${ctx.currentPage || 1}`);
   const [everyN, setEveryN] = useState(() => (pageCount > 2 ? '2' : '1'));
   const [mergeAll, setMergeAll] = useState(false);
+  const [more, setMore] = useState<More | null>(null);
+  const [outline, setOutline] = useState<{ bookmarks: Bookmark[] } | { error: string } | null>(null);
+  const [bmLevel, setBmLevel] = useState(1);
+  const [sizeMb, setSizeMb] = useState('5');
+  const [halfDir, setHalfDir] = useState<'vertical' | 'horizontal'>('vertical');
+  const [halfRtl, setHalfRtl] = useState(false);
+  const [halfScope, setHalfScope] = useState<'all' | 'range'>('all');
+  const [halfRange, setHalfRange] = useState('');
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
   const runRef = useRef<AbortController | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -70,8 +90,20 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
   useEffect(() => {
     mounted.current = true;
     loadEngine().then((e) => mounted.current && setEngine(e), () => mounted.current && setEngineError(true));
+    loadMore().then((m) => mounted.current && setMore(m), () => mounted.current && setEngineError(true));
     return () => { mounted.current = false; runRef.current?.abort(); };
   }, []);
+  // Read the outline the first time "By bookmarks" is picked.
+  useEffect(() => {
+    if (kind !== 'bookmarks' || outline || !more) return;
+    let alive = true;
+    ctx.getBytes().then((b) => more.readBookmarks(b)).then(
+      (r) => alive && setOutline({ bookmarks: r.bookmarks }),
+      (e) => alive && setOutline({ error: e instanceof Error && e.message ? e.message : 'The bookmarks couldn’t be read.' }),
+    );
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, more]);
   useEffect(() => {
     if (phase.k === 'done') resultRef.current?.focus();
     if (phase.k === 'error') errorRef.current?.focus();
@@ -80,6 +112,24 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
   // Validate + plan on every keystroke (cheap; no pdf-lib involved).
   const { plan, inputError } = useMemo((): { plan: SplitFilePlan[]; inputError: string | null } => {
     if (!engine) return { plan: [], inputError: null };
+    if (kind === 'bookmarks') {
+      if (!more || !outline) return { plan: [], inputError: null };
+      if ('error' in outline) return { plan: [], inputError: outline.error };
+      const p = more.planByBookmarks(outline.bookmarks, bmLevel, pageCount, ctx.baseName);
+      return { plan: p, inputError: p.length ? null : 'This PDF has no bookmarks that point to its pages, so it can’t be split this way.' };
+    }
+    if (kind === 'size') {
+      const t = sizeMb.trim().replace(',', '.');
+      if (!/^\d*\.?\d+$/.test(t) || Number(t) < 0.05) return { plan: [], inputError: 'Enter a size of at least 0.05 MB.' };
+      return { plan: [], inputError: null };
+    }
+    if (kind === 'half') {
+      if (halfScope === 'range') {
+        const r = engine.parseRanges(halfRange, pageCount);
+        if (!r.ok) return { plan: [], inputError: r.error };
+      }
+      return { plan: [], inputError: null };
+    }
     let mode: SplitMode;
     if (kind === 'ranges' || kind === 'extract') {
       const r = engine.parseRanges(kind === 'ranges' ? rangeText : extractText, pageCount);
@@ -93,14 +143,47 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
       mode = { kind };
     }
     return { plan: engine.planSplit(mode, pageCount, ctx.baseName), inputError: null };
-  }, [engine, kind, rangeText, extractText, everyN, mergeAll, pageCount, ctx.baseName]);
+  }, [engine, more, outline, bmLevel, sizeMb, halfScope, halfRange, kind, rangeText, extractText, everyN, mergeAll, pageCount, ctx.baseName]);
 
   const zipName = `${engine ? engine.safeBaseName(ctx.baseName) : ctx.baseName}-split.zip`;
   const outName = plan.length === 1 ? plan[0]!.name : zipName;
   const running = phase.k === 'running';
 
+  const runHalf = async () => {
+    if (!engine || !more || running) return;
+    const ac = new AbortController();
+    runRef.current = ac;
+    const onHubAbort = () => ac.abort();
+    signal.addEventListener('abort', onHubAbort);
+    setPhase({ k: 'running', done: 0, total: pageCount, zipping: false });
+    try {
+      let pages: number[] | undefined;
+      if (halfScope === 'range') {
+        const r = engine.parseRanges(halfRange, pageCount);
+        if (r.ok) pages = [...new Set(r.ranges.flatMap((x) => Array.from({ length: x.to - x.from + 1 }, (_, i) => x.from + i)))];
+      }
+      const bytes = await ctx.getBytes();
+      const r = await more.splitPagesInHalf(bytes, {
+        direction: halfDir, rtl: halfRtl, pages, signal: ac.signal,
+        onProgress: (p) => mounted.current && setPhase({ k: 'running', done: p.done, total: p.total, zipping: false }),
+      });
+      if (ac.signal.aborted) throw new engine.SplitAbortedError();
+      if (mounted.current) setPhase({ k: 'halved', ...r });
+    } catch (e) {
+      if (!mounted.current) return;
+      if ((e as Error)?.name === 'AbortError') { setPhase({ k: 'idle' }); return; }
+      const message = e instanceof engine.SplitError ? e.message : 'Something went wrong while splitting the pages. Nothing was changed — please try again.';
+      if (!(e instanceof engine.SplitError)) console.error('[split]', e);
+      setPhase({ k: 'error', message });
+    } finally {
+      signal.removeEventListener('abort', onHubAbort);
+      if (runRef.current === ac) runRef.current = null;
+    }
+  };
+
   const run = async () => {
-    if (!engine || plan.length === 0 || running) return;
+    if (kind === 'half') return runHalf();
+    if (!engine || (plan.length === 0 && kind !== 'size') || running || (kind === 'size' && !more)) return;
     const ac = new AbortController();
     runRef.current = ac;
     const onHubAbort = () => ac.abort();
@@ -108,10 +191,23 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
     setPhase({ k: 'running', done: 0, total: plan.length, zipping: false });
     try {
       const bytes = await ctx.getBytes();
-      const outputs: SplitOutput[] = await engine.splitPdf(bytes, plan, {
-        signal: ac.signal,
-        onProgress: (p) => mounted.current && setPhase({ k: 'running', done: p.done, total: p.total, zipping: false }),
-      });
+      let oversized: number[] | undefined;
+      let outputs: SplitOutput[];
+      if (kind === 'size') {
+        const r = await more!.splitBySize(bytes, Number(sizeMb.trim().replace(',', '.')) * 1024 * 1024, ctx.baseName, {
+          signal: ac.signal,
+          onProgress: (p) => mounted.current && setPhase(p.phase === 'measure'
+            ? { k: 'running', done: p.done, total: p.total, zipping: false, measuring: `Measuring page ${p.done} of ${p.total}` }
+            : { k: 'running', done: p.done, total: p.total, zipping: false }),
+        });
+        outputs = r.outputs;
+        oversized = r.oversized;
+      } else {
+        outputs = await engine.splitPdf(bytes, plan, {
+          signal: ac.signal,
+          onProgress: (p) => mounted.current && setPhase({ k: 'running', done: p.done, total: p.total, zipping: false }),
+        });
+      }
       let blob: Blob;
       if (outputs.length === 1) {
         blob = new Blob([outputs[0]!.bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' });
@@ -131,6 +227,7 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
           fileName,
           size: blob.size,
           blob,
+          oversized,
           outputs: outputs.map((o) => ({ name: o.name, pageCount: o.pageCount, size: o.bytes.length })),
         });
       }
@@ -174,6 +271,11 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
             ))}
             {phase.outputs.length > 8 && <li>…and {phase.outputs.length - 8} more</li>}
           </ul>
+          {phase.oversized && phase.oversized.length > 0 && (
+            <p className="pe-warn" style={{ marginTop: '0.5rem' }} role="note">
+              {phase.oversized.length === 1 ? `Page ${phase.oversized[0]} is` : `Pages ${phase.oversized.slice(0, 6).join(', ')}${phase.oversized.length > 6 ? '…' : ''} are`} bigger than the limit on {phase.oversized.length === 1 ? 'its' : 'their'} own, so {phase.oversized.length === 1 ? 'its file is' : 'those files are'} over the size. Try Compress first.
+            </p>
+          )}
           <p style={{ margin: '0.5rem 0 0' }}>Check your downloads folder. Your open document wasn’t changed.</p>
         </div>
         <div className="tool-actions">
@@ -185,7 +287,18 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
     );
   }
 
-  const tooSmall = pageCount < 2;
+  if (phase.k === 'halved') {
+    return (
+      <div className="tool-panel" style={{ textAlign: 'left' }}>
+        <ResultBox ctx={ctx} bytes={phase.bytes} fileName={`${engine ? engine.safeBaseName(ctx.baseName) : ctx.baseName}-halves.pdf`} onReset={() => setPhase({ k: 'idle' })}>
+          <span data-testid="split-half-result">Split {phase.split === 1 ? '1 page' : `${phase.split} pages`} in half — the document now has {phase.pageCount} pages.</span>
+          <span className="pe-hint">Lossless: both halves share the original page content, so the file barely grows.</span>
+        </ResultBox>
+      </div>
+    );
+  }
+
+  const tooSmall = pageCount < 2 && kind !== 'half';
   const inputId = `${uid}-input`;
   const hintId = `${uid}-hint`;
   const errId = `${uid}-err`;
@@ -258,6 +371,41 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
           </>
         )}
         {kind === 'each' && <span id={hintId} className="signdlg__owncert-hint">Each of the {pagesWord(pageCount)} becomes its own PDF.</span>}
+        {kind === 'bookmarks' && (
+          <>
+            <label className="restrictdlg__label" htmlFor={inputId}>Split at bookmarks down to level</label>
+            <select id={inputId} className="pe-input" style={{ maxWidth: '16rem' }} value={bmLevel} onChange={(e) => setBmLevel(Number(e.target.value))} aria-describedby={describedBy} data-testid="split-bm-level">
+              {Array.from({ length: Math.max(1, outline && !('error' in outline) && more ? more.maxBookmarkLevel(outline.bookmarks) : 1) }, (_, i) => (
+                <option key={i} value={i + 1}>{i === 0 ? 'Level 1 — top-level chapters' : `Level ${i + 1}${i === 1 ? ' — chapters + sections' : ''}`}</option>
+              ))}
+            </select>
+            <span id={hintId} className="signdlg__owncert-hint">{!outline ? 'Reading bookmarks…' : 'error' in outline ? '' : `${outline.bookmarks.length} bookmark${outline.bookmarks.length === 1 ? '' : 's'} found. Pages before the first one become a “front matter” file.`}</span>
+          </>
+        )}
+        {kind === 'size' && (
+          <>
+            <label className="restrictdlg__label" htmlFor={inputId}>Largest file size (MB)</label>
+            <input id={inputId} className="signdlg__owncert-pass" type="number" min={0.05} step={0.5} value={sizeMb} onChange={(e) => setSizeMb(e.target.value)} aria-invalid={!!inputError} aria-describedby={describedBy} style={{ maxWidth: '8rem' }} data-testid="split-size" />
+            <span id={hintId} className="signdlg__owncert-hint">Pages stay in order; each file is checked after it’s made. Email limits are often 10–25 MB.</span>
+          </>
+        )}
+        {kind === 'half' && (
+          <>
+            <div className="pe-radios" role="radiogroup" aria-label="Cut direction">
+              <label className="pe-radio"><input type="radio" name={`${uid}-hdir`} checked={halfDir === 'vertical'} onChange={() => setHalfDir('vertical')} /> Left | right (book spreads)</label>
+              <label className="pe-radio"><input type="radio" name={`${uid}-hdir`} checked={halfDir === 'horizontal'} onChange={() => setHalfDir('horizontal')} /> Top / bottom</label>
+            </div>
+            {halfDir === 'vertical' && (
+              <label className="pe-radio"><input type="checkbox" checked={halfRtl} onChange={(e) => setHalfRtl(e.target.checked)} /> Right page first (right-to-left books)</label>
+            )}
+            <div className="pe-radios">
+              <label className="pe-radio"><input type="radio" name={`${uid}-hscope`} checked={halfScope === 'all'} onChange={() => setHalfScope('all')} /> All pages</label>
+              <label className="pe-radio"><input type="radio" name={`${uid}-hscope`} checked={halfScope === 'range'} onChange={() => setHalfScope('range')} /> Pages</label>
+              <input id={inputId} className="pe-input pe-input--range" aria-label="Pages to split, for example 2-9" placeholder="e.g. 2-9" value={halfRange} onChange={(e) => { setHalfRange(e.target.value); setHalfScope('range'); }} aria-invalid={!!inputError} aria-describedby={describedBy} />
+            </div>
+            <span id={hintId} className="signdlg__owncert-hint">Each page becomes two, cut down the middle as it’s displayed. Nothing is re-compressed.</span>
+          </>
+        )}
         {inputError && <span id={errId} className="tool-error" data-testid="split-input-error">{inputError}</span>}
       </fieldset>
 
@@ -282,14 +430,14 @@ function SplitPanel({ ctx, signal }: ToolPanelProps) {
           <span className="tool-progress__track" role="progressbar" aria-label="Splitting" aria-valuemin={0} aria-valuemax={phase.total} aria-valuenow={phase.done}>
             <span style={{ width: `${phase.total ? Math.round((phase.done / phase.total) * 100) : 0}%` }} />
           </span>
-          <span aria-live="polite">{phase.zipping ? 'Packing ZIP…' : `File ${Math.min(phase.done + 1, phase.total)} of ${phase.total}`}</span>
+          <span aria-live="polite">{phase.zipping ? 'Packing ZIP…' : phase.measuring ?? (kind === 'half' ? `Page ${phase.done} of ${phase.total}` : `File ${Math.min(phase.done + 1, phase.total)} of ${phase.total}`)}</span>
           <button type="button" className="signdlg__btn" onClick={() => runRef.current?.abort()}>Cancel</button>
         </div>
       ) : (
         <div className="tool-actions">
           <button type="button" className="signdlg__btn" onClick={() => ctx.close()}>Close</button>
-          <button type="submit" className="signdlg__btn signdlg__btn--primary" disabled={!engine || tooSmall || !!inputError || plan.length === 0}>
-            {phase.k === 'error' ? 'Try again' : plan.length > 1 ? `Split into ${filesWord(plan.length)}` : 'Split PDF'}
+          <button type="submit" className="signdlg__btn signdlg__btn--primary" disabled={!engine || tooSmall || !!inputError || (plan.length === 0 && kind !== 'size' && kind !== 'half') || ((kind === 'size' || kind === 'half' || kind === 'bookmarks') && !more)}>
+            {phase.k === 'error' ? 'Try again' : kind === 'half' ? 'Split pages in half' : plan.length > 1 ? `Split into ${filesWord(plan.length)}` : 'Split PDF'}
           </button>
         </div>
       )}
