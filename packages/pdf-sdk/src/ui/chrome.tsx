@@ -1735,7 +1735,7 @@ function ModeSwitch({ mode, modes, onModeChange, reasons = {} }: { mode: Mode; m
 
 /* ── Command palette (⌘K): every command, searchable — the long tail ───────── */
 type Command = Omit<EditorCommand, 'icon'> & { icon?: IconName };
-function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+function CommandPalette({ commands, onClose, onFindText }: { commands: Command[]; onClose: () => void; onFindText?: (q: string) => void }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1744,7 +1744,13 @@ function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: (
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   // Disabled commands stay listed (greyed) so they can be FOUND — e.g. "Apply
   // redactions" before anything is marked — but never run.
-  const list = commands.filter((c) => words.every((w) => `${c.label} ${c.group}`.toLowerCase().includes(w)));
+  const matches = commands.filter((c) => words.every((w) => `${c.label} ${c.group}`.toLowerCase().includes(w)));
+  // "Find text or tools": a typed query can always be searched for IN the
+  // document too (Acrobat) — last, so a tool match stays the Enter default.
+  const query = q.trim();
+  const list: Command[] = query && onFindText
+    ? [...matches, { id: 'find-text-in-document', label: `Search document for “${query}”`, group: 'Find text', icon: 'search', run: () => onFindText(query) }]
+    : matches;
   useEffect(() => setSel(0), [q]);
   // Whatever had focus before ⌘K: a dialog the command opens returns focus there.
   const [opener] = useState(() => (typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null));
@@ -1759,14 +1765,14 @@ function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: (
   let lastGroup = '';
   return (
     <div className="cpdf__palette-scrim" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={dialogRef} className="cpdf__palette" role="dialog" aria-modal="true" aria-label="Search tools">
+      <div ref={dialogRef} className="cpdf__palette" role="dialog" aria-modal="true" aria-label="Find text or tools">
         <div className="cpdf__palette-input">
           <Icon name="search" size={20} />
           <input
             ref={inputRef}
             value={q}
-            placeholder="Search tools and commands…"
-            aria-label="Search tools and commands"
+            placeholder="Find text or tools…"
+            aria-label="Find text or tools"
             role="combobox"
             aria-expanded="true"
             aria-controls="cpdf-palette-list"
@@ -4715,6 +4721,24 @@ export function Viewer({
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   // Open find — or, already open, bring focus back to it with the query selected.
   const openFind = useCallback(() => { setSearchOpen(true); setSearchFocusTick((t) => t + 1); }, []);
+  // Task dock (find, redaction, text edit, eraser… bars) sits above the pages.
+  // When it grows or shrinks, scroll the pages by the same amount so what is
+  // under the pointer doesn't jump (UXD-20) — before paint, so no flicker.
+  const [dockEl, dockRef] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!dockEl || typeof ResizeObserver === 'undefined') return;
+    let h = dockEl.offsetHeight;
+    const ro = new ResizeObserver(() => {
+      const nh = dockEl.offsetHeight;
+      const d = nh - h;
+      h = nh;
+      if (!d) return;
+      const vp = dockEl.parentElement?.querySelector<HTMLElement>('.cpdf__viewport');
+      if (vp) vp.scrollTop += d;
+    });
+    ro.observe(dockEl);
+    return () => ro.disconnect();
+  }, [dockEl]);
   const [rightPanel, setRightPanel] = useState<RightPanel>(() => initialViewState?.rightPanel ?? null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>(() => initialViewState?.leftPanel ?? null);
@@ -7740,7 +7764,21 @@ export function Viewer({
             {/* Task bars DOCK above the pages (the page area shrinks; they never
                 cover content): scanned-doc offer, signature / image placement,
                 quick text edits, redaction marking. */}
-            <div className="cpdf__dock">
+            <div className="cpdf__dock" ref={dockRef}>
+              {/* Find docks here too (UXD-10): never over the header / title. */}
+              {searchOpen && (
+                <div className="cpdf__findrow">
+                  <SearchPanel
+                    documentId={documentId}
+                    ctl={searchCtl}
+                    onClose={() => setSearchOpen(false)}
+                    focusTick={searchFocusTick}
+                    seed={searchSeed}
+                    canRedact={editing}
+                    onRedactMatches={redactSearchMatches}
+                  />
+                </div>
+              )}
               {ocr.phase !== 'idle' && (
                 <div className="cpdf__ocrbar" role={ocr.phase === 'error' ? 'alert' : 'status'} aria-live="polite" data-phase={ocr.phase}>
                   <Icon name="scan" size={20} />
@@ -8105,7 +8143,13 @@ export function Viewer({
         )}
         {!presenting && phone && <QuickTools tools={phoneTools} after={historyTools} phone phoneMore={phoneMore} />}
         {ctxMenu && <ContextMenu menu={ctxMenu} onClose={closeCtx} />}
-        {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+        {paletteOpen && (
+          <CommandPalette
+            commands={commands}
+            onClose={() => setPaletteOpen(false)}
+            onFindText={(q) => { setSearchSeed({ q: q.slice(0, 200), n: Date.now() }); openFind(); }}
+          />
+        )}
         {fillAsk && (
           <ConfirmDialog
             title="Fill these form fields?"
@@ -8131,17 +8175,6 @@ export function Viewer({
               </tbody>
             </table>
           </ConfirmDialog>
-        )}
-        {searchOpen && (
-          <SearchPanel
-            documentId={documentId}
-            ctl={searchCtl}
-            onClose={() => setSearchOpen(false)}
-            focusTick={searchFocusTick}
-            seed={searchSeed}
-            canRedact={editing}
-            onRedactMatches={redactSearchMatches}
-          />
         )}
         {organizing && (
           <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
