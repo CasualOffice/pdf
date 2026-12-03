@@ -90,6 +90,12 @@ PDF signing has two distinct meanings — we need **both**:
 | @signpdf/signpdf | MIT | ✅ |
 | node-forge | BSD-3 (use this option) | ✅ |
 | Yjs, Hocuspocus | MIT | ✅ |
+| @pdf-lib/fontkit, fflate | MIT | ✅ |
+| jpeg-js | BSD-3 | ✅ |
+| onnxruntime-web (OCR runtime) | MIT | ✅ |
+| PaddleOCR PP-OCRv5 models (fetched at runtime, not bundled) | Apache-2.0 | ✅ |
+| @modelcontextprotocol/sdk (MCP server bin) | MIT | ✅ |
+| Fonts: Arimo, Tinos, Cousine, Carlito, Caladea, Noto, Google Fonts (on demand) | OFL-1.1 (fonts only, decision #4) | ✅ |
 | PDF.js | Apache-2.0 | ✅ (fallback/reference) |
 | **MuPDF / mupdf-rs** | **AGPL-3.0** | ❌ **excluded** |
 
