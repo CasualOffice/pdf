@@ -231,6 +231,7 @@ jobs:
             verify-redact-text \
             verify-tool-pageedit \
             verify-context-menus \
+            verify-links-bookmarks \
             verify-perf; do
             echo "::group::$t"
             node "$t.mjs" || { echo "::error::$t failed"; fail=1; }

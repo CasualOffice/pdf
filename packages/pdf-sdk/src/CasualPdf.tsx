@@ -324,7 +324,15 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
       // Text box: starts empty, a usable size, in the text colour (EmbedPDF's
       // default is a red 100×20pt "Insert text" box). It grows as you type (chrome.tsx).
       createPluginRegistration(AnnotationPluginPackage, {
-        tools: [{ id: 'freeText', defaults: { contents: '', fontColor: '#1f2430' }, clickBehavior: { enabled: true, defaultSize: { width: 180, height: 24 }, defaultContent: '' } }],
+        tools: [
+          { id: 'freeText', defaults: { contents: '', fontColor: '#1f2430' }, clickBehavior: { enabled: true, defaultSize: { width: 180, height: 24 }, defaultContent: '' } },
+          // Links: drag a rectangle (or click for a 120×20 pt area); the viewer
+          // then asks where it goes (LinkDialog). Thin blue underline.
+          { id: 'link', defaults: { strokeColor: '#1a5fd6', strokeWidth: 1 }, clickBehavior: { enabled: true, defaultSize: { width: 120, height: 20 } } },
+        ],
+        // Link clicks are routed through the viewer (chrome.tsx): page links
+        // jump; web/email links ask first and only http(s)/mailto ever open.
+        autoOpenLinks: false,
       }),
       createPluginRegistration(FormPluginPackage),
       // E-signature: draw/type a signature, then place it as a stamp/ink
