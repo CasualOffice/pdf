@@ -3704,3 +3704,238 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 .cpdf[data-phone='true'] .cpdf__ra-status { order: 5; flex-basis: 100%; max-width: none; text-align: center; padding-bottom: 0.25rem; }
 /* The selection / object bar wraps instead of running off a phone screen. */
 .cpdf[data-phone='true'] .cpdf__objbar { max-width: calc(100cqi - 1rem); flex-wrap: wrap; justify-content: center; }
+
+/* ══ Guidance, illustrations, micro-demos, sticky panel footers (UX pass) ══════
+   Illustrations + demos are themed only through these tokens → light/dark. */
+.cpdf-illus {
+  --il-bg: var(--color-accent-soft, #e8f0fe);
+  --il-paper: var(--color-surface, #fff);
+  --il-edge: var(--color-border, #d4d7dd);
+  --il-line: var(--color-divider, #dfe2e7);
+  --il-ink: var(--color-text-muted, #6a6a6a);
+  --il-accent: var(--color-accent, #2563eb);
+  --il-on-accent: var(--color-on-accent, #fff);
+  --il-ok: var(--color-success, #166534);
+  --il-warn: var(--color-warning, #b45309);
+  --il-redact: var(--color-text, #1b1c1f);
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.cpdf-illus .il-bg { fill: var(--il-bg); }
+.cpdf-illus .il-stage { fill: var(--color-surface-alt, #f2f4f7); }
+.cpdf-illus .il-paper { fill: var(--il-paper); stroke: var(--il-edge); stroke-width: 1; }
+.cpdf-illus .il-line { fill: var(--il-line); }
+.cpdf-illus .il-ink { fill: var(--il-ink); }
+.cpdf-illus .il-ink-fill { fill: color-mix(in srgb, var(--il-ink) 30%, transparent); }
+.cpdf-illus .il-accent { fill: var(--il-accent); }
+.cpdf-illus .il-on-accent { fill: var(--il-on-accent); }
+.cpdf-illus .il-on-accent-stroke { fill: none; stroke: var(--il-on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.cpdf-illus .il-stroke-accent { fill: none; stroke: var(--il-accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.cpdf-illus .il-stroke-ink { fill: none; stroke: var(--il-ink); stroke-width: 3; stroke-linecap: round; }
+.cpdf-illus .il-stroke-warn { fill: none; stroke: var(--il-warn); stroke-width: 3; stroke-linecap: round; }
+.cpdf-illus .il-warn { fill: var(--il-warn); }
+.cpdf-illus .il-ok { fill: var(--il-ok); }
+.cpdf-illus .il-check { fill: none; stroke: var(--il-on-accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.cpdf-illus .il-field { fill: var(--il-paper); stroke: var(--il-ink); stroke-width: 1; }
+.cpdf-illus .il-field-accent { fill: color-mix(in srgb, var(--il-accent) 18%, var(--il-paper)); stroke: var(--il-accent); stroke-width: 1.2; }
+.cpdf-illus .il-redact { fill: var(--il-redact); }
+.cpdf-illus .il-select { fill: color-mix(in srgb, var(--il-accent) 12%, transparent); stroke: var(--il-accent); stroke-width: 1; }
+.cpdf-illus .il-photo { fill: color-mix(in srgb, var(--il-accent) 22%, var(--il-paper)); }
+.cpdf-illus .il-handles { fill: none; stroke: var(--il-accent); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.cpdf-illus .il-glass { fill: color-mix(in srgb, var(--il-paper) 70%, transparent); stroke: var(--il-accent); stroke-width: 3; }
+.cpdf-illus .il-cursor { fill: var(--color-text, #1b1c1f); stroke: var(--il-paper); stroke-width: 1; }
+.cpdf-illus .il-pen { fill: var(--il-ink); }
+.cpdf-illus .il-added { fill: color-mix(in srgb, #16a34a 28%, var(--il-paper)); }
+.cpdf-illus .il-removed { fill: color-mix(in srgb, #dc2626 24%, var(--il-paper)); }
+.cpdf-illus .il-lift { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.18)); }
+.cpdf__empty .cpdf-illus { margin-bottom: var(--space-1, 0.25rem); }
+
+/* Micro-demos: resting styles = final frame; keyframes animate into it. */
+.cpdf-demo {
+  display: block;
+  width: 100%;
+  max-width: 13rem;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  margin: var(--space-2, 0.5rem) auto 0;
+  border-radius: var(--radius-md, 0.5rem);
+  outline-offset: 2px;
+}
+.cpdf-demo:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); }
+.cpdf-demo * { transform-box: view-box; }
+.cpdf-demo[data-play='false'] *,
+.cpdf-demo:hover *,
+.cpdf-demo:focus *,
+.cpdf-demo:focus-within * { animation-play-state: paused !important; }
+.demo-form-field { animation: cpdf-demo-form-field 4.2s ease-in-out infinite; }
+.demo-form-cursor { animation: cpdf-demo-form-cursor 4.2s ease-in-out infinite; }
+@keyframes cpdf-demo-form-field {
+  0%, 12% { transform: translate(26px, 46px) scale(0.5); opacity: 0; }
+  20% { transform: translate(26px, 46px) scale(0.5); opacity: 1; }
+  55% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes cpdf-demo-form-cursor {
+  0%, 20% { transform: translate(100px, 76px); }
+  55%, 100% { transform: translate(78px, 30px); }
+}
+.demo-redact-bar { transform-origin: 27px 37px; animation: cpdf-demo-sweep 4s ease-in-out infinite; }
+.demo-redact-cursor { animation: cpdf-demo-sweep-cursor 4s ease-in-out infinite; }
+@keyframes cpdf-demo-sweep { 0%, 15% { transform: scaleX(0.02); } 60%, 100% { transform: scaleX(1); } }
+@keyframes cpdf-demo-sweep-cursor { 0%, 15% { transform: translate(28px, 40px); } 60%, 100% { transform: translate(var(--demo-end-x, 93px), 40px); } }
+.demo-link .demo-redact-cursor { --demo-end-x: 71px; }
+.demo-sign-path { stroke-dasharray: 100; stroke-dashoffset: 0; animation: cpdf-demo-draw 4s ease-in-out infinite; }
+.demo-sign-pen { animation: cpdf-demo-pen 4s ease-in-out infinite; }
+@keyframes cpdf-demo-draw { 0%, 10% { stroke-dashoffset: 100; } 70%, 100% { stroke-dashoffset: 0; } }
+@keyframes cpdf-demo-pen { 0%, 10% { transform: translate(26px, 50px); } 30% { transform: translate(46px, 40px); } 50% { transform: translate(66px, 44px); } 70%, 100% { transform: translate(92px, 48px); } }
+.demo-et-box { animation: cpdf-demo-fade-in 4s ease-in-out infinite; }
+.demo-et-text { transform-origin: 29px 38px; animation: cpdf-demo-type 4s steps(6, end) infinite; }
+.demo-et-caret { animation: cpdf-demo-caret 4s linear infinite; }
+.demo-et-cursor { animation: cpdf-demo-et-cursor 4s ease-in-out infinite; }
+@keyframes cpdf-demo-fade-in { 0%, 22% { opacity: 0; } 30%, 100% { opacity: 1; } }
+@keyframes cpdf-demo-type { 0%, 35% { transform: scaleX(0.05); } 80%, 100% { transform: scaleX(1); } }
+@keyframes cpdf-demo-caret { 0%, 30% { opacity: 0; transform: translateX(-38px); } 35% { opacity: 1; transform: translateX(-38px); } 80%, 100% { opacity: 1; transform: none; } }
+@keyframes cpdf-demo-et-cursor { 0% { transform: translate(96px, 70px); } 25%, 100% { transform: translate(60px, 40px); } }
+.demo-ei-img { animation: cpdf-demo-ei 4s ease-in-out infinite; }
+.demo-ei-cursor { animation: cpdf-demo-ei-cursor 4s ease-in-out infinite; }
+@keyframes cpdf-demo-ei { 0%, 25% { transform: translate(-10px, -4px) scale(0.85); } 65%, 100% { transform: none; } }
+@keyframes cpdf-demo-ei-cursor { 0% { transform: translate(98px, 80px); } 25% { transform: translate(64px, 50px); } 65%, 100% { transform: translate(78px, 58px); } }
+.demo-org-b { animation: cpdf-demo-org-b 4.4s ease-in-out infinite; }
+.demo-org-a { animation: cpdf-demo-org-a 4.4s ease-in-out infinite; }
+@keyframes cpdf-demo-org-b { 0%, 15% { transform: translateX(-33px); } 30% { transform: translate(-16px, -10px); } 60%, 100% { transform: none; } }
+@keyframes cpdf-demo-org-a { 0%, 30% { transform: translateX(33px); } 60%, 100% { transform: none; } }
+.demo-cmp-a, .demo-cmp-b { animation: cpdf-demo-fade-in 4s ease-in-out infinite; }
+.demo-cmp-b { animation-delay: 0.4s; }
+@media (prefers-reduced-motion: reduce) {
+  .cpdf-demo *, .cpdf-demo { animation: none !important; transition: none !important; }
+}
+
+/* Guide: steps · hint · success. Compact so it never pushes actions away. */
+.cpdf__guide { padding: var(--space-2, 0.5rem) var(--space-2, 0.5rem) 0; }
+.cpdf__guide-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3125rem 0.5rem;
+  margin: 0 0 var(--space-2, 0.5rem);
+  padding: 0;
+  font: 500 0.75rem/1.3 var(--font-sans, system-ui, sans-serif);
+  color: var(--color-text-muted, #6a6a6a);
+}
+.cpdf__guide-steps li { display: inline-flex; align-items: center; gap: 0.3rem; }
+.cpdf__guide-num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-strong, #8f8f8f);
+  font: 700 0.6875rem/1 var(--font-sans, system-ui, sans-serif);
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, transform 200ms ease;
+}
+.cpdf__guide-steps li[data-state='done'] .cpdf__guide-num { background: var(--color-success, #166534); border-color: transparent; color: #fff; }
+.cpdf__guide-steps li[aria-current='step'] { color: var(--color-text, #1b1c1f); font-weight: 700; }
+.cpdf__guide-steps li[aria-current='step'] .cpdf__guide-num { background: var(--color-accent, #2563eb); border-color: transparent; color: var(--color-on-accent, #fff); transform: scale(1.08); }
+.cpdf__guide-hint {
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+  border-radius: var(--radius-md, 0.5rem);
+  background: var(--color-accent-soft, #e8f0fe);
+  color: var(--color-text, #1b1c1f);
+  animation: cpdf-rise 200ms ease-out;
+}
+.cpdf__guide-hint-row { display: flex; align-items: flex-start; gap: var(--space-2, 0.5rem); }
+.cpdf__guide-text { flex: 1; margin: 0; font: 400 0.8125rem/1.45 var(--font-sans, system-ui, sans-serif); }
+.cpdf__guide-text--compact { padding: 0 var(--space-2, 0.5rem); color: var(--color-text-secondary, #4b4b4b); font-size: 0.75rem; }
+.cpdf__guide-x {
+  flex: none;
+  border: 0;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--radius-sm, 0.25rem);
+  background: transparent;
+  color: var(--color-accent-ink, #1d4ed8);
+  font: 600 0.75rem/1.3 var(--font-sans, system-ui, sans-serif);
+  cursor: pointer;
+}
+.cpdf__guide-x:hover { background: color-mix(in srgb, var(--color-accent, #2563eb) 12%, transparent); }
+.cpdf__guide-x:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 1px; }
+.cpdf__guide-done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+  border-radius: var(--radius-md, 0.5rem);
+  background: color-mix(in srgb, var(--color-success, #166534) 12%, var(--color-surface, #fff));
+  font: 600 0.8125rem/1.4 var(--font-sans, system-ui, sans-serif);
+  animation: cpdf-rise 200ms ease-out;
+}
+.cpdf__guide-done-body { flex: 1; min-width: 0; }
+.cpdf__guide-check .il-bg { display: none; }
+.cpdf__guide-check { animation: cpdf-check 260ms 60ms cubic-bezier(0.3, 1.5, 0.6, 1) backwards; }
+.cpdf__guide-check .il-check { stroke-width: 7; }
+@keyframes cpdf-check { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cpdf-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* Tool panels: fixed header · scrolling middle · STICKY action footer. */
+.cpdf__tp-foot { display: flex; flex-wrap: wrap; gap: var(--space-2, 0.5rem); align-items: center; background: var(--color-surface, #fff); }
+.cpdf__tp-foot--actions { padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem); padding-bottom: max(var(--space-2, 0.5rem), env(safe-area-inset-bottom)); }
+.cpdf__tp-foot--actions .cpdf__btn--primary { flex: 1 1 auto; justify-content: center; }
+.cpdf__tp-foot-note { flex-basis: 100%; margin: 0; color: var(--color-text-muted, #6a6a6a); font: 400 0.75rem/1.35 var(--font-sans, system-ui, sans-serif); }
+.cpdf__tp-list--grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.cpdf__tp-list--grid .cpdf__tp-row { min-height: 2.25rem; gap: var(--space-2, 0.5rem); padding: 0 var(--space-1, 0.25rem) 0 var(--space-2, 0.5rem); font-size: 0.8125rem; }
+.cpdf__tp-more > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1, 0.25rem);
+  margin: var(--space-2, 0.5rem) var(--space-2, 0.5rem) var(--space-1, 0.25rem);
+  color: var(--color-text-muted, #6a6a6a);
+  font: 600 0.75rem/1.3 var(--font-sans, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
+}
+.cpdf__tp-more > summary::-webkit-details-marker { display: none; }
+.cpdf__tp-more > summary::before { content: '▸'; transition: transform 150ms ease; }
+.cpdf__tp-more[open] > summary::before { transform: rotate(90deg); }
+.cpdf__tp-more > summary:focus-visible { outline: 2px solid var(--color-focus-ring, #2563eb); outline-offset: 2px; border-radius: 2px; }
+/* Panel + sheet entrance. */
+.cpdf__toolpanel, .cpdf__panel, .cpdf__rightpanel { animation: cpdf-panel-in 180ms ease-out; }
+@keyframes cpdf-panel-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+.cpdf[data-phone='true'] .cpdf__toolpanel,
+.cpdf[data-phone='true'] .cpdf__rightpanel,
+.cpdf[data-phone='true'] .cpdf__panel { animation-name: cpdf-sheet-in; animation-duration: 220ms; }
+@keyframes cpdf-sheet-in { from { transform: translateY(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+/* Phone sheets: never taller than the visible area (keyboard / safe area). */
+.cpdf[data-phone='true'] .cpdf__toolpanel,
+.cpdf[data-phone='true'] .cpdf__rightpanel { max-height: min(75%, 75dvh); }
+/* No-match state under the find bar. */
+.cpdf__search-empty {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+  border-radius: var(--radius-md, 0.5rem);
+  background: var(--color-surface, #fff);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  color: var(--color-text-secondary, #4b4b4b);
+  font: 400 0.8125rem/1.4 var(--font-sans, system-ui, sans-serif);
+  animation: cpdf-rise 180ms ease-out;
+}
+.cpdf__search-empty strong { display: block; color: var(--color-text, #1b1c1f); }
+@media (prefers-reduced-motion: reduce) {
+  .cpdf__guide-hint, .cpdf__guide-done, .cpdf__search-empty,
+  .cpdf__toolpanel, .cpdf__panel, .cpdf__rightpanel, .cpdf__guide-check { animation: none !important; }
+  .cpdf__guide-num, .cpdf__tp-more > summary::before { transition: none !important; }
+}
+/* Phone "peek" sheet: the page above stays visible and tappable. */
+.cpdf[data-phone='true'] .cpdf__toolpanel[data-peek='true'] { max-height: min(50%, 50dvh); box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.2); }
+.cpdf[data-phone='true'] .cpdf__toolpanel[data-peek='true'] .cpdf__tp-body { min-height: 5rem; }
+.cpdf[data-phone='true'] .cpdf-demo { max-width: 9rem; }
+/* Phone: while a bottom sheet is open, toasts drop from the top so they never
+   cover the sheet's action footer. */
+body:has(.cpdf[data-phone='true'] :is(.cpdf__toolpanel, .cpdf__rightpanel, .cpdf__panel)) .cpdf-toaster { top: 4rem; bottom: auto; }

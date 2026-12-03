@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { appMenu, appMenuItem } from './ui-helpers.mjs';
+import { appMenu } from './ui-helpers.mjs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 
@@ -72,7 +72,8 @@ try {
   await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 30000 });
 
   // Pages → All tools → Compress PDF
-  await appMenuItem(page, /All tools/);
+  await appMenu(page);
+  await page.getByRole('menuitem', { name: /All tools/ }).click();
   const hub = page.getByRole('dialog', { name: 'All tools' });
   await hub.waitFor({ timeout: 5000 });
   await hub.getByRole('button', { name: /Compress PDF/ }).click();

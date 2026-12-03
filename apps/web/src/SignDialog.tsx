@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useRef, useState } from 'react';
-import { Icon, useModalDialog } from '@casualoffice/pdf';
+import { Guide, Icon, useModalDialog } from '@casualoffice/pdf';
 
 export function SignDialog({
   onClose,
@@ -59,9 +59,15 @@ export function SignDialog({
             Sign document
           </h2>
         </div>
-        <p className="dialog__body" style={{ textAlign: 'left' }}>
-          Add a cryptographic signature to the current PDF, or place a visible signature stamp on the page first.
-        </p>
+        <div style={{ textAlign: 'left' }}>
+          <Guide
+            id="certify"
+            steps={['Choose your ID', 'Sign and download']}
+            current={busy ? 1 : 0}
+            illustration="signature"
+            hint="Sign with an ID made on this device, or your own certificate. Anyone who changes the file later will see it as tampered."
+          />
+        </div>
 
         <label className="signdlg__owncert-toggle">
           <input

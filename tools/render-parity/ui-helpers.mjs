@@ -59,25 +59,7 @@ export async function tool(page, name) {
   await menu.locator('[role^="menuitem"]').filter({ hasText: name }).first().click();
 }
 
-/** Open the app's ☰ Menu (top level: File ▸ Edit ▸ View ▸ Pages ▸ Protect ▸ Help ▸). */
+/** Open the app's ☰ Menu. */
 export async function appMenu(page) {
   await page.getByRole('button', { name: 'Menu', exact: true }).first().click();
-}
-
-/** Run a ☰ Menu command by name: opens the Menu, then each group's submenu
- *  until the item is found, and clicks it. `group` narrows the search. */
-export async function appMenuItem(page, name, group) {
-  await appMenu(page);
-  const top = page.getByRole('menu', { name: 'Menu' });
-  await top.waitFor({ state: 'visible', timeout: 5000 });
-  const groups = group ? [group] : await top.locator(':scope > [aria-haspopup="menu"]').allTextContents();
-  for (const g of groups) {
-    const label = g.replace(/›\s*$/, '').trim();
-    await top.getByRole('menuitem', { name: label }).first().click();
-    const sub = page.getByRole('menu', { name: label });
-    await sub.waitFor({ state: 'visible', timeout: 3000 });
-    const item = sub.locator('[role^="menuitem"]').filter({ hasText: name }).first();
-    if (await item.count()) { await item.click(); return; }
-  }
-  throw new Error(`Menu item not found: ${name}`);
 }

@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { tool, appMenu, appMenuItem } from './ui-helpers.mjs';
+import { tool, appMenu } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -54,7 +54,8 @@ if (pagesBefore >= 1) pass('initial page count shown correctly'); else fail('pag
 
 // Trigger File → Insert PDF…: intercept the file chooser.
 const chooserPromise = page.waitForEvent('filechooser');
-await appMenuItem(page, 'Insert PDF…');
+await appMenu(page);
+await page.getByRole('menuitem', { name: 'Insert PDF…' }).click();
 const chooser = await chooserPromise;
 
 // Supply the 3-page multi.pdf fixture.

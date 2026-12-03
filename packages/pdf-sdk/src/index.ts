@@ -5,6 +5,9 @@ export { CasualPdf } from './CasualPdf';
 export { Icon } from './ui/icons';
 // One modal-dialog behaviour (focus in / trap / Esc / restore) for SDK + host dialogs.
 export { useModalDialog, setFocusReturn } from './ui/use-dialog';
+export { Illustration, GuideDemo } from './ui/illustrations';
+export type { IllustrationName, DemoName } from './ui/illustrations';
+export { Guide, EmptyState, markGuideDone, guideSeen } from './ui/guide';
 export type { ModalDialogOptions } from './ui/use-dialog';
 export { ConfirmDialog } from './ui/ConfirmDialog';
 export { notify, dismissToast, Toaster } from './ui/toast';
