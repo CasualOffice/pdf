@@ -550,7 +550,7 @@ function Sign() {
             items={[
               [PenLine, 'Visible signatures', 'Draw or type your signature and place it on the page.'],
               [KeyRound, 'Certify with your own ID', 'Use your .p12 or .pfx certificate, read in the browser and never uploaded, or a generated self-signed one.'],
-              [ShieldCheck, 'Verify any signed PDF', 'The signature badge opens a report: document intact since signing, signature valid, who the certificate names, and a plain warning when it is self-signed.'],
+              [ShieldCheck, 'Verify any signed PDF', 'The signature badge opens a report: whether the document is intact since signing, whether the signature is cryptographically valid, who the certificate names, and whether that identity is verified or only self-signed.'],
               [Users, 'Request signatures', 'In a co-editing session (it needs a collaboration server), ask the people in the room to sign in order; an audit page is added. Nothing is emailed.'],
             ]}
           />
@@ -561,7 +561,7 @@ function Sign() {
               <span className="shot">
                 <Shot
                   name="sign"
-                  alt="The signature details dialog in Casual PDF: signature valid, the document is intact since it was signed, with signer, issuer, signing time, SHA-256 and a note that the certificate is self-signed."
+                  alt="The signature details dialog in Casual PDF: signature intact, but the signer's identity is not verified because the certificate is self-signed; signed by Mara Ellison, SHA-256, content digest matches and covers the whole file, signature cryptographically valid."
                 />
               </span>
             </Window>
@@ -569,8 +569,8 @@ function Sign() {
               <span className="chip-ic">
                 <I icon={Check} size={18} />
               </span>
-              <b>Signature valid</b>
-              <span>Document intact since signing</span>
+              <b>Document intact</b>
+              <span>Nothing changed since it was signed</span>
             </p>
           </div>
         </figure>
