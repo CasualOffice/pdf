@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { appMenu } from './ui-helpers.mjs';
+import { appMenu, appMenuItem } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -72,8 +72,7 @@ const download = async (button, name) => {
 };
 const unzip = (f) => JSON.parse(execFileSync('python3', ['-c', 'import zipfile,sys,json\nz=zipfile.ZipFile(sys.argv[1])\nprint(json.dumps({n: z.read(n).decode("utf-8-sig") for n in z.namelist()}))', f]).toString());
 const openTool = async (title) => {
-  await appMenu(page);
-  await page.getByRole('menuitem', { name: 'All tools…' }).click();
+  await appMenuItem(page, 'All tools…');
   await page.locator('.tools-hub__card', { hasText: title }).click();
   await page.locator('#tools-hub-title', { hasText: title }).waitFor({ timeout: 5000 });
 };
