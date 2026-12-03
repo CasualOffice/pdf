@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive # vendor/design-system (link: override) must be present for install
+          fetch-depth: 0 # full history: sitemap lastmod comes from the log (apps/site/scripts/prerender.mjs)
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,7 +36,7 @@ jobs:
       - name: Build editor (/app/) and site (/)
         run: |
           PAGES_BASE=/app/ pnpm -C apps/web run build
-          SITE_BASE=/ SITE_URL=https://${{ vars.PAGES_CUSTOM_DOMAIN || 'pdf.casualoffice.org' }}/ pnpm build:site
+          GITHUB_TOKEN=${{ github.token }} SITE_BASE=/ SITE_URL=https://${{ vars.PAGES_CUSTOM_DOMAIN || 'pdf.casualoffice.org' }}/ pnpm build:site
           pnpm -C apps/site test
           rm -rf out && cp -r apps/site/dist out && cp -r apps/web/dist out/app
           # Old /site/ links → /

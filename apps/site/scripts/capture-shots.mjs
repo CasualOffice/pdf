@@ -4,7 +4,7 @@
 //
 // Prereqs (from the repo root):
 //   pnpm build:web
-//   node apps/site/scripts/make-showcase-pdf.mjs apps/web/dist/rental-agreement.pdf
+//   cp apps/web/dist/sample.pdf apps/web/dist/rental-agreement.pdf   (the editor's sample, under a nicer name)
 //   cp tools/render-parity/fixtures/scanned.pdf apps/web/dist/
 //   (cd tools/render-parity && npm install)   # playwright-core + sharp
 //
