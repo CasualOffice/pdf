@@ -267,6 +267,7 @@ jobs:
             verify-view-state \
             verify-overlays \
             verify-feedback \
+            verify-data-safety \
             verify-search-after-textedit \
             verify-merge \
             verify-organize \

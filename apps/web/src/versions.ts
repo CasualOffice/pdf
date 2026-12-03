@@ -27,3 +27,18 @@ export function boundVersions(
   }
   return dropped;
 }
+
+/**
+ * Run async steps one at a time, in call order. Version undo/redo bake the live
+ * document (async) before they pop the stack, so two quick ⌘Z presses (key
+ * repeat) used to interleave: both popped, the same stale version was pushed
+ * twice and one was orphaned. Every version step goes through one of these.
+ */
+export function serialQueue(): <T>(step: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(step: () => Promise<T>) => {
+    const run = tail.then(step, step);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
