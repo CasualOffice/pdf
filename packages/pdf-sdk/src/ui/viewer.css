@@ -2912,6 +2912,7 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
    live in a bottom toolbar (44 px targets, safe-area aware); panels and All
    tools open as bottom sheets; a small "1 / 3" pill shows the page. */
 .cpdf__pagepill,
+.cpdf__phonezoom,
 .cpdf__sheet-handle,
 .cpdf__sheet-scrim { display: none; }
 .cpdf[data-phone='true'] .cpdf__rrail,
@@ -2941,7 +2942,8 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   display: block;
   position: absolute;
   left: 50%;
-  bottom: 0.75rem;
+  /* Top centre: the bottom corners hold the tool chip and the zoom control. */
+  top: 0.5rem;
   transform: translateX(-50%);
   z-index: 20;
   padding: 0.25rem 0.75rem;
@@ -2951,6 +2953,42 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   font: 600 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+/* Phone zoom: − · % · + at the bottom right (pinch works too). 44 px targets. */
+.cpdf[data-phone='true'] .cpdf__phonezoom {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  right: calc(0.5rem + env(safe-area-inset-right, 0px));
+  bottom: 0.5rem;
+  z-index: 20;
+  height: 2.75rem;
+  border-radius: var(--radius-pill, 999px);
+  background: rgba(34, 34, 34, 0.82);
+  color: #fff;
+  overflow: hidden;
+}
+.cpdf__phonezoom-btn,
+.cpdf__phonezoom-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 600 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cpdf__phonezoom-pct { min-width: 3rem; }
+.cpdf__phonezoom-btn:active,
+.cpdf__phonezoom-pct:active { background: rgba(255, 255, 255, 0.18); }
+.cpdf__phonezoom :focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+@media (forced-colors: active) {
+  .cpdf[data-phone='true'] .cpdf__phonezoom { border: 1px solid CanvasText; }
 }
 /* Bottom sheets: All tools / tool panels and every side panel. */
 .cpdf[data-phone='true'] .cpdf__sheet-scrim {
