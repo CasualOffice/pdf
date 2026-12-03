@@ -272,7 +272,7 @@ export interface CasualPdfProps {
    * skips that step. Text-edit commits use `openDocumentBuffer` internally for a
    * seamless editing experience; `onDocumentReplaced` fires once on tool deactivation.
    */
-  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array) => void;
+  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => void;
   /**
    * Fired when the editor has ALREADY loaded new bytes in place (e.g. leaving
    * text editing) — record them (history, autosave, dirty) but do NOT reload the
@@ -283,8 +283,14 @@ export interface CasualPdfProps {
    * with the user's annotations and typed form values baked in. A host that keeps
    * version undo should store it (not its own last src, which predates those
    * edits) so undo never wipes work. Absent when the editor has nothing newer.
+   *
+   * `earlier` (both callbacks, optional): the states BEFORE `previous`, oldest
+   * first — one per annotation step the swap would otherwise make unreachable
+   * (leaving text editing reloads the document, which drops its annotation
+   * history). Push them, then `previous`, so ⌘Z continues one step at a time
+   * through the annotations made before the text edit.
    */
-  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array) => void;
+  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => void;
   /** Called when the undo button or Ctrl+Z is triggered from within the viewer
    *  chrome. Lets the host inject two-level undo (annotation-history first, then
    *  document-version undo). When omitted, the rail button calls annotation undo. */

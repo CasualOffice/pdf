@@ -271,6 +271,7 @@ jobs:
             verify-feedback \
             verify-data-safety \
             verify-undo-safety \
+            verify-undo-continuity \
             verify-search-after-textedit \
             verify-merge \
             verify-organize \

@@ -4692,8 +4692,8 @@ export function Viewer({
   onModeChange?: (m: Mode) => void;
   apiRef?: MutableRefObject<CasualPdfApi | null>;
   onEdited?: () => void;
-  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array) => void;
-  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array) => void;
+  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => void;
+  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => void;
   onUndo?: () => void;
   onRedo?: () => void;
   hostHistory?: { canUndo: boolean; canRedo: boolean };
@@ -5648,6 +5648,26 @@ export function Viewer({
       clearPatches();
       return true;
     }
+    // One continuous history (UXD-7): the swap below drops the old document's
+    // annotation history, so turn each of its steps into a host version first —
+    // undo one step, export, repeat (oldest first). The old document is replaced
+    // right after, so its steps needn't be redone. Solo only: in a co-editing
+    // session an undo would broadcast deletions to peers.
+    const earlier: Uint8Array[] = [];
+    const h = historyRef.current;
+    if (h && annoApi && exportCap && !collab?.url && (onDocumentUpdatedRef.current || onDocumentReplacedRef.current)) {
+      try {
+        let held = 0;
+        for (let i = 0; i < 20 && h.canUndo() && held < 192 * 1024 * 1024; i++) {
+          h.undo();
+          await annoApi.commit().toPromise();
+          const ab = await exportCap.saveAsCopy().toPromise();
+          if (!ab) break;
+          earlier.unshift(new Uint8Array(ab));
+          held += ab.byteLength;
+        }
+      } catch { /* fewer steps — the edit itself is still undoable */ }
+    }
     try {
       if (onDocumentUpdatedRef.current || !onDocumentReplacedRef.current) {
         // Swap the document IN PLACE (no viewer remount): patches stay up until
@@ -5660,9 +5680,9 @@ export function Viewer({
           syncedBytesRef.current = b;
           setTimeout(clearPatches, 250);
         }
-        onDocumentUpdatedRef.current?.(b, before);
+        onDocumentUpdatedRef.current?.(b, before, earlier);
       } else {
-        onDocumentReplacedRef.current(b, before); // host remounts with the new bytes
+        onDocumentReplacedRef.current(b, before, earlier); // host remounts with the new bytes
       }
       editBytesRef.current = null; setEditBytes(null);
       editDirtyRef.current = false;
@@ -5672,7 +5692,7 @@ export function Viewer({
       // replacement; otherwise they stay the document's exported bytes
       // (getBytes / Download use them) until a retry succeeds.
       if (onDocumentReplacedRef.current) {
-        onDocumentReplacedRef.current(b, before);
+        onDocumentReplacedRef.current(b, before, earlier);
         editBytesRef.current = null; setEditBytes(null);
         editDirtyRef.current = false;
         return true;
