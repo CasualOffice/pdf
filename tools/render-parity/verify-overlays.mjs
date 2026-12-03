@@ -142,6 +142,13 @@ try {
     return hs.length ? Math.min(...hs.map((r) => r.top)) : null;
   }, [vpF.y, vpF.y + vpF.height]);
   assert(matchTop !== null && matchTop - vpF.y > vpF.height * 0.15, `find match has reading margin (${matchTop && Math.round(matchTop - vpF.y)}px from top)`);
+  // UXD-10: the find bar docks above the pages — never over the header/title.
+  const findBox = await page.locator('.cpdf__search').boundingBox();
+  const headBox = await page.locator('.cpdf__head').boundingBox();
+  assert(findBox && headBox && findBox.y >= headBox.y + headBox.height - 1 && findBox.y + findBox.height <= vpF.y + 1, `find bar docked between the header and the pages (find y ${findBox && Math.round(findBox.y)}, header bottom ${Math.round(headBox.y + headBox.height)})`);
+  // UXD-14: the quick-tools column sits beside the scroller, not over the page.
+  const qt = await page.locator('.cpdf__qtools').boundingBox();
+  assert(qt && qt.x + qt.width <= vpF.x + 1, `quick tools docked beside the pages (tools right ${qt && Math.round(qt.x + qt.width)} ≤ pages left ${Math.round(vpF.x)})`);
   await page.keyboard.press('Escape');
 
   // ── B. ⌘/Ctrl = / 0 zoom the document; zoom popover Esc ──────────────────
