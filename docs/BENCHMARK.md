@@ -39,8 +39,13 @@ Legend: ✅ table-stakes (v1) · ➕ differentiator · ⏳ later/stretch
 | **Signing workflows (request, order, audit)** | ✅ | ➕ | ❌ | ➕ ✅ |
 | Comments & threaded replies | ✅ | ✅ | ✅ | ✅ |
 | Desktop app (offline) | ✅ | native SDK | ✅ | ✅ (Tauri) |
-| True body-text editing + reflow | ✅ | partial | partial | ⏳ Tier 2 stretch |
-| OCR (scanned → searchable) | ✅ | ✅ | ✅ | ⏳ Phase 4+ |
+| True body-text editing + reflow | ✅ | partial | partial | 🟡 line-level edits shipped; reflow is Tier 2 |
+| Edit existing images | ✅ | ✅ | ✅ | ✅ |
+| Form authoring (+ auto-detect) | ✅ | ✅ | partial | ✅ |
+| Toolbox (split/compress/convert images/compare/…) | ✅ | partial | partial | ✅ 25+ tools |
+| PDF/A, PDF/UA | ✅ | ✅ | partial | ⏳ P1 |
+| Office ↔ PDF conversion | ✅ | ✅ | ✅ | ⏳ in progress |
+| OCR (scanned → searchable) | ✅ | ✅ | ✅ | ✅ shipped (PaddleOCR, on device) |
 
 ---
 
@@ -85,9 +90,44 @@ These are **gates**, each with a measurable target. A feature isn't "done" until
 
 ## 4. How we hold the bar
 
-- Every gate above maps to an automated test where possible (perf budgets in CI, screenshot diffs for UX-F1, Acrobat-validation fixture for UX-S2, text-extraction assertion for UX-S5).
+- Every gate above maps to an automated test where possible (perf budgets in CI, screenshot diffs for UX-F1, external-validator check for UX-S2, text-extraction assertion for UX-S5). The current map is §5.
 - A feature PR is **not mergeable** until its referenced UX-* gates pass.
 - `ROADMAP.md` phases each list which gates they must clear to ship.
+
+
+---
+
+## 5. Gate → automated test map (2026-12-03)
+
+Tests live in `tools/render-parity/`. `*.test.ts` run in the CI **unit-tests** job (`pnpm test:unit`); `verify-*.mjs` are Playwright E2Es in the **editor-tests** job unless noted. "Manual" = no automated test yet.
+
+| Gate | Status | Tests |
+|---|---|---|
+| UX-P1 first paint | ✅ automated | `verify-perf.mjs` (first page on 500-page text, 50-page scan, 2,000-annotation fixtures) |
+| UX-P2 scrolling / flat memory | ✅ automated | `verify-perf.mjs` (jump-to-last, fling, heap / blob-URL / listener leak loops) |
+| UX-P3 zoom / pan | 🟡 partial | `verify-perf.mjs` (zoom step); `verify-view-state.mjs` (zoom survives edits) |
+| UX-P4 ink latency | manual | — |
+| UX-P5 big-doc open | ✅ automated | `verify-perf.mjs` (500 pages, ~60 MB scan) |
+| UX-I1 contextual toolbar | ✅ automated | `verify-overlays.mjs`, `verify-context-menus.mjs`, `verify-floating.test.ts` |
+| UX-I2 tool discoverability / narrow widths | ✅ automated | `verify-keyboard.mjs`, `verify-feedback.mjs`, `verify-phone-read-print.mjs` |
+| UX-I3 direct manipulation | ✅ automated | `verify-drive.mjs` (marquee), `verify-stamps-shapes.mjs`, `verify-edit-images.mjs` |
+| UX-I4 undo / redo (collab-aware) | 🟡 partial | undo/redo covered in `verify-context-menus.mjs`, `verify-feedback.mjs` (honest version undo); per-user Yjs undo not built |
+| UX-I5 no data loss | ✅ automated | `verify-drive.mjs` (recovery), `verify-feedback.mjs` (state never lost), `verify-view-state.mjs` |
+| UX-I6 visual language / light-dark | 🟡 partial | dark theme persistence in `verify-feedback.mjs`; contrast checked by hand |
+| UX-C1 presence | ✅ automated | `verify-collab-2client.mjs` (avatars, cursors), `verify-collab-share.mjs` |
+| UX-C2 conflict-free | ✅ automated | `verify-collab-binding.test.ts` (concurrent creates converge), `verify-collab-forms.mjs` |
+| UX-C3 offline → online | manual | — |
+| UX-C4 comments | ✅ automated | `verify-comments.test.ts`, `verify-comments-ui.mjs` (anchors survive page reorder: not yet) |
+| UX-S1 sign in ≤ 3 clicks | ✅ automated | `verify-signature-details.mjs`, `verify-collab-signing.mjs`, `verify-signing.test.ts` |
+| UX-S2 verifiable | ✅ automated (OpenSSL) | `verify-signature-openssl.mjs` (independent CMS verify), `verify-signature-owncert.mjs`, `verify-signing-certificate.test.ts`; Acrobat check manual |
+| UX-S3 tamper-evident | ✅ automated | `verify-signature-tamper.test.ts` |
+| UX-S4 rights honoured | 🟡 partial | no client role test yet; permission flags `verify-restrict.mjs`, `verify-tool-security.mjs`; server-side room enforcement lives in `services/collab` |
+| UX-S5 redaction is real | ✅ automated | `verify-redact-text.mjs`, `verify-redact-split.mjs`, `verify-redact-xobject.mjs`, `verify-redact-geom.mjs`, `verify-ai-redact.mjs`, `verify-redact-cover.mjs` (unit job) |
+| UX-F1 render parity | ✅ automated | `run.sh` → `render-web.mjs` + native `render_page` + `compare.mjs` (CI **render-parity** job) |
+| UX-F2 round-trip safety | 🟡 partial | signing is incremental (`verify-signature-*`); `verify-merge.mjs`, `verify-organize.mjs`, `verify-tool-*` check output structure; no generic no-edit round-trip test |
+| UX-F3 print / export | 🟡 partial | `verify-phone-read-print.mjs`, `verify-read-print.test.ts` (print-ready PDF) |
+
+Feature-specific suites (no UX-* id): text editing `verify-textedit-*` (overlay, optionc, googlefont, unicode, grouping, mixed, ocr, persist), `verify-edit-ui`, `verify-edit-font-sub`; OCR / scan `verify-ocr`, `verify-ocr-engine.test.ts`, `verify-scan-to-pdf`, `verify-scan.test.ts`; forms `verify-form-authoring(.test.ts)`, `verify-form-binding.test.ts`; links / bookmarks `verify-links-bookmarks`, `verify-outline.test.ts`; tools `verify-tool-*`, `verify-page-tools-2(.test.ts)`, `verify-compare.test.ts`, `verify-compress.test.ts`, `verify-password-strength.test.ts`; search `verify-search-controller.test.ts`, `verify-search-after-textedit`; AI `verify-ai-*`, `verify-ai-engine.test.ts`, `verify-transport.test.ts`, `verify-mcp.test.ts`, `verify-mcp-stdio.mjs`; open errors `verify-open-errors`.
 
 ---
 

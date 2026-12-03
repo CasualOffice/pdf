@@ -2,17 +2,22 @@
 
 # Text editing — where it is, and the pragmatic path forward
 
-Status: **design / decision doc** (2026-07-04). Written after a multi-agent
-assessment rated the current in-place text editor *demo-grade*. Nothing here is
-built yet; this scopes the options so a direction can be confirmed before coding.
+Status (2026-12-03): **Option A shipped and extended** — line-level quick edits
+with styled spans, a WYSIWYG inline editor, matched fonts (bundled
+metric-compatible, Google Fonts, the installed font on desktop, Noto for other
+scripts), Unicode, and edits on scanned (OCR) lines. Option C (re-subsetting the
+original font) and Option D (reflow) are **not built**; advanced text editing is
+P1 on the [roadmap](./ROADMAP.md). This doc started (2026-07-04) as the decision
+doc after a multi-agent assessment rated the first in-place editor
+*demo-grade*; §1 describes what ships today, §4–§6 the options.
 
 ## 1. Where it is today
 
-The shipped **Edit text** tool ([`textedit-pdfium.ts`](../packages/pdf-sdk/src/textedit-pdfium.ts))
-edits one reconstructed run at a time via PDFium text objects
+The first **Edit text** tool ([`textedit-pdfium.ts`](../packages/pdf-sdk/src/textedit-pdfium.ts))
+edited one reconstructed run at a time via PDFium text objects
 (`FPDFText_SetText` → `FPDFPage_GenerateContent` → `FPDF_SaveAsCopy`). It works
-in the lab case (ASCII, non-subsetted, absolutely-positioned Latin) and degrades
-in the cases that dominate real PDFs:
+in the lab case (ASCII, non-subsetted, absolutely-positioned Latin) and degraded
+in the cases that dominate real PDFs (all addressed below except reflow):
 
 - **Substitutes a standard-14 font on nearly every real document.** Embedded
   fonts are subsets (`ABCDEF+` tag per ISO 32000 §9.6.4); their glyphs can't be
@@ -100,6 +105,48 @@ pdf after OCR". Fixed at the root:
   Arimo-Bold / Arimo-BoldItalic also had "Regular" / "Italic" name tables
   (static instances of the variable font) — renamed so re-edits detect bold.
 
+**Full-fidelity direct edits (2026-12-03).** User report: "edit text … doesn't
+remember exact fonts as well as orientation and other". Measured on
+`fixtures/fidelity.pdf` (`make-fidelity-fixture.mjs`) against the previous
+build, an edit **lost**: the embedded font (Lora subset → Times/Arimo
+substitute, even for letters the subset had), the angle (30° and 90° text came
+back horizontal; the editor was never rotated), Tc / Tw / Tz (spacing collapsed,
+130 % width → 100 %), the z-order (text under a later highlight jumped on top —
+the new text was appended to the END of the content stream), and decorations
+(underline / strike-through kept their old length). The root cause: the direct
+commit *blanked* the old objects and drew the new words with **pdf-lib** at the
+end of the page, horizontally, in a matched face, with none of the text state.
+
+Now the direct commit is done entirely by PDFium
+([`textedit-direct.ts`](../packages/pdf-sdk/src/textedit-direct.ts) →
+`applyRunEdit` in [`textedit-pdfium.ts`](../packages/pdf-sdk/src/textedit-pdfium.ts)):
+
+| Property | How it is kept |
+|---|---|
+| **Exact font** | Per *character*: the run's OWN font object is reused whenever it has the glyph (`FPDFFont_GetGlyphPath`) AND the character round-trips through the text layer (so search / copy still read it). Embedded subsets qualify for every letter they already contain. A letter the subset lacks is drawn in (a) the document's own **full** program when it is embedded unsubsetted (`FPDFFont_GetFontData`), else (b) the installed / metric-compatible / Unicode face, else (c) a standard font — and the banner names the exact missing characters ("“Lora-Regular” is embedded without “z” …"). Only those letters change face. |
+| **Orientation** | Runs are grouped in their own frame (u along the baseline, v up — [`textedit-geom.ts`](../packages/pdf-sdk/src/textedit-geom.ts)), so 30° / 90° / skewed lines group like upright ones; new text is placed along the baseline direction with the original matrix. The inline editor gets the run's matrix as a CSS `transform` (font size divided out, y flipped) about the baseline origin; click targets are rotated too. Pages with `/Rotate` edit in place. |
+| **Tc / Tw / Tz / Ts** | Reused objects keep them (PDFium lays out `SetText` with the object's own state; Tz lives in the matrix, Ts in its origin). They are *probed* for the opened run (`readRunDetail`; width of "cc" − "c" = advance + Tc; "c c" − "cc" = space + Tc + Tw — PDFium has no getter) and shown in the editor (`letter-spacing`, `word-spacing`, `scaleX`). New objects (fallback faces) reproduce Tc / Tw by placement — one object per character (Tc) or per word (Tw). |
+| **Render mode, stroke, opacity** | Reused objects keep them; new objects copy render mode, stroke colour + width and fill / stroke alpha (PDFium writes the ExtGState). The editor shows outline text (`-webkit-text-stroke`) and opacity. |
+| **Z-order, clip** | The original object is rewritten in place, or new objects are inserted right after it (`FPDFPage_InsertObjectAtIndex`) — text on an image stays above it (the image is untouched), text under a later highlight stays under it. Replaced objects are removed with `FPDFPageObj_SetIsActive(false)` (not emitted → gone from the bytes; no off-page residue). |
+| **Decorations** | Underline / strike-through / overline / highlight boxes are vector paths. Paths that sit along a run (thin, under the baseline / through the x-height / above the cap height, or a filled box painted before the text) are classified per run and **stretched** with the edit (`mapU`: unchanged before the edit, scaled across it, shifted after). In a mixed line only the decorated span's line changes. The editor shows them as `text-decoration` / `background-color`. |
+| **Real face in the editor** | [`pageWebFonts`](../packages/pdf-sdk/src/textedit-pdfium.ts) rebuilds each embedded program as a web font: subsets have no Unicode cmap, so every character the page draws is matched to its glyph by outline box + advance (PDFium's glyph path vs. fontkit), and [`textedit-sfnt.ts`](../packages/pdf-sdk/src/textedit-sfnt.ts) writes a cmap + `name` / `OS/2` / `post`. The editor's font stack is that face first, then the matched face — the per-character fallback is exactly what the commit embeds. |
+
+Fallback faces are embedded as small subsets (fontkit + a written cmap / name,
+loaded with `FPDFText_LoadFont` as Identity-H CID fonts with ToUnicode). Gated
+by `verify-textedit-fidelity` (E2E: PyMuPDF texttrace / fonts / bbox log /
+drawings + editor computed styles) and `verify-textedit-fidelity.test.ts`
+(matrix → CSS, frames, decoration classification / stretching, sfnt surgery).
+
+**Remaining limits.** Bare CFF (`FontFile3/Type1C`) and Type 1 programs can't be
+rebuilt as web fonts or re-embedded — the editor shows the matched face and new
+letters use the fallback chain. A subset can never gain glyphs: letters it never
+contained use another face (disclosed). TJ kerning inside a rewritten object is
+replaced by the font's advances (PDFium's `SetText`). Decorations are found only
+for simple line / rectangle paths (≤ 12 segments) along the run. Overlay mode
+covers + redraws upright text only — rotated runs always commit directly; Secure
+(flatten) draws with the run's matrix.
+Vertical writing mode (`Identity-V`) is untested. No reflow (unchanged).
+
 **Root cause (not bugs):** PDF stores *positioned glyphs, not text*, and
 embedded fonts are *subsets missing the glyphs you type*. Real editing therefore
 needs layout reconstruction + font re-subsetting — the layer PDF deliberately
@@ -122,7 +169,13 @@ what it can't do (reflow, exotic scripts, guaranteed typeface match).
 
 ### Recommended sequence: **A now → C when justified → D only as a deliberate bet.**
 
-## 4. Option A — overlay-replace (the proposed build)
+## 4. Option A — overlay-replace (shipped)
+
+> Shipped 2026-07-04 and since folded into the one commit engine
+> (`textedit-commit.ts`, overlay mode); the font work that followed (matched
+> bundled / Google / system / Noto faces) delivered most of what Option C was
+> meant to fix for the common Office and Google families. The sketch below is
+> kept as the design record.
 
 **Model.** Instead of mutating the content stream, treat an edit as: *hide the
 old run, draw new text over it.* Reuses primitives Casual PDF already ships.
@@ -194,8 +247,8 @@ reflow first; depends on C for glyphs. **XL.** Start only on strong user demand.
 ## 7. Decision
 
 - Keep the honest **"Quick text edits"** framing (done, PR #11).
-- Build **Option A** as the primary quick-edit path (proposed here).
-- Revisit **C** as the accuracy upgrade; treat **D** as a deliberate research
-  bet, not a roadmap commitment.
-
-Confirm Option A and it becomes the next implementation PR.
+- **Option A** — built, then extended into the direct + overlay commit engine
+  with styled spans, matched fonts and scanned-line edits (§1).
+- **C** (re-subset the original embedded font) and **D** (intra-box reflow) are
+  the "advanced text editing" P1 item on the roadmap; D stays a deliberate
+  research bet.

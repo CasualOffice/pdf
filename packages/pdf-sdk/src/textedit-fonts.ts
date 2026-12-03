@@ -174,7 +174,10 @@ function pickFace(fam: FamilyEntry, weight: number, italic: boolean): FontMatch 
 export function matchFont(baseName: string, weight: number, italic: boolean): FontMatch | null {
   const n = baseName.toLowerCase().replace(/[^a-z]/g, '');
   for (const fam of FAMILIES) if (fam.test.test(n)) return pickFace(fam, weight, italic);
-  for (const fam of GOOGLE_FAMILIES) if (fam.test.test(n)) return pickFace(fam, weight, italic);
+  // PostScript names carry the style ("Roboto-Regular", "Lora-BoldItalic"); the
+  // curated Google families match on the family alone.
+  const family = n.replace(/(regular|bold|italic|oblique|medium|light|semibold|extrabold|black|thin|book)+$/, '');
+  for (const fam of GOOGLE_FAMILIES) if (fam.test.test(n) || fam.test.test(family)) return pickFace(fam, weight, italic);
   return null;
 }
 

@@ -505,7 +505,7 @@ function Features() {
               [MessageSquare, 'Comments', 'Threads anchored to the text they discuss, with replies, resolve and @mentions.'],
               [TextCursorInput, 'Fill forms', 'Type into interactive (AcroForm) fields, then flatten them when you are done.'],
               [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself. Save, then fill it right away.'],
-              [Type, 'Quick text edits', 'Fix a typo or a value in place. Bold, italic and colour stay where they were, in a matching typeface.'],
+              [Type, 'Quick text edits', 'Fix a typo or a value in place, in the document’s own embedded font. Angle, spacing, outline, opacity, underlines and layering stay exactly as they were.'],
               [Image, 'Edit images', 'Move, resize, crop, rotate, flip, replace or delete the pictures already in a PDF, or save one out as its original file.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
               [Link2, 'Links and bookmarks', 'Turn text or any area into a link to a website, a page or an email address. Build a nested bookmark outline by dragging. Both are saved in the file.'],
@@ -1088,7 +1088,8 @@ function Limits() {
           <ul>
             <li>
               <strong>Text editing is for quick fixes.</strong> It changes one line at a time and does not reflow paragraphs;
-              PDF is not a word-processor format.
+              PDF is not a word-processor format. A letter the document’s embedded font never included is drawn in the
+              closest available face, and the editor tells you which letters.
             </li>
             <li>
               <strong>Self-signed signatures say so.</strong> They are cryptographically valid, but no authority vouches for

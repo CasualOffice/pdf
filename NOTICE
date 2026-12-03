@@ -6,9 +6,14 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 It builds on third-party open source under permissive licenses, including
 (non-exhaustive): PDFium (Apache-2.0/BSD-3), EmbedPDF (MIT), pdf-lib (MIT),
 pdfium-render (Apache-2.0/MIT), lopdf (MIT), @signpdf/signpdf (MIT),
-node-forge (BSD-3), buffer (MIT), fflate (MIT), Yjs (MIT), and Hocuspocus (MIT). See docs/RESEARCH.md
-node-forge (BSD-3), buffer (MIT), jpeg-js (BSD-3), Yjs (MIT), and Hocuspocus (MIT). See docs/RESEARCH.md
-for the full dependency/license inventory. No (A)GPL components are included.
+node-forge (BSD-3), buffer (MIT), fflate (MIT), jpeg-js (BSD-3), onnxruntime-web
+(MIT), @modelcontextprotocol/sdk (MIT, MCP server bin only), Yjs (MIT), and
+Hocuspocus (MIT). See docs/RESEARCH.md for the full dependency/license inventory.
+No (A)GPL components are included.
+
+OCR uses the PaddlePaddle PP-OCRv5 mobile detection and recognition models
+(ONNX, Apache-2.0, https://huggingface.co/PaddlePaddle), downloaded on first use
+and cached by the browser; they are not redistributed in this repository.
 
 Editor UI icons are Adobe Spectrum 2 workflow icons (path data taken from
 @react-spectrum/s2 1.8.2, src icons; Copyright 2015-2024 Adobe; Apache-2.0),
@@ -48,6 +53,8 @@ application), each covering just the glyphs its test uses:
     (OFL-1.1, Copyright The Noto Project Authors), ~5 KB.
   - tools/render-parity/fixtures/roboto-latin-test.ttf — a subset of Roboto
     (OFL-1.1/Apache-2.0, Copyright The Roboto Project Authors), Latin only.
+  - tools/render-parity/fixtures/lora-latin-test.ttf — a Latin subset of Lora
+    (wght 400 instance; OFL-1.1, Copyright The Lora Project Authors), ~24 KB.
 
 Font subsetting/embedding uses @pdf-lib/fontkit (MIT).
 
