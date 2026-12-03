@@ -69,7 +69,7 @@ import {
   Printer,
 } from 'lucide-react';
 
-import { EDITOR_URL, FAQ, REPO_URL, SISTERS } from './seo';
+import { EDITOR_URL, FAQ, RELEASES_URL, REPO_URL, SISTERS } from './seo';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -1025,8 +1025,15 @@ function Run() {
                   Desktop
                 </b>
                 <span>
-                  Built into the <a href="https://github.com/CasualOffice/desktop">Casual Office desktop app</a> (Tauri 2):
-                  works offline, opens .pdf files natively, saves atomically and recovers after a crash.
+                  A standalone Casual PDF app for Windows, macOS and Linux (Tauri 2): works offline, opens .pdf files
+                  natively, saves atomically, recovers after a crash and updates itself. Also built into the{' '}
+                  <a href="https://github.com/CasualOffice/desktop">Casual Office desktop app</a>.{' '}
+                  <span id="download" data-desktop-download>
+                    <span data-dl-soon>Desktop downloads are coming soon.</span>
+                    <a data-dl-ready hidden href={RELEASES_URL}>
+                      Download for Windows, macOS or Linux
+                    </a>
+                  </span>
                 </span>
               </li>
               <li>

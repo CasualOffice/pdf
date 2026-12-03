@@ -207,8 +207,31 @@ function story(el: HTMLElement) {
   document.addEventListener('visibilitychange', sync);
 }
 
+// ---- Desktop download --------------------------------------------------------------------
+// The page ships "coming soon"; once a desktop release (tag desktop-v*) is published,
+// swap in the download link. Best effort: offline / rate-limited → stays "coming soon".
+function desktopDownload() {
+  const box = document.querySelector('[data-desktop-download]');
+  if (!box) return;
+  fetch('https://api.github.com/repos/CasualOffice/pdf/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : []))
+    .then((list: { tag_name?: string; draft?: boolean; prerelease?: boolean; html_url?: string }[]) => {
+      const rel = list.find((r) => r.tag_name?.startsWith('desktop-v') && !r.draft && !r.prerelease);
+      if (!rel?.html_url) return;
+      const soon = box.querySelector<HTMLElement>('[data-dl-soon]');
+      const ready = box.querySelector<HTMLAnchorElement>('[data-dl-ready]');
+      if (!ready) return;
+      ready.href = rel.html_url;
+      ready.textContent = `Download Casual PDF ${rel.tag_name!.replace(/^desktop-v/, '')} for Windows, macOS or Linux`;
+      ready.hidden = false;
+      if (soon) soon.hidden = true;
+    })
+    .catch(() => { /* stays "coming soon" */ });
+}
+
 export function init() {
   theme();
+  desktopDownload();
   menus();
   search();
   reveals();

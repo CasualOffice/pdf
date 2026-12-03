@@ -1,0 +1,211 @@
+# Build + publish the standalone Casual PDF desktop app (apps/desktop, Tauri 2).
+#
+# Trigger: push a tag `desktop-vX.Y.Z` (or run manually). Each platform leg
+# builds its bundles and uploads them to ONE draft GitHub Release, together
+# with the updater artifacts + `latest.json` (tauri-action merges the per-leg
+# entries). Review the draft, then publish it — the in-app updater reads
+# `releases/latest/download/latest.json`, which only resolves for a PUBLISHED,
+# non-prerelease release.
+#
+# Signing is optional and secret-driven — every leg still produces working,
+# unsigned bundles when a secret is absent:
+#   Updater (all):  TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#                   (+ repo variable TAURI_UPDATER_PUBKEY if it differs from the
+#                   pubkey committed in apps/desktop/src-tauri/tauri.conf.json)
+#   macOS:          APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD,
+#                   APPLE_SIGNING_IDENTITY, KEYCHAIN_PASSWORD; notarization:
+#                   APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID
+#   Windows:        WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD
+# See apps/desktop/README.md.
+#
+# NOTE: macOS runners currently appear unavailable to this org (jobs are
+# cancelled instantly in CasualOffice/desktop), so the macOS leg is
+# `continue-on-error` and never blocks the Windows/Linux artifacts.
+name: Release desktop
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/update (e.g. desktop-v0.1.0)'
+        required: true
+        default: 'desktop-v0.1.0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: '--bundles appimage,deb,rpm'
+            optional: false
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: '--target x86_64-pc-windows-msvc --bundles nsis,msi'
+            optional: false
+          - name: windows-arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            args: '--target aarch64-pc-windows-msvc --bundles nsis,msi'
+            optional: false
+          - name: macos-universal
+            os: macos-latest
+            target: aarch64-apple-darwin,x86_64-apple-darwin
+            args: '--target universal-apple-darwin --bundles app,dmg'
+            optional: true
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Linux system deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libayatana-appindicator3-dev patchelf libssl-dev libdbus-1-dev libfuse2
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - run: pnpm install --frozen-lockfile
+
+      # ---- Optional signing: only configured when the secret exists ----------
+      - name: Updater signing key
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          KEY_PW: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          overrides='{}'
+          if [ -n "$KEY" ]; then
+            {
+              echo "TAURI_SIGNING_PRIVATE_KEY<<__EOF__"; echo "$KEY"; echo "__EOF__"
+              echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$KEY_PW"
+            } >> "$GITHUB_ENV"
+            overrides='{"bundle":{"createUpdaterArtifacts":true}}'
+            if [ -n "$PUBKEY" ]; then
+              overrides=$(node -e 'console.log(JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.argv[1]}}}))' "$PUBKEY")
+            fi
+            echo "Updater artifacts: ON"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY not set — building WITHOUT updater artifacts (no auto-update for this release)."
+          fi
+          echo "$overrides" > "$RUNNER_TEMP/tauri.updater.json"
+
+      - name: macOS signing (optional)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # The Tauri bundler signs/notarizes when these env vars are present.
+          # Export them only when set: an empty APPLE_CERTIFICATE would make it
+          # try (and fail) to import a certificate.
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY KEYCHAIN_PASSWORD; do
+              echo "$v=${!v}" >> "$GITHUB_ENV"
+            done
+            echo "macOS code signing: ON"
+            if [ -n "$APPLE_ID" ]; then
+              for v in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do echo "$v=${!v}" >> "$GITHUB_ENV"; done
+              echo "macOS notarization: ON"
+            fi
+          else
+            echo "::warning::APPLE_CERTIFICATE not set — macOS build is unsigned (Gatekeeper will warn)."
+          fi
+
+      - name: Windows signing (optional)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $out = "$env:RUNNER_TEMP/tauri.windows.json"
+          if ($env:WINDOWS_CERTIFICATE) {
+            $pfx = "$env:RUNNER_TEMP/cert.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $pw = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+            Remove-Item $pfx
+            @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint } } } | ConvertTo-Json -Depth 5 | Set-Content $out
+            Write-Host "Windows code signing: ON ($($cert.Subject))"
+          } else {
+            '{}' | Set-Content $out
+            Write-Host "::warning::WINDOWS_CERTIFICATE not set — Windows installers are unsigned (SmartScreen will warn)."
+          }
+
+      - name: Merge config overrides
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs"), path = require("path");
+            const t = process.env.RUNNER_TEMP;
+            const merge = (a, b) => { for (const k of Object.keys(b)) a[k] = (b[k] && typeof b[k] === "object" && !Array.isArray(b[k])) ? merge(a[k] || {}, b[k]) : b[k]; return a; };
+            let cfg = {};
+            for (const f of ["tauri.updater.json", "tauri.windows.json"]) {
+              const p = path.join(t, f);
+              if (fs.existsSync(p)) cfg = merge(cfg, JSON.parse(fs.readFileSync(p, "utf8").replace(/^﻿/, "")));
+            }
+            fs.writeFileSync(path.join(t, "tauri.ci.json"), JSON.stringify(cfg));
+            console.log(JSON.stringify(cfg));
+          '
+
+      - name: Build + upload to draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          args: ${{ matrix.args }} --config ${{ runner.temp }}/tauri.ci.json
+          tagName: ${{ env.TAG }}
+          releaseName: 'Casual PDF desktop ${{ env.TAG }}'
+          releaseBody: |
+            Casual PDF for Windows, macOS and Linux.
+
+            - **Windows**: `*-setup.exe` (recommended, auto-updates) or `.msi` — x64 and arm64.
+            - **macOS**: `.dmg` (universal: Apple silicon + Intel).
+            - **Linux**: `.AppImage` (auto-updates), `.deb`, `.rpm`.
+
+            Unsigned builds show an OS warning on first launch — see apps/desktop/README.md.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
