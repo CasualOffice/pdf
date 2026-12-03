@@ -18,6 +18,7 @@ import { parsePageRange } from '@casualoffice/pdf/tools/pageedit-util';
 import type { ToolDef, ToolPanelProps } from './types';
 import { ErrorBox, ResultBox, plainError } from './pageedit-ui';
 import { CancellableProgress, plural, useToolRun, type RunProgress } from './run-ui';
+import { TableActions, TablePreview, downloadText } from './table-actions';
 import './scan-editable.css';
 
 type Mode = 'recreate' | 'original' | 'searchable';
@@ -173,6 +174,18 @@ function ScanToEditablePanel({ ctx, signal, setBusy, input }: ToolPanelProps) {
       setReworking(null);
     }
   };
+  // Table export helpers (loaded with the converter).
+  const [exp, setExp] = useState<typeof import('@casualoffice/pdf/ocr/convert') | null>(null);
+  useEffect(() => {
+    if (pages && !exp) void import('@casualoffice/pdf/ocr/convert').then(setExp);
+  }, [pages, exp]);
+  const toggleGrid = (p: AnalyzedPage, ti: number, on: boolean) => setPages((cur) => cur && cur.map((x) => {
+    if (x.id !== p.id) return x;
+    let n = -1;
+    const blocks = x.blocks.map((b) => (b.kind === 'table' && ++n === ti ? { ...b, grid: { ...b.grid, gridLines: on } } : b));
+    // A new id re-renders its preview.
+    return { ...x, blocks, id: `${x.id.replace(/~g\d+$/, '')}~g${Date.now()}` };
+  }));
   const move = (i: number, d: -1 | 1) => setPages((cur) => {
     if (!cur) return cur;
     const j = i + d;
@@ -281,10 +294,39 @@ function ScanToEditablePanel({ ctx, signal, setBusy, input }: ToolPanelProps) {
                   </div>
                   {reworking === p.id && <span className="pe-muted" role="status">Turning the page…</span>}
                 </div>
+                {exp && exp.tablesOfPages([p]).map((t, ti) => {
+                  const grid = p.blocks.filter((b) => b.kind === 'table')[ti] as Extract<AnalyzedPage['blocks'][number], { kind: 'table' }>;
+                  const et = { ...t, page: i + 1 };
+                  const label = `Page ${i + 1}, table ${t.index}`;
+                  return (
+                    <div key={ti} className="scanedit-table" data-testid="recreate-table" data-inferred={t.inferred}>
+                      <strong>Table {t.index}</strong>{' '}
+                      <span className="pe-muted">{t.rows.length} × {t.rows[0]?.length ?? 0}{t.inferred ? ' · found from the layout (no ruling lines)' : ' · ruled'}</span>
+                      <TablePreview t={et} max={4} />
+                      {t.inferred && (
+                        <label className="pe-check">
+                          <input type="checkbox" checked={grid.grid.gridLines !== false} onChange={(e) => toggleGrid(p, ti, e.target.checked)} aria-label={`Add grid lines to ${label}`} />
+                          Add grid lines <span className="pe-muted">— off keeps the borderless look</span>
+                        </label>
+                      )}
+                      <TableActions ctx={ctx} t={et} base={ctx.baseName} label={label} />
+                    </div>
+                  );
+                })}
               </li>
             );
           })}
         </ol>
+        {exp && (
+          <div className="pe-row" role="group" aria-label="Export">
+            <button type="button" className="signdlg__btn" disabled={!exp.tablesOfPages(pages).length} onClick={() => ctx.download(exp.tablesZip(ctx.baseName, exp.tablesOfPages(pages)), `${ctx.baseName}-tables.zip`)}>
+              Export tables (.zip of CSV)
+            </button>
+            <button type="button" className="signdlg__btn" onClick={() => downloadText(ctx, exp.pagesToMarkdown(pages), `${ctx.baseName}.md`, 'text/markdown')}>
+              Export as Markdown
+            </button>
+          </div>
+        )}
         {flagged.length > 0 && (
           <details className="scanedit-review" data-testid="recreate-flagged">
             <summary>{plural(flagged.length, 'word')} to double-check — the recognizer wasn’t sure. They’re marked with a note in the document.</summary>

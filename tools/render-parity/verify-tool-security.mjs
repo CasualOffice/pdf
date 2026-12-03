@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { tool, appMenu } from './ui-helpers.mjs';
+import { tool, appMenu, appMenuItem } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -76,8 +76,7 @@ async function openApp(src, viewport = { width: 1280, height: 900 }) {
 }
 const waitRendered = (page) => page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 30000 });
 async function openTool(page, name) {
-  await appMenu(page);
-  await page.getByRole('menuitem', { name: 'All tools…' }).click();
+  await appMenuItem(page, 'All tools…');
   await page.getByRole('button', { name: new RegExp(name) }).first().click({ timeout: 5000 });
 }
 let dlCount = 0;

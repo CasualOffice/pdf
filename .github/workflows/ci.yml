@@ -270,6 +270,7 @@ jobs:
             verify-keyboard \
             verify-ocr \
             verify-scan-editable \
+            verify-scan-tables \
             verify-tool-images \
             verify-scan-to-pdf \
             verify-open-errors \
@@ -324,3 +325,84 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           node verify-convert-docker.mjs
+
+  # Compatibility corpus (docs/COMPATIBILITY.md): a generated, licence-clean
+  # corpus of real-world PDF features (versions, xref/object streams, incremental,
+  # linearized, every encryption, damaged xrefs, Type1/TrueType/CFF/Type3/CID
+  # fonts, forms + XFA, signatures, every annotation type, layers, transparency,
+  # colour spaces, JPX/JBIG2/CCITT, odd page boxes, tagged, PDF/A, attachments,
+  # JavaScript) is opened with the shipped engines and pushed through every write
+  # path; outputs are validated by PyMuPDF + qpdf (pikepdf) + pdf-lib + PDFium.
+  # PRs run the fast subset; the nightly workflow runs everything.
+  compat:
+    needs: detect
+    if: needs.detect.outputs.has_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Harness deps (test-only — never shipped)
+        run: |
+          python3 -m pip install --quiet --break-system-packages pymupdf pikepdf pyhanko fonttools pillow || python3 -m pip install --quiet pymupdf pikepdf pyhanko fonttools pillow
+          (cd tools/render-parity && npm install)
+      - name: Generate corpus
+        run: python3 tools/render-parity/compat/make-corpus.py tools/render-parity/compat/corpus
+      - name: Round trips (fast subset)
+        run: node --experimental-transform-types --no-warnings --import ./tools/render-parity/compat/register.mjs tools/render-parity/compat/compat.ts tools/render-parity/compat/corpus --fast
+
+  # Security: fixed-seed mutation fuzz smoke over the shipped engines (PDFium-WASM,
+  # pdf-lib, Rust core wasm) + the native core; hostile-content E2E (no script,
+  # no HTML injection, no auto-open, unsafe link schemes refused) under the
+  # production CSP; dependency audit (blocking on CRITICAL advisories).
+  security:
+    needs: detect
+    if: needs.detect.outputs.has_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Dependency audit (npm) — fails on critical
+        run: |
+          pnpm audit --audit-level high || true   # full report (non-blocking)
+          pnpm audit --audit-level critical
+      - name: Dependency audit (cargo) — report
+        run: |
+          cargo install cargo-audit --locked --quiet || true
+          cargo audit || echo "::warning::cargo audit reported advisories (see docs/SECURITY.md §4)"
+      - name: Harness deps (test-only — never shipped)
+        run: |
+          python3 -m pip install --quiet --break-system-packages pymupdf pikepdf pyhanko fonttools pillow || python3 -m pip install --quiet pymupdf pikepdf pyhanko fonttools pillow
+          cd tools/render-parity && npm install
+          PW_VER=$(node -p "require('playwright-core/package.json').version")
+          npx --yes "playwright@$PW_VER" install chromium
+      - name: Fuzz smoke — native core (fixed seed)
+        working-directory: crates/casual-pdf-core
+        run: cargo test --release --test fuzz_smoke
+      - name: Fuzz smoke — shipped JS/WASM engines (fixed seed)
+        run: node --experimental-transform-types --no-warnings --import ./tools/render-parity/compat/register.mjs tools/render-parity/compat/fuzz.ts --iters 20 --seed 1
+      - name: Hostile content E2E (under the production CSP)
+        run: |
+          pnpm -C apps/web build
+          python3 tools/render-parity/compat/make-corpus.py tools/render-parity/compat/corpus
+          node tools/render-parity/verify-security-content.mjs
+      - name: Upload fuzz failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures
+          path: tools/render-parity/compat/fuzz-failures/

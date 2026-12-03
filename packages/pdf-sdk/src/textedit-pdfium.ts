@@ -24,6 +24,7 @@ import { init } from '@embedpdf/pdfium';
 import pdfiumWasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { groupTextRuns, joinPieces, type TextObjGeom } from './textedit-grouping';
 import { buildSpans, type PdfTextSpan, type SpanStyle } from './textedit-spans';
+import type { OutlineGlyph } from './textedit-sfnt';
 import { classifyDecoration, frameBox, fromFrame, mapU, matrixInfo, stretchAlong, toFrame, type Decoration, type Matrix, type MatrixInfo } from './textedit-geom';
 
 const FPDF_PAGEOBJ_TEXT = 1;
@@ -118,6 +119,10 @@ export interface Pdfium {
   FPDF_GetLastError(): number;
   FPDFText_CountChars(textPage: number): number;
   FPDFText_GetText(textPage: number, start: number, count: number, buffer: number): number;
+  FPDFText_GetTextObject(textPage: number, index: number): number;
+  FPDFText_GetCharOrigin(textPage: number, index: number, x: number, y: number): boolean;
+  FPDFText_GetUnicode(textPage: number, index: number): number;
+  FPDFText_IsGenerated(textPage: number, index: number): number;
 }
 
 let modulePromise: Promise<Pdfium> | null = null;
@@ -304,6 +309,11 @@ export interface PdfTextRun {
   v1: number;
   /** Underline / strike-through / overline / highlight paths drawn with the run. */
   decorations: Decoration[];
+  /** Vertical writing (CJK with a vertical CMap): characters step down the column. */
+  vertical?: boolean;
+  /** Unit writing direction of the run frame (u axis): the baseline, or down
+   *  the column for vertical text. */
+  dir?: [number, number];
 }
 
 const FPDF_TEXTRENDERMODE_INVISIBLE = 3;
@@ -484,17 +494,49 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number, opts: { d
       for (const r of recs) if (!r.invisible && r.text.trim().length) spacing.set(r.index, probeSpacing(p, r.obj, r.text, r.info.dir, r.info.hscale));
     }
 
+    // Vertical writing (Identity-V and other vertical CMaps): the characters of
+    // an object step DOWN its column (along −up) instead of along the baseline.
+    const vertical = new Set<number>();
+    {
+      const xy = m._malloc(16);
+      const first = new Map<number, [number, number]>();
+      const lastOf = new Map<number, [number, number]>();
+      try {
+        const nc = p.FPDFText_CountChars(textPage);
+        for (let i = 0; i < nc; i++) {
+          if (p.FPDFText_IsGenerated(textPage, i) === 1) continue;
+          const o = p.FPDFText_GetTextObject(textPage, i);
+          if (!o || !p.FPDFText_GetCharOrigin(textPage, i, xy, xy + 8)) continue;
+          const [x, y] = new Float64Array(m.HEAPU8.buffer, xy, 2);
+          if (!first.has(o)) first.set(o, [x, y]);
+          lastOf.set(o, [x, y]);
+        }
+      } finally { m._free(xy); }
+      for (const r of recs) {
+        const a = first.get(r.obj), b = lastOf.get(r.obj);
+        if (!a || !b) continue;
+        const d: [number, number] = [b[0] - a[0], b[1] - a[1]];
+        const along = d[0] * r.info.dir[0] + d[1] * r.info.dir[1];
+        const down = -(d[0] * r.info.up[0] + d[1] * r.info.up[1]);
+        if (down > 0.5 && down > 2 * Math.abs(along)) vertical.add(r.index);
+      }
+    }
     // Group per orientation, in that orientation's frame.
     const buckets = new Map<string, ObjRec[]>();
     for (const r of recs) {
-      const k = r.info.upright ? 'up' : `${Math.round(r.info.angle * 2) / 2}|${Math.sign(r.m[0] * r.m[3] - r.m[1] * r.m[2])}`;
+      const k = vertical.has(r.index)
+        ? `v|${Math.round(r.info.angle * 2) / 2}`
+        : r.info.upright ? 'up' : `${Math.round(r.info.angle * 2) / 2}|${Math.sign(r.m[0] * r.m[3] - r.m[1] * r.m[2])}`;
       const b = buckets.get(k);
       if (b) b.push(r); else buckets.set(k, [r]);
     }
     const byIndex = new Map(recs.map((r) => [r.index, r]));
     const runs: PdfTextRun[] = [];
     for (const objs of buckets.values()) {
-      const dir: [number, number] = objs[0].info.upright ? [1, 0] : objs[0].info.dir;
+      const isV = vertical.has(objs[0].index);
+      // The frame's u runs along the writing direction: the baseline, or down
+      // the column for vertical text.
+      const dir: [number, number] = isV ? [-objs[0].info.up[0], -objs[0].info.up[1]] : objs[0].info.upright ? [1, 0] : objs[0].info.dir;
       const zero: [number, number] = [0, 0];
       const geoms: TextObjGeom[] = objs.map((r) => {
         const fb = frameBox(r.quad, zero, dir);
@@ -564,6 +606,8 @@ export async function listTextRuns(src: Uint8Array, pageIndex: number, opts: { d
           fontBaseName: ps.fontBaseName,
           matrix: mats,
           upright: primary.info.upright,
+          vertical: isV,
+          dir,
           u0: rel(Math.min(...g.map((o) => o.left))),
           u1: rel(Math.max(...g.map((o) => o.right))),
           v0: Math.min(...g.map((o) => o.bottom)) - (g[0].baseline ?? g[0].bottom),
@@ -589,6 +633,7 @@ export async function readRunDetail(src: Uint8Array, pageIndex: number, run: Pdf
       const obj = p.FPDFPage_GetObject(page, sp.indices[0]);
       if (!obj || p.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) return sp;
       const text = readObjText(p, textPage, obj);
+      if (run.vertical) return sp;
       const { tc, tw } = probeSpacing(p, obj, text, run.upright ? [1, 0] : info.dir, Math.hypot(...(Array.from(readMatrix(p, obj)).slice(0, 2) as [number, number])) || 1);
       const out = { ...sp };
       if (tc) out.tc = tc; else delete out.tc;
@@ -638,7 +683,7 @@ function findDecorations(p: Pdfium, page: number, runs: PdfTextRun[]): void {
         const em = r.fontSizePt;
         if (br < r.left - em || bl > r.right + em || bt < r.bottom - em || bb > r.top + em) continue;
         const origin: [number, number] = [r.matrix[4], r.matrix[5]];
-        const dir = matrixInfo(r.matrix).dir;
+        const dir = r.dir ?? matrixInfo(r.matrix).dir;
         const box = frameBox(points, origin, dir);
         const before = i < Math.min(...r.indices);
         const c = classifyDecoration(box, { em, runU: [r.u0, r.u1], strokeWidth, stroked, filled, before });
@@ -1112,6 +1157,11 @@ export interface PlacedChunk {
   /** Character / word spacing to reproduce on NEW objects (text-space units). */
   tc?: number;
   tw?: number;
+  /** Which new span this chunk belongs to (its kept characters are aligned to
+   *  that span's old characters — `RunEditOp.spanOld`). */
+  span?: number;
+  /** Per character: kerning before it, 1/1000 em (the face's kern / GPOS pairs). */
+  kern?: number[];
 }
 
 export interface RunEditOp {
@@ -1130,6 +1180,11 @@ export interface RunEditOp {
   chunks: PlacedChunk[];
   /** Decoration paths and their extents (u) — stretched / moved with the text. */
   decorations: { index: number; u0: number; u1: number }[];
+  /** Per new span: the old objects it replaces (their unchanged characters keep
+   *  their exact positions, TJ kerning included). */
+  spanOld?: number[][];
+  /** Vertical writing (CJK, Identity-V): the run advances down its column. */
+  vertical?: boolean;
 }
 
 export interface RunEditOutcome {
@@ -1208,73 +1263,194 @@ export async function applyRunEdit(src: Uint8Array, pageIndex: number, op: RunEd
       let after = handles.get(op.chunks[0]?.template ?? op.blank[0] ?? -1) ?? 0;
       const reused = new Set<number>();
       let newEnd = start;
-      const place = (c: PlacedChunk) => {
+
+      // ── Where the replaced characters were (before anything changes): each
+      // character's pen position along the run, per old object (so TJ kerning of
+      // the characters an edit keeps is kept exactly).
+      const oldPens = new Map<number, { ch: string; u: number }[]>();
+      {
+        const n = p.FPDFText_CountChars(textPage);
+        const xy = m._malloc(16);
+        try {
+          for (let i = 0; i < n; i++) {
+            if (p.FPDFText_IsGenerated(textPage, i) === 1) continue;
+            const o = p.FPDFText_GetTextObject(textPage, i);
+            if (!o) continue;
+            if (!p.FPDFText_GetCharOrigin(textPage, i, xy, xy + 8)) continue;
+            const [x, y] = new Float64Array(m.HEAPU8.buffer, xy, 2);
+            const list = oldPens.get(o) ?? [];
+            list.push({ ch: String.fromCodePoint(p.FPDFText_GetUnicode(textPage, i)), u: uOf(x, y) });
+            oldPens.set(o, list);
+          }
+        } finally { m._free(xy); }
+        // Character origins → pen positions (vertical text reports the glyph's
+        // horizontal origin, offset from the object's pen origin).
+        for (const [o, list] of oldPens) {
+          const mt = readMatrix(p, o);
+          const d = list.length ? list[0].u - uOf(mt[4], mt[5]) : 0;
+          for (const c of list) c.u -= d;
+        }
+      }
+
+      interface ChunkInfo { c: PlacedChunk; tmpl: number; tm: Float32Array; font: number; design: number; hs: number; vs: number; vT: number; own: boolean }
+      const infos: ChunkInfo[] = op.chunks.map((c) => {
         const tmpl = handles.get(c.template)!;
         const tm = readMatrix(p, tmpl);
-        const hs = Math.hypot(tm[0], tm[1]) || 1;
-        const design = readFontSize(p, tmpl) || 12;
-        const vT = vOf(tm[4], tm[5]);
-        const font = fontFor(c, tmpl);
-        const at = (u: number): [number, number] => fromFrame(u, vT, op.origin, op.dir);
-        const adv = (s: string, emulate: boolean) =>
-          [...s].reduce((w, ch) => w + glyphAdvance(p, font, ch, design) + (emulate ? (c.tc ?? 0) + (ch === ' ' ? c.tw ?? 0 : 0) : 0), 0) * hs;
-
-        if (c.reuse && c.font.kind === 'own' && !reused.has(tmpl)) {
-          // In place: the original object, all of its state intact.
-          reused.add(tmpl);
-          const w = allocUtf16(p, c.text);
-          try {
-            if (!p.FPDFText_SetText(tmpl, w)) throw new Error('FPDFText_SetText failed.');
-          } finally { m._free(w); }
-          const [x, y] = at(pen);
-          if (Math.abs(x - tm[4]) > 0.001 || Math.abs(y - tm[5]) > 0.001) {
-            tm[4] = x;
-            tm[5] = y;
-            setMatrix(p, tmpl, tm);
+        return {
+          c, tmpl, tm, font: fontFor(c, tmpl), design: readFontSize(p, tmpl) || 12,
+          hs: Math.hypot(tm[0], tm[1]) || 1, vs: Math.hypot(tm[2], tm[3]) || 1, vT: vOf(tm[4], tm[5]), own: c.font.kind === 'own',
+        };
+      });
+      // Advance of one character along the run (page units). Vertical text in the
+      // run's own (vertical) font is measured from PDFium's own layout — it
+      // applies the font's W2 / DW2 vertical metrics; a horizontal fallback face
+      // steps one em (DW2's default).
+      const vAdvCache = new Map<string, number>();
+      const advOf = (k: ChunkInfo, ch: string): number => {
+        if (!op.vertical) return glyphAdvance(p, k.font, ch, k.design) * k.hs;
+        if (!k.own) return k.design * k.vs;
+        const key = `${k.font}|${ch}`;
+        let v = vAdvCache.get(key);
+        if (v == null) {
+          v = k.design * k.vs;
+          const t = /\S/.test(ch) ? p.FPDFPageObj_CreateTextObj(doc, k.font, k.design) : 0;
+          if (t) {
+            setMatrix(p, t, Float32Array.from([k.tm[0], k.tm[1], k.tm[2], k.tm[3], 0, 0]));
+            const ext = (str: string) => {
+              const w = allocUtf16(p, str);
+              try { if (!p.FPDFText_SetText(t, w)) return null; } finally { m._free(w); }
+              const q = objQuad(p, t, [0, 0, 0, 0]).map(([x, y]) => x * op.dir[0] + y * op.dir[1]);
+              return Math.max(...q) - Math.min(...q);
+            };
+            const a1 = ext(ch), a2 = ext(ch + ch);
+            if (a1 != null && a2 != null && a2 > a1) v = a2 - a1;
           }
-          if (/\S/.test(c.text)) newEnd = Math.max(newEnd, extent(tmpl)[1]);
-          // PDFium lays it out with the object's own Tc / Tw.
-          pen += [...c.text].reduce((w, ch) => w + glyphAdvance(p, font, ch, design) + (c.tc ?? 0) + (ch === ' ' ? c.tw ?? 0 : 0), 0) * hs;
-          after = tmpl;
+          vAdvCache.set(key, v);
+        }
+        return v;
+      };
+      const spacing = (k: ChunkInfo, ch: string) => ((k.c.tc ?? 0) + (ch === ' ' ? k.c.tw ?? 0 : 0)) * (op.vertical ? k.vs : k.hs);
+
+      // ── Lay out every character: kept characters at their original positions /
+      // gaps, new ones by advance + Tc / Tw + the face's kerning.
+      interface Ch { ch: string; k: ChunkInfo; u: number }
+      interface Ent { ch: string; k: ChunkInfo; kern: number; span: number }
+      const order: Ent[] = [];
+      const bySpan = new Map<number, Ent[]>();
+      for (const k of infos) {
+        [...k.c.text].forEach((ch, i) => {
+          const e: Ent = { ch, k, kern: k.c.kern?.[i] ?? 0, span: k.c.span ?? 0 };
+          order.push(e);
+          const l = bySpan.get(e.span) ?? [];
+          l.push(e);
+          bySpan.set(e.span, l);
+        });
+      }
+      // Kerning is applied to new characters only where the original line was
+      // kerned (a typesetter's TJ adjustments) — text set without kerning stays so.
+      const kernedSpan = new Set<number>();
+      const fixed = new Map<Ent, number>(); // absolute position (kept prefix)
+      const gap = new Map<Ent, number>(); // gap from the previous character (kept suffix)
+      for (const [span, list] of bySpan) {
+        const old = (op.spanOld?.[span] ?? []).flatMap((i) => oldPens.get(handles.get(i) ?? textObj(i)) ?? []);
+        if (!old.length) continue;
+        let pre = 0;
+        while (pre < list.length && pre < old.length && list[pre].ch === old[pre].ch) pre++;
+        let suf = 0;
+        while (suf < list.length - pre && suf < old.length - pre && list[list.length - 1 - suf].ch === old[old.length - 1 - suf].ch) suf++;
+        for (let i = 0; i < pre; i++) fixed.set(list[i], old[i].u);
+        const k0 = list[0].k;
+        for (let i = 1; i < old.length && !op.vertical; i++) {
+          const nat = advOf(k0, old[i - 1].ch) + spacing(k0, old[i - 1].ch);
+          if (Math.abs(old[i].u - old[i - 1].u - nat) > 0.004 * k0.design * k0.vs) { kernedSpan.add(span); break; }
+        }
+        for (let i = 1; i < suf; i++) gap.set(list[list.length - suf + i], old[old.length - suf + i].u - old[old.length - suf + i - 1].u);
+      }
+      const chars: Ch[] = [];
+      let u = start;
+      order.forEach((e, i) => {
+        if (fixed.has(e)) u = fixed.get(e)!;
+        else if (i > 0 && gap.has(e)) u += gap.get(e)!;
+        else if (i > 0) {
+          const prev = order[i - 1];
+          u += advOf(prev.k, prev.ch) + spacing(prev.k, prev.ch) + (prev.k === e.k && !op.vertical && kernedSpan.has(e.span) ? (e.kern / 1000) * e.k.design * e.k.hs : 0);
+        }
+        chars.push({ ch: e.ch, k: e.k, u });
+      });
+
+      // ── Objects: consecutive characters of a chunk share one object while the
+      // object's own layout puts them where they belong; a kerned / gapped pair
+      // starts a new object. The first group of a reused chunk IS the original
+      // object (every bit of its state kept).
+      const draw = (k: ChunkInfo, text: string, u0: number, reuse: boolean) => {
+        const at = (uu: number): [number, number] => fromFrame(uu, k.vT, op.origin, op.dir);
+        if (reuse) {
+          reused.add(k.tmpl);
+          const w = allocUtf16(p, text);
+          try {
+            if (!p.FPDFText_SetText(k.tmpl, w)) throw new Error('FPDFText_SetText failed.');
+          } finally { m._free(w); }
+          const [x, y] = at(u0);
+          if (Math.abs(x - k.tm[4]) > 0.001 || Math.abs(y - k.tm[5]) > 0.001) setMatrix(p, k.tmpl, Float32Array.from([k.tm[0], k.tm[1], k.tm[2], k.tm[3], x, y]));
+          if (/\S/.test(text)) newEnd = Math.max(newEnd, extent(k.tmpl)[1]);
+          after = k.tmpl;
           return;
         }
-        // New objects. Spacing the new object can't carry (Tc / Tw) is reproduced
-        // by placement: one object per character (Tc) or per word (Tw only).
-        const tc = c.tc ?? 0;
-        const tw = c.tw ?? 0;
-        // Whitespace rides with the character before it so the text layer still
-        // reads the space (placement, not the object's own advance, sets the gap).
-        const pieces: string[] = Math.abs(tc) > 0.001 ? c.text.match(/\S\s*|\s+/gu) ?? [] : Math.abs(tw) > 0.001 ? c.text.split(/(?<= )/) : [c.text];
-        const emulate = Math.abs(tc) > 0.001 || Math.abs(tw) > 0.001;
-        const [fr, fg, fb, fa] = readFillColor(p, tmpl);
-        const [sr, sg, sb, sa] = readStrokeColor(p, tmpl);
-        const mode = p.FPDFTextObj_GetTextRenderMode(tmpl);
-        const sw = readStrokeWidth(p, tmpl);
-        for (const piece of pieces) {
-          const blank = !/\S/.test(piece);
-          // A lone space is drawn too (when the face has one) so extraction keeps it.
-          if (!blank || (emulate && glyphAdvance(p, font, ' ', design) > 0)) {
-            const o = p.FPDFPageObj_CreateTextObj(doc, font, design);
-            if (!o) throw new Error('Could not create the edited text.');
-            const w = allocUtf16(p, piece);
-            try {
-              if (!p.FPDFText_SetText(o, w)) throw new Error('Could not set the edited text.');
-            } finally { m._free(w); }
-            const [x, y] = at(pen);
-            setMatrix(p, o, Float32Array.from([tm[0], tm[1], tm[2], tm[3], x, y]));
-            const col = c.color ?? [fr, fg, fb];
-            p.FPDFPageObj_SetFillColor(o, col[0], col[1], col[2], fa);
-            p.FPDFPageObj_SetStrokeColor(o, sr, sg, sb, sa);
-            if (mode % 4 === 1 || mode % 4 === 2) p.FPDFPageObj_SetStrokeWidth(o, sw);
-            if (mode) p.FPDFTextObj_SetTextRenderMode(o, mode);
-            p.FPDFPage_InsertObjectAtIndex(page, o, indexOf(after) + 1);
-            after = o;
-            if (!blank) newEnd = Math.max(newEnd, extent(o)[1]);
-          }
-          pen += adv(piece, emulate);
+        const blank = !/\S/.test(text);
+        if (blank && glyphAdvance(p, k.font, ' ', k.design) <= 0) return;
+        const o = p.FPDFPageObj_CreateTextObj(doc, k.font, k.design);
+        if (!o) throw new Error('Could not create the edited text.');
+        const w = allocUtf16(p, text);
+        try {
+          if (!p.FPDFText_SetText(o, w)) throw new Error('Could not set the edited text.');
+        } finally { m._free(w); }
+        let [x, y] = at(u0);
+        if (op.vertical && !k.own) {
+          // A horizontal face in a vertical line: centre the glyph on the column,
+          // its top at the pen (DW2's default 0.88 em position vector).
+          const gw = glyphAdvance(p, k.font, text, k.design) * k.hs;
+          const r = [k.tm[0] / k.hs, k.tm[1] / k.hs];
+          const up = [k.tm[2] / k.vs, k.tm[3] / k.vs];
+          x += -r[0] * gw / 2 - up[0] * 0.88 * k.design * k.vs;
+          y += -r[1] * gw / 2 - up[1] * 0.88 * k.design * k.vs;
         }
+        setMatrix(p, o, Float32Array.from([k.tm[0], k.tm[1], k.tm[2], k.tm[3], x, y]));
+        const [fr, fg, fb, fa] = readFillColor(p, k.tmpl);
+        const [sr, sg, sb, sa] = readStrokeColor(p, k.tmpl);
+        const mode = p.FPDFTextObj_GetTextRenderMode(k.tmpl);
+        const col = k.c.color ?? [fr, fg, fb];
+        p.FPDFPageObj_SetFillColor(o, col[0], col[1], col[2], fa);
+        p.FPDFPageObj_SetStrokeColor(o, sr, sg, sb, sa);
+        if (mode % 4 === 1 || mode % 4 === 2) p.FPDFPageObj_SetStrokeWidth(o, readStrokeWidth(p, k.tmpl));
+        if (mode) p.FPDFTextObj_SetTextRenderMode(o, mode);
+        p.FPDFPage_InsertObjectAtIndex(page, o, indexOf(after) + 1);
+        after = o;
+        if (!blank) newEnd = Math.max(newEnd, extent(o)[1]);
       };
-      for (const c of op.chunks) place(c);
+      let ci = 0;
+      for (const k of infos) {
+        const mine = chars.slice(ci, ci + [...k.c.text].length);
+        ci += mine.length;
+        let reuse = !!k.c.reuse && k.own && !reused.has(k.tmpl);
+        let g: Ch[] = [];
+        const flush = () => {
+          if (!g.length) return;
+          draw(k, g.map((c) => c.ch).join(''), g[0].u, reuse);
+          reuse = false;
+          g = [];
+        };
+        for (const c of mine) {
+          if (g.length) {
+            const prev = g[g.length - 1];
+            // Natural next position inside one object: the reused original applies
+            // its own Tc / Tw; a new object has none.
+            const nat = prev.u + advOf(k, prev.ch) + (reuse ? spacing(k, prev.ch) : 0);
+            if ((op.vertical && !k.own) || Math.abs(c.u - nat) > 0.01) flush();
+          }
+          g.push(c);
+        }
+        flush();
+      }
 
       // Remove the replaced glyphs (not emitted by GenerateContent → gone from the file).
       for (const i of op.blank) {
@@ -1318,7 +1494,7 @@ export async function applyRunEdit(src: Uint8Array, pageIndex: number, op: RunEd
  * Type 1), are skipped — the editor uses the matched face for those.
  */
 export async function pageWebFonts(src: Uint8Array, pageIndex: number): Promise<Record<string, { bytes: Uint8Array; weight: number; italic: boolean; name: string; id: string }>> {
-  const [{ default: fontkit }, { withUnicodeCmap }] = await Promise.all([import('./fontkit.ts'), import('./textedit-sfnt')]);
+  const [{ default: fontkit }, { withUnicodeCmap, buildCffWebFont }] = await Promise.all([import('./fontkit.ts'), import('./textedit-sfnt')]);
   return withPage(src, pageIndex, (p, _doc, page, textPage) => {
     const fonts = new Map<string, { font: number; chars: Set<string>; name: string }>();
     const n = p.FPDFPage_CountObjects(page);
@@ -1345,74 +1521,80 @@ export async function pageWebFonts(src: Uint8Array, pageIndex: number): Promise<
         continue;
       }
       webFontCache.set(cacheKey, null);
-      const prog = fontData(p, e.font);
-      if (!prog) continue;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let fk: any;
-      try { fk = fontkit.create(prog as never); } catch { continue; }
-      if (!fk || typeof fk.getGlyph !== 'function') continue;
-      const upm = fk.unitsPerEm || 1000;
-      // Glyph signatures (em units): control box + advance — built only when the
-      // program's own cmap doesn't explain what PDFium draws (subsets have none).
-      const sigOf = (g: number) => {
-        try {
-          const gl = fk.getGlyph(g);
-          const b = gl.path.cbox;
-          return { id: g, box: Number.isFinite(b.minX) ? [b.minX / upm, b.minY / upm, b.maxX / upm, b.maxY / upm] : [], adv: gl.advanceWidth / upm };
-        } catch { return null; }
-      };
-      let sigs: { id: number; box: number[]; adv: number }[] | null = null;
-      const allSigs = () => {
-        if (!sigs) {
-          sigs = [];
-          for (let g = 1; g < Math.min(fk.numGlyphs, 4000); g++) { const s = sigOf(g); if (s) sigs.push(s); }
-        }
-        return sigs;
-      };
-      const map = new Map<number, number>();
-      const seg = m._malloc(8);
-      try {
-        for (const ch of [...e.chars, ' ']) {
-          const cp = ch.codePointAt(0)!;
-          const adv = glyphAdvance(p, e.font, ch, 1000) / 1000;
-          let box: number[] = [];
-          if (ch !== ' ') {
-            const path = p.FPDFFont_GetGlyphPath(e.font, cp, 1000);
-            const ns = path ? p.FPDFGlyphPath_CountGlyphSegments(path) : 0;
-            if (!ns) continue;
-            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-            for (let s = 0; s < ns; s++) {
-              const sg = p.FPDFGlyphPath_GetGlyphPathSegment(path, s);
-              if (!sg || !p.FPDFPathSegment_GetPoint(sg, seg, seg + 4)) continue;
-              const [x, y] = new Float32Array(m.HEAPU8.buffer, seg, 2);
-              x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-            }
-            box = [x0, y0, x1, y1];
-          }
-          // Prefer the program's own cmap when it agrees with what PDFium draws.
-          let best = -1, bestD = Infinity;
-          try {
-            const own = fk.glyphForCodePoint(cp);
-            if (own && own.id > 0) {
-              const s = sigOf(own.id);
-              if (s) { const d = sigDist(s, box, adv); if (d < 0.01) { best = own.id; bestD = d; } }
-            }
-          } catch { /* no cmap */ }
-          if (best < 0) {
-            for (const s of allSigs()) {
-              const d = sigDist(s, box, adv);
-              if (d < bestD) { bestD = d; best = s.id; }
-            }
-          }
-          if (best > 0 && bestD < 0.02) map.set(cp, best);
-        }
-      } finally { m._free(seg); }
-      if (!map.size) continue;
       const id = `cpdfe${key.replace(/[^A-Za-z0-9]/g, '').slice(0, 24)}${key.length}`;
       const base = e.name.replace(/^[A-Z]{6}\+/, '');
       const weight = /bold|black|heavy|semibold|demi/i.test(base) ? 700 : 400;
       const italic = /italic|oblique/i.test(base);
-      const bytes = withUnicodeCmap(prog, map, { family: id, postscript: id, weight, italic }, { replaceName: true });
+      // 1. A TrueType / OpenType program: the program itself, with a Unicode cmap.
+      const rebuilt = ((): Uint8Array | null => {
+        const prog = fontData(p, e.font);
+        if (!prog) return null;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let fk: any;
+        try { fk = fontkit.create(prog as never); } catch { return null; }
+        if (!fk || typeof fk.getGlyph !== 'function') return null;
+        const upm = fk.unitsPerEm || 1000;
+        // Glyph signatures (em units): control box + advance — built only when the
+        // program's own cmap doesn't explain what PDFium draws (subsets have none).
+        const sigOf = (g: number) => {
+          try {
+            const gl = fk.getGlyph(g);
+            const b = gl.path.cbox;
+            return { id: g, box: Number.isFinite(b.minX) ? [b.minX / upm, b.minY / upm, b.maxX / upm, b.maxY / upm] : [], adv: gl.advanceWidth / upm };
+          } catch { return null; }
+        };
+        let sigs: { id: number; box: number[]; adv: number }[] | null = null;
+        const allSigs = () => {
+          if (!sigs) {
+            sigs = [];
+            for (let g = 1; g < Math.min(fk.numGlyphs, 4000); g++) { const s = sigOf(g); if (s) sigs.push(s); }
+          }
+          return sigs;
+        };
+        const map = new Map<number, number>();
+        const seg = m._malloc(8);
+        try {
+          for (const ch of [...e.chars, ' ']) {
+            const cp = ch.codePointAt(0)!;
+            const adv = glyphAdvance(p, e.font, ch, 1000) / 1000;
+            let box: number[] = [];
+            if (ch !== ' ') {
+              const path = p.FPDFFont_GetGlyphPath(e.font, cp, 1000);
+              const ns = path ? p.FPDFGlyphPath_CountGlyphSegments(path) : 0;
+              if (!ns) return null;
+              let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+              for (let s = 0; s < ns; s++) {
+                const sg = p.FPDFGlyphPath_GetGlyphPathSegment(path, s);
+                if (!sg || !p.FPDFPathSegment_GetPoint(sg, seg, seg + 4)) return null;
+                const [x, y] = new Float32Array(m.HEAPU8.buffer, seg, 2);
+                x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+              }
+              box = [x0, y0, x1, y1];
+            }
+            // Prefer the program's own cmap when it agrees with what PDFium draws.
+            let best = -1, bestD = Infinity;
+            try {
+              const own = fk.glyphForCodePoint(cp);
+              if (own && own.id > 0) {
+                const s = sigOf(own.id);
+                if (s) { const d = sigDist(s, box, adv); if (d < 0.01) { best = own.id; bestD = d; } }
+              }
+            } catch { /* no cmap */ }
+            if (best < 0) {
+              for (const s of allSigs()) {
+                const d = sigDist(s, box, adv);
+                if (d < bestD) { bestD = d; best = s.id; }
+              }
+            }
+            if (best > 0 && bestD < 0.02) map.set(cp, best);
+          }
+        } finally { m._free(seg); }
+        if (!map.size) return null;
+        return withUnicodeCmap(prog, map, { family: id, postscript: id, weight, italic }, { replaceName: true });
+      })();
+      // 2. Bare CFF / Type 1 / anything else PDFium can draw: rebuild the face as
+      //    OpenType-CFF from the outlines PDFium decodes (textedit-sfnt.ts).
+      const bytes = rebuilt ?? synthesizeFace(p, e.font, [...e.chars], { family: id, postscript: id, weight, italic }, buildCffWebFont);
       if (bytes) {
         out[key] = { bytes, weight, italic, name: base, id: cacheKey };
         webFontCache.set(cacheKey, out[key]);
@@ -1420,6 +1602,47 @@ export async function pageWebFonts(src: Uint8Array, pageIndex: number): Promise<
     }
     return out;
   });
+}
+
+/** Outlines of `chars` in `font` (PDFium-decoded, any program type) as an
+ *  OpenType-CFF web font. */
+function synthesizeFace(
+  p: Pdfium, font: number, chars: string[], names: { family: string; postscript: string; weight: number; italic: boolean },
+  build: (g: OutlineGlyph[], n: { family: string; postscript: string; weight: number; italic: boolean }) => Uint8Array,
+): Uint8Array | null {
+  const m = p.pdfium;
+  const pt = m._malloc(8);
+  const glyphs: OutlineGlyph[] = [];
+  try {
+    for (const ch of new Set([...chars, ' '])) {
+      const cp = ch.codePointAt(0)!;
+      const advance = glyphAdvance(p, font, ch, 1000);
+      const path: OutlineGlyph['path'] = [];
+      if (/\S/.test(ch)) {
+        const gp = p.FPDFFont_GetGlyphPath(font, cp, 1000);
+        const ns = gp ? p.FPDFGlyphPath_CountGlyphSegments(gp) : 0;
+        if (!ns) continue;
+        const bz: number[] = [];
+        for (let k = 0; k < ns; k++) {
+          const sg = p.FPDFGlyphPath_GetGlyphPathSegment(gp, k);
+          if (!sg || !p.FPDFPathSegment_GetPoint(sg, pt, pt + 4)) continue;
+          const [fx, fy] = new Float32Array(m.HEAPU8.buffer, pt, 2);
+          const x = fx * 1000, y = fy * 1000; // PDFium glyph paths are in em units
+          const type = p.FPDFPathSegment_GetType(sg); // 0 line, 1 bezier, 2 move
+          if (type === 2) path.push(['M', x, y]);
+          else if (type === 0) path.push(['L', x, y]);
+          else {
+            bz.push(x, y);
+            if (bz.length === 6) { path.push(['C', bz[0], bz[1], bz[2], bz[3], bz[4], bz[5]]); bz.length = 0; }
+          }
+        }
+        if (!path.length) continue;
+      } else if (advance <= 0) continue;
+      glyphs.push({ cp, advance: advance > 0 ? advance : 500, path });
+    }
+  } finally { m._free(pt); }
+  if (!glyphs.some((g) => g.path.length)) return null;
+  return build(glyphs, names);
 }
 
 const webFontCache = new Map<string, { bytes: Uint8Array; weight: number; italic: boolean; name: string; id: string } | null>();

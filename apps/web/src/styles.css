@@ -1404,6 +1404,13 @@ button.appbar__sigstatus:focus-visible {
   .dialog:not(.tools-hub), .tools-hub { animation: none; }
 }
 .tools-hub__panel .cpdf__guide-steps, .dialog .cpdf__guide-steps { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+/* Menus never run past the screen: they scroll inside, and scrolling a menu
+   never scrolls the page behind it. */
+.menubar__dropdown {
+  max-height: min(36rem, calc(100dvh - 5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 /* Submenu flyout, level with its parent item (wide screens). */
 .menubar__sub { min-width: 15rem; }
 .menubar__dropdown:has(+ .menubar__sub) { overflow: visible; }

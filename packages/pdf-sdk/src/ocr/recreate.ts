@@ -33,6 +33,7 @@ import {
   blocksFromColumn, boxOf, components, dilate, estimateSkew, findRules, findTables, inkMaskFromGray, intersects,
   median, mergeRowItems, orderByPageNumbers, outputPageSize, pageNumberOf, rotate90, spreadSplit, wrapWords, xyCut,
 } from './layout-core';
+import { detectTables, groupRows, isNumeric, type TItem } from './table-core';
 
 export interface RecreateProgress {
   stage: 'download' | 'analyze' | 'build';
@@ -388,6 +389,38 @@ async function analyzeImage(session: Session, img: Img, minWordScore: number, si
       tg.cells[r][c].push({ ...l, ...b, y0: l.y0, y1: l.y1, words: ws, text: ws.map((x) => x.text).join(' ') });
     }
   }
+  // Ruled grids: header (bold first row) + numeric columns right-aligned.
+  for (const g of tableGrids) {
+    const txt = g.cells.map((r) => r.map((c) => c.map((l) => l.text).join(' ')));
+    g.header = g.cells[0]?.flat().length > 0 && g.cells[0].flat().every((l) => l.bold);
+    g.align = g.xs.slice(1).map((_, c) => {
+      const vals = txt.slice(1).map((r) => r[c]).filter(Boolean);
+      return vals.length && vals.filter(isNumeric).length >= vals.length * 0.6 ? 'right' : 'left';
+    });
+  }
+
+  // ── Tables WITHOUT ruling lines (or with only some): from the words' layout.
+  {
+    type WItem = TItem & { line: LLine; word: LWord };
+    const free = lines.filter((l) => !inTable.has(l));
+    const witems: WItem[] = free.flatMap((l) => l.words.map((wd) => ({ text: wd.text, x0: wd.x0, x1: wd.x1, y0: l.y0, y1: l.y1, bold: l.bold, score: wd.score, line: l, word: wd })));
+    const trows = groupRows(witems);
+    const found = detectTables(trows, bodyH, separators.map((s) => ({ x0: s.x0, x1: s.x1, y: (s.y0 + s.y1) / 2 })));
+    for (const t of found) {
+      const cells = t.cells.map((row) => row.map((c) => {
+        const byLine = new Map<LLine, LWord[]>();
+        for (const it of c as WItem[]) byLine.set(it.line, [...(byLine.get(it.line) ?? []), it.word]);
+        return [...byLine].map(([l, ws]) => ({ ...l, ...boxOf(ws), y0: l.y0, y1: l.y1, words: ws, text: ws.map((x) => x.text).join(' ') }));
+      }));
+      tableGrids.push({ x0: t.x0, y0: t.y0, x1: t.x1, y1: t.y1, xs: t.xs, ys: t.ys, cells, inferred: true, gridLines: true, header: t.header, align: t.align });
+      for (const k of t.rowIndices) for (const it of trows[k].items as WItem[]) inTable.add(it.line);
+      // Its rules (a header rule, row lines) are part of the table now.
+      separators = separators.filter((s) => {
+        const y = (s.y0 + s.y1) / 2;
+        return !(y > t.y0 - bodyH * 1.2 && y < t.y1 + bodyH * 1.2 && Math.min(s.x1, t.x1) - Math.max(s.x0, t.x0) > (t.x1 - t.x0) * 0.5);
+      });
+    }
+  }
 
   // ── Reading order over everything that flows.
   type Item = { box: Box; line?: LLine; table?: TableGrid; figure?: number; rule?: Box };
@@ -713,11 +746,17 @@ export async function buildDigitalPdf(pages: AnalyzedPage[], opts: BuildOptions 
         const ys = [top];
         for (const hh of rowH) ys.push(ys[ys.length - 1] + hh);
         const line = (ax: number, ay: number, bx: number, by: number) => page.drawLine({ start: { x: ax, y: PH - ay }, end: { x: bx, y: PH - by }, thickness: 0.8, color: rgb(0.13, 0.13, 0.13) });
-        for (const y of ys) line(x0, y, x1, y);
-        for (const x of xs) line(x, ys[0], x, ys[ys.length - 1]);
+        if (g.gridLines !== false) {
+          for (const y of ys) line(x0, y, x1, y);
+          for (const x of xs) line(x, ys[0], x, ys[ys.length - 1]);
+        }
         for (let r = 0; r < cellLines.length; r++) for (let c = 0; c < cellLines[r].length; c++) {
           const cl = cellLines[r][c];
-          cl.lines.forEach((wl, i) => drawWords(cl.font, fsz, cl.color, wl, xs[c] + pad, ys[r] + pad + fsz * 0.85 + i * fsz * 1.25, 0));
+          const right = g.align?.[c] === 'right';
+          cl.lines.forEach((wl, i) => {
+            const w = cl.font.widthOfTextAtSize(wl.map((t) => t.text).join(' '), fsz);
+            drawWords(cl.font, fsz, cl.color, wl, right ? xs[c + 1] - pad - w : xs[c] + pad, ys[r] + pad + fsz * 0.85 + i * fsz * 1.25, 0);
+          });
         }
         placed.push({ x0, x1, bottom: ys[ys.length - 1] });
         report.tables++;

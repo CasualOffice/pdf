@@ -86,13 +86,54 @@ export async function subsetForPdfium(bytes: Uint8Array, text: string): Promise<
   return withUnicodeCmap(raw, map, { family: String(f.familyName || ps), postscript: ps, weight, italic }, { replaceName: true });
 }
 
+type KernSource = { bytes?: Uint8Array; std?: string; exact?: string };
+const STD14 = /^(Helvetica|Helvetica-Bold|Helvetica-Oblique|Helvetica-BoldOblique|Times-Roman|Times-Bold|Times-Italic|Times-BoldItalic|Courier|Courier-Bold|Courier-Oblique|Courier-BoldOblique)$/;
+
+/**
+ * Pair kerning before each character of `text`, in 1/1000 em: from the face's
+ * kern / GPOS tables (fontkit) for an embedded or fallback program, or from the
+ * standard-14 AFM metrics (pdf-lib) for a standard font.
+ */
+export async function kernsFor(text: string, src: KernSource): Promise<number[]> {
+  const cs = [...text];
+  const out = cs.map(() => 0);
+  if (cs.length < 2) return out;
+  try {
+    if (src.bytes) {
+      const { default: fontkit } = await import('./fontkit.ts');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const f: any = fontkit.create(src.bytes as never);
+      const upm = f.unitsPerEm || 1000;
+      for (let i = 1; i < cs.length; i++) {
+        const run = f.layout(cs[i - 1] + cs[i], { liga: false, clig: false, calt: false, rlig: false, kern: true });
+        if (run.glyphs.length !== 2) continue;
+        out[i] = Math.round(((run.positions[0].xAdvance - run.glyphs[0].advanceWidth) * 1000) / upm);
+      }
+      return out;
+    }
+    const name = src.exact && STD14.test(src.exact) ? src.exact : src.std;
+    if (name && STD14.test(name)) {
+      const { PDFDocument } = await import('pdf-lib');
+      const doc = await PDFDocument.create();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const font: any = await doc.embedFont(name);
+      const emb = font.embedder;
+      const glyph = (ch: string) => emb.encoding.encodeUnicodeCodePoint(ch.codePointAt(0)).name as string;
+      for (let i = 1; i < cs.length; i++) {
+        try { out[i] = emb.font.getXAxisKerningForPair(glyph(cs[i - 1]), glyph(cs[i])) ?? 0; } catch { /* unencodable */ }
+      }
+    }
+  } catch { /* no kerning data */ }
+  return out;
+}
+
 export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: SpanDiff): Promise<RunEditResult> {
   const { run, pageIndex } = req;
   const pdfium = await import('./textedit-pdfium');
   const oldMid = d.oldMiddle.map((i) => run.spans[i]);
   const prefix = run.spans.slice(0, d.prefix);
   const suffix = run.spans.slice(run.spans.length - d.suffix);
-  const dir: [number, number] = run.upright ? [1, 0] : matrixInfo(run.matrix).dir;
+  const dir: [number, number] = run.dir ?? (run.upright ? [1, 0] : matrixInfo(run.matrix).dir);
   const origin: [number, number] = [run.matrix[4], run.matrix[5]];
   const lastPrefix = prefix[prefix.length - 1];
   const lastPrefixObj = lastPrefix ? lastPrefix.indices[lastPrefix.indices.length - 1] : undefined;
@@ -119,6 +160,7 @@ export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: Span
   const fallbacks: FontFallback[] = [];
   const faces = new Map<number, PlacedChunk['font']>();
   const pendingBySpan = new Map<number, string>();
+  const kernSrc = new Map<number, KernSource>();
   for (const sg of segs) if (!sg.own) pendingBySpan.set(sg.span, (pendingBySpan.get(sg.span) ?? '') + sg.text);
   for (const [i, text] of pendingBySpan) {
     const s = d.newMiddle[i];
@@ -129,6 +171,7 @@ export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: Span
     let chosen: PlacedChunk['font'] | null = null;
     let used = '';
     let quality: FontFallback['quality'] = 'substitute';
+    let resolvedBytes: Uint8Array | null = null;
     // (a) The document's own FULL font program (a subset can't have new glyphs).
     if (same && plan.program && !plan.subsetted) {
       const sub = await subsetForPdfium(plan.program, text).catch(() => null);
@@ -140,6 +183,7 @@ export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: Span
       try { resolved = await req.resolveFont(s.style, text); } catch { resolved = null; }
       const sub = resolved ? await subsetForPdfium(resolved.bytes, text).catch(() => null) : null;
       if (sub && resolved) {
+        resolvedBytes = resolved.bytes;
         chosen = { kind: 'bytes', key: `res:${i}`, bytes: sub };
         used = resolved.name ?? 'a matching font';
         quality = resolved.preserved ? 'match' : 'substitute';
@@ -154,6 +198,7 @@ export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: Span
       used = name;
     }
     faces.set(i, chosen);
+    kernSrc.set(i, chosen.kind === 'standard' ? { std: chosen.name } : { bytes: quality === 'same' ? plan.program! : (resolvedBytes ?? undefined) });
     if (missing.length || !same) fallbacks.push({ font: t.fontBaseName, missing, used, quality });
   }
 
@@ -174,8 +219,22 @@ export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: Span
       color: colorChanged ? parseRgb(s.style.color) : undefined,
       tc: t.tc ?? 0,
       tw: t.tw ?? 0,
+      span: sg.span,
     };
   });
+  // The face's own pair kerning for the new characters (kept characters keep
+  // their original — TJ — positions; see applyRunEdit).
+  if (!run.vertical) {
+    await Promise.all(chunks.map(async (c, ci) => {
+      const sg = segs[ci];
+      const t = tmplSpan(sg.span);
+      const plan = plans[sg.span];
+      const srcK: KernSource = sg.own
+        ? plan.embedded ? { bytes: plan.program ?? undefined } : { std: pdfiumStandardName({ ...t, fontBaseName: t.fontBaseName }) , exact: t.fontBaseName }
+        : kernSrc.get(sg.span) ?? {};
+      c.kern = await kernsFor(c.text, srcK);
+    }));
+  }
 
   const res = await pdfium.applyRunEdit(src, pageIndex, {
     origin,
@@ -187,6 +246,8 @@ export async function commitDirect(src: Uint8Array, req: RunEditRequest, d: Span
     shift: suffix.flatMap((s) => s.indices),
     chunks,
     decorations: (run.decorations ?? []).map((x) => ({ index: x.index, u0: x.u0, u1: x.u1 })),
+    spanOld: d.newMiddle.map((_, i) => (i < oldMid.length ? oldMid[i].indices : [])),
+    vertical: !!run.vertical,
   });
   return { bytes: res.bytes, substituted: fallbacks.some((f) => f.quality === 'substitute'), residual: false, unchanged: false, fallbacks };
 }

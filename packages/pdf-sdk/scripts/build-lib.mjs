@@ -60,6 +60,7 @@ const WORKERS = {
   'ocr.worker': join(src, 'ocr/ocr.worker.ts'),
   'compress.worker': join(src, 'tools/compress.worker.ts'),
   'scan.worker': join(src, 'tools/scan.worker.ts'),
+  'batch.worker': join(src, 'tools/batch.worker.ts'),
 };
 
 const PEERS = ['react', 'react-dom', 'yjs', '@hocuspocus/provider'];

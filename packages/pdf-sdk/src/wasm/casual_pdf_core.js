@@ -565,3 +565,10 @@ async function __wbg_init(module_or_path) {
 }
 
 export { initSync, __wbg_init as default };
+
+/** Casual PDF: forget the (trapped) instance so the next init() re-instantiates. */
+export function __casual_reset() {
+    wasm = undefined; wasmModule = undefined; wasmInstance = undefined;
+    cachedDataViewMemory0 = null; cachedFloat64ArrayMemory0 = null;
+    cachedUint32ArrayMemory0 = null; cachedUint8ArrayMemory0 = null;
+}

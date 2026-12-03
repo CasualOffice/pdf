@@ -38,6 +38,7 @@ pub struct RestrictSpec {
 /// normalised first so they're classified and decrypted like any other:
 /// - an `/Encrypt` dictionary INLINE in the trailer (lopdf only follows a
 ///   reference) → moved into an indirect object;
+/// - `/Length 40` on a V1 (RC4-40) dictionary, which lopdf rejects outright;
 /// - `/Length 256` on a V5 (AES-256) dictionary — what qpdf and others write —
 ///   which lopdf rejects (it only accepts 40–128). For V ≥ 4 the key length is
 ///   fixed by the crypt filter, so `/Length` is informational and is dropped;
@@ -58,12 +59,14 @@ pub struct RestrictSpec {
 /// The indirect-dictionary fixes run in a read filter, i.e. BEFORE lopdf's own
 /// empty-password auto-decrypt (which otherwise fails the whole load).
 fn load(bytes: &[u8]) -> Result<Document, String> {
+    crate::guard::check_nesting(bytes)?;
     let mut doc = Reader {
         buffer: bytes,
         document: Document::new(),
     }
     .read(Some(normalize_filter))
     .map_err(|e| e.to_string())?;
+    crate::guard::compact_ids(&mut doc);
     let mut fixed = false;
     match doc.trailer.get(b"Encrypt") {
         Ok(Object::Dictionary(dict)) => {
@@ -119,6 +122,12 @@ fn normalize_encrypt_dict(dict: &mut lopdf::Dictionary) {
     let r = dict.get(b"R").and_then(Object::as_i64).unwrap_or(0);
     let len = dict.get(b"Length").and_then(Object::as_i64).unwrap_or(0);
     if v >= 4 && len > 128 {
+        dict.remove(b"Length");
+    }
+    // V1 (40-bit RC4) fixes the key length, yet qpdf / Acrobat write `/Length 40`
+    // anyway — and lopdf rejects ANY /Length on V < 2 (InvalidKeyLength), so a
+    // correct password was reported as wrong. Found by the compat corpus.
+    if v == 1 {
         dict.remove(b"Length");
     }
     if r >= 5 {
@@ -592,5 +601,21 @@ mod tests {
         let d = Document::load_mem(&plain).unwrap();
         assert!(!d.is_encrypted());
         assert_eq!(d.get_pages().len(), 3);
+    }
+
+    /// RC4-40 (V1/R2) written by qpdf with `/Length 40` (compat corpus,
+    /// user password "user", owner "owner"): lopdf rejected the /Length.
+    #[test]
+    fn unlocks_rc4_40_with_length_entry() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/render-parity/fixtures/rc4-40.pdf"
+        );
+        let bytes = std::fs::read(path).expect("fixture");
+        assert_eq!(unlock_pdf(&bytes, "nope").unwrap_err(), ERR_WRONG_PASSWORD);
+        let plain = unlock_pdf(&bytes, "user").expect("unlock with user password");
+        let d = Document::load_mem(&plain).unwrap();
+        assert!(!d.is_encrypted());
+        assert_eq!(d.get_pages().len(), 2);
     }
 }

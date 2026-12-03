@@ -106,7 +106,20 @@ function osPrefersDark(): boolean {
 function initialSrc(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return new URL(window.location.href).searchParams.get('src') || null;
+    return safeDocumentUrl(new URL(window.location.href).searchParams.get('src'));
+  } catch {
+    return null;
+  }
+}
+
+/** `?src=` is attacker-controllable (a shared link): only http(s) — resolved
+ *  against this page — or blob: URLs may load. `javascript:`, `data:`, `file:`
+ *  and friends are refused so they can never reach fetch / window.open. */
+export function safeDocumentUrl(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw, window.location.href);
+    return u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'blob:' ? raw : null;
   } catch {
     return null;
   }
@@ -621,6 +634,7 @@ export function App() {
     const ua = navigator.userAgent;
     const useTab = !desktop && (/iPad|iPhone|iPod|Android/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg/i.test(ua)));
     const tab = useTab ? window.open('', '_blank') : null;
+    if (tab) tab.opener = null; // the print tab can't reach back into the editor
     setPrintBusy(true);
     setPrintError(null);
     try {
@@ -722,7 +736,7 @@ export function App() {
       const blob = await res.blob();
       downloadBlob(blob, downloadName());
     } catch {
-      window.open(src, '_blank');
+      if (safeDocumentUrl(src)) window.open(src, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -745,10 +759,13 @@ export function App() {
     if (signBusy) return;
     setSignBusy(true);
     try {
-      let bytes = await api.current?.getBytes();
+      // Unchanged document → sign the ORIGINAL bytes. The editor's export is a
+      // PDFium full rewrite, which would invalidate every signature already in
+      // the file (countersigning must be an incremental update — gate UX-F2).
+      let bytes: Uint8Array | null | undefined = dirty ? await api.current?.getBytes() : null;
       if (!bytes) {
         const res = await fetch(src);
-        bytes = new Uint8Array(await res.arrayBuffer());
+        bytes = res.ok ? new Uint8Array(await res.arrayBuffer()) : await api.current?.getBytes();
       }
       if (!bytes) throw new Error('Could not read the current document.');
       const signMod = await import('@casualoffice/pdf/sign'); // lazy: node-forge
@@ -1203,7 +1220,8 @@ export function App() {
       label: 'Menu',
       icon: <Icon name="menu" size={20} />,
       // Grouped under the menu-bar names so the long list stays scannable.
-      items: () => menus.flatMap((m, i) => [...(i ? [{ divider: true } as const] : []), { heading: m.label }, ...menuItemsOf(m)]),
+      // Grouped like Acrobat's menu: File ▸, Edit ▸, View ▸ … each opens its own short list.
+      items: () => menus.map((m) => ({ label: m.label, submenu: () => menuItemsOf(m) })),
     },
   ];
   // Acrobat layout: Menu + logo at the start, the document name centred,

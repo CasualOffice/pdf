@@ -17,7 +17,14 @@
 //   L10 blue link text + filled-rect underline ........ "Visit the website today"
 //   L11 stroked strike-through line ..................... "Old price 45 EUR"
 //   L12 mixed line, only the bold span underlined ....... "Read the **terms** carefully"
+//   L13 bare CFF program (FontFile3 /Type1C, Lora CFF) .. "Bare CFF caption"
+//   L14 Type 1 program (FontFile, Bitstream Charter) .... "Charter type one"
+//   L15 TJ-kerned Helvetica-Bold (AFM pairs) ............. "AVATAR Wave"
 //   p2  /Rotate 90 page, Helvetica ...................... "Rotated page line"
+//   p3  vertical Japanese, Type0 /Identity-V ............. "縦書きの文章と文書です"
+//
+//   Font fixtures: make-fidelity-fonts.py (lora-cff-test.otf, notojp-vertical-test.ttf,
+//   charter-type1-test.pfb + .afm).
 //
 //   (cd packages/pdf-sdk && node --experimental-transform-types ../../tools/render-parity/make-fidelity-fixture.mjs)   # Node 22
 //
@@ -26,12 +33,13 @@
 //   pyftsubset Lora-400.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+2013-2014,U+2018-201D,U+2026,U+20AC \
 //     --output-file=fixtures/lora-latin-test.ttf --no-hinting --drop-tables+=GSUB,GPOS --name-IDs='*'
 import {
-  PDFDocument, PDFDict, PDFName, StandardFonts, degrees, rgb,
+  PDFDocument, PDFDict, PDFHexString, PDFName, PDFNumber, PDFOperator, StandardFonts, degrees, rgb,
   beginText, endText, setFontAndSize, showText, setTextMatrix, setCharacterSpacing, setWordSpacing,
   setCharacterSqueeze, setTextRise, setTextRenderingMode, setFillingRgbColor, setStrokingRgbColor,
   setLineWidth, pushGraphicsState, popGraphicsState, setGraphicsState, TextRenderingMode,
 } from 'pdf-lib';
 import { PNG } from 'pngjs';
+import { Font as StdFont, FontNames } from '@pdf-lib/standard-fonts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -125,10 +133,80 @@ for (const [t, f] of [['Read the ', helv], ['terms', helvB], [' carefully', helv
   x += f.widthOfTextAtSize(t, 16);
 }
 
+// ── Embedded programs a browser can't load as-is ────────────────────────────
+// A simple font whose program is bare CFF (FontFile3 /Type1C) or Type 1 (FontFile).
+const simpleFont = (base, widths, fontFile, fontFileKey, flags) => {
+  const desc = doc.context.register(doc.context.obj({
+    Type: 'FontDescriptor', FontName: base, Flags: flags, FontBBox: [-200, -300, 1200, 1000], ItalicAngle: 0,
+    Ascent: 900, Descent: -250, CapHeight: 700, StemV: 80, [fontFileKey]: fontFile,
+  }));
+  const ref = doc.context.register(doc.context.obj({
+    Type: 'Font', Subtype: 'Type1', BaseFont: base, FirstChar: 32, LastChar: 126, Widths: widths,
+    Encoding: 'WinAnsiEncoding', FontDescriptor: desc,
+  }));
+  return page.node.newFontDictionary(base, ref);
+};
+const ascii = (s) => PDFHexString.of([...s].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
+const rawLine = (key, size, str, x, y) => page.pushOperators(
+  pushGraphicsState(), setFillingRgbColor(0.1, 0.1, 0.1), beginText(), setFontAndSize(key, size), setTextMatrix(1, 0, 0, 1, x, y),
+  PDFOperator.of('Tj', [ascii(str)]), endText(), popGraphicsState(),
+);
+//   L13 bare CFF (Lora outlines, CFF flavour)
+{
+  const otf = readFileSync(join(here, 'fixtures/lora-cff-test.otf'));
+  const { readSfnt } = await import('../../packages/pdf-sdk/src/textedit-sfnt.ts');
+  const cff = readSfnt(new Uint8Array(otf)).tables.get('CFF ');
+  const f = fontkit.create(otf);
+  const widths = []; for (let c = 32; c <= 126; c++) widths.push(f.glyphForCodePoint(c).advanceWidth);
+  const ff = doc.context.register(doc.context.flateStream(cff, { Subtype: 'Type1C' }));
+  rawLine(simpleFont('QZLCFF+LoraCFF-Regular', widths, ff, 'FontFile3', 34), 18, 'Bare CFF caption', 72, 210);
+}
+//   L14 Type 1 (Bitstream Charter, PFB → FontFile with Length1/2/3)
+{
+  const pfb = readFileSync(join(here, 'fixtures/charter-type1-test.pfb'));
+  const segs = [];
+  for (let o = 0; o < pfb.length && pfb[o] === 0x80 && pfb[o + 1] !== 3;) {
+    const len = pfb.readUInt32LE(o + 2);
+    segs.push(pfb.subarray(o + 6, o + 6 + len));
+    o += 6 + len;
+  }
+  const afm = readFileSync(join(here, 'fixtures/charter-type1-test.afm'), 'utf8');
+  const wx = new Map([...afm.matchAll(/^C +(\d+) ; WX +(\d+)/gm)].map((m) => [Number(m[1]), Number(m[2])]));
+  const widths = []; for (let c = 32; c <= 126; c++) widths.push(wx.get(c) ?? 500);
+  const body = Buffer.concat(segs);
+  const ff = doc.context.register(doc.context.flateStream(body, { Length1: segs[0].length, Length2: segs[1].length, Length3: segs[2]?.length ?? 0 }));
+  rawLine(simpleFont('CharterBT-Roman', widths, ff, 'FontFile', 34), 18, 'Charter type one', 72, 170);
+}
+//   L15 kerned with TJ (Helvetica-Bold AFM kerning pairs, as a typesetter emits)
+{
+  const afm = StdFont.load(FontNames.HelveticaBold);
+  const name = (c) => (c === ' ' ? 'space' : c);
+  const str = 'AVATAR Wave';
+  const arr = [];
+  for (let i = 0; i < str.length; i++) {
+    arr.push(ascii(str[i]));
+    const k = i + 1 < str.length ? afm.getXAxisKerningForPair(name(str[i]), name(str[i + 1])) : 0;
+    if (k) arr.push(PDFNumber.of(-k));
+  }
+  page.pushOperators(
+    pushGraphicsState(), setFillingRgbColor(0.1, 0.1, 0.1), beginText(), setFontAndSize(kHelvB, 20), setTextMatrix(1, 0, 0, 1, 72, 130),
+    PDFOperator.of('TJ', [doc.context.obj(arr)]), endText(), popGraphicsState(),
+  );
+}
+
 // Page 2: /Rotate 90 (readers show it landscape).
 const p2 = doc.addPage([612, 792]);
 p2.setRotation(degrees(90));
 p2.drawText('Rotated page line', { x: 72, y: 700, size: 18, font: helv, color: rgb(0.1, 0.1, 0.1) });
+
+// Page 3: vertical Japanese (Type0 /Identity-V, Noto Sans JP subset).
+const p3 = doc.addPage([612, 792]);
+const jp = await doc.embedFont(readFileSync(join(here, 'fixtures/notojp-vertical-test.ttf')), { subset: true });
+const kJp = p3.node.newFontDictionary(jp.name, jp.ref);
+p3.pushOperators(
+  pushGraphicsState(), setFillingRgbColor(0.1, 0.1, 0.1), beginText(), setFontAndSize(kJp, 24), setTextMatrix(1, 0, 0, 1, 300, 700),
+  showText(jp.encodeText('縦書きの文章と文書です')), endText(), popGraphicsState(),
+);
 
 // Real generators tag subset fonts "ABCDEF+Name" (ISO 32000 §9.6.4) and name a
 // full embed plainly; pdf-lib appends a random suffix instead — normalize.
@@ -141,5 +219,7 @@ for (const [font, name] of [[loraSub, 'QZLORA+Lora-Regular'], [loraFull, 'Lora-R
   cid.set(PDFName.of('BaseFont'), PDFName.of(name));
   desc.set(PDFName.of('FontName'), PDFName.of(name));
 }
+// Vertical writing: the same CIDs through the vertical identity CMap.
+out.context.lookup(jp.ref, PDFDict).set(PDFName.of('Encoding'), PDFName.of('Identity-V'));
 writeFileSync(join(here, 'fixtures/fidelity.pdf'), await out.save({ useObjectStreams: false }));
 console.log('wrote fixtures/fidelity.pdf');

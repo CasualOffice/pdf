@@ -42,6 +42,8 @@ export const KEYWORDS = [
   'OCR PDF',
   'make scanned PDF searchable',
   'convert scanned PDF to editable',
+  'extract tables from PDF to CSV',
+  'PDF table to Markdown',
   'convert photo of document to PDF text',
   'annotate PDF',
   'fill PDF forms',

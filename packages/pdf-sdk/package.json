@@ -98,8 +98,16 @@
       "default": "./dist/ocr.js"
     },
     "./ocr/convert": {
-      "types": "./src/ocr/convert.ts",
-      "import": "./src/ocr/convert.ts"
+      "@casualoffice/source": "./src/ocr/convert.ts",
+      "types": "./dist/types/ocr/convert.d.ts",
+      "import": "./dist/ocr-convert.js",
+      "default": "./dist/ocr-convert.js"
+    },
+    "./tools/extract-tables": {
+      "@casualoffice/source": "./src/tools/extract-tables.ts",
+      "types": "./dist/types/tools/extract-tables.d.ts",
+      "import": "./dist/tools-extract-tables.js",
+      "default": "./dist/tools-extract-tables.js"
     },
     "./tools/split": {
       "@casualoffice/source": "./src/tools/split.ts",
@@ -162,20 +170,28 @@
       "default": "./dist/tools-pageedit-util.js"
     },
     "./tools/batch": {
-      "types": "./src/tools/batch.ts",
-      "import": "./src/tools/batch.ts"
+      "@casualoffice/source": "./src/tools/batch.ts",
+      "types": "./dist/types/tools/batch.d.ts",
+      "import": "./dist/tools-batch.js",
+      "default": "./dist/tools-batch.js"
     },
     "./tools/zip-store": {
-      "types": "./src/tools/zip-store.ts",
-      "import": "./src/tools/zip-store.ts"
+      "@casualoffice/source": "./src/tools/zip-store.ts",
+      "types": "./dist/types/tools/zip-store.d.ts",
+      "import": "./dist/tools-zip-store.js",
+      "default": "./dist/tools-zip-store.js"
     },
     "./tools/batch-steps": {
-      "types": "./src/tools/batch-steps.ts",
-      "import": "./src/tools/batch-steps.ts"
+      "@casualoffice/source": "./src/tools/batch-steps.ts",
+      "types": "./dist/types/tools/batch-steps.d.ts",
+      "import": "./dist/tools-batch-steps.js",
+      "default": "./dist/tools-batch-steps.js"
     },
     "./convert": {
-      "types": "./src/convert/index.ts",
-      "import": "./src/convert/index.ts"
+      "@casualoffice/source": "./src/convert/index.ts",
+      "types": "./dist/types/convert/index.d.ts",
+      "import": "./dist/convert.js",
+      "default": "./dist/convert.js"
     },
     "./tools/compress": {
       "@casualoffice/source": "./src/tools/compress.ts",
@@ -321,7 +337,7 @@
     "esbuild": "^0.28.1",
     "fflate": "^0.8.3",
     "jpeg-js": "^0.4.4",
-    "node-forge": "^1.4.0",
+    "node-forge": "^1.4.4",
     "onnxruntime-web": "1.23.2",
     "pdf-lib": "^1.17.1",
     "typescript": "^5.6.3",

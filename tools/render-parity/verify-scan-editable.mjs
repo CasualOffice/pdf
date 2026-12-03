@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { appMenu, tool } from './ui-helpers.mjs';
+import { appMenu, appMenuItem, tool } from './ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../apps/web/dist');
@@ -58,8 +58,7 @@ const open = async (fixture) => {
   await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 60000 });
 };
 const openTool = async () => {
-  await appMenu(page);
-  await page.getByRole('menuitem', { name: 'All tools…' }).click();
+  await appMenuItem(page, 'All tools…');
   await page.locator('.tools-hub__card', { hasText: 'Convert scan to editable PDF' }).click();
   await page.locator('#tools-hub-title', { hasText: 'Convert scan to editable PDF' }).waitFor({ timeout: 5000 });
 };
