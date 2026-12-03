@@ -21,7 +21,7 @@ import { splitPdf } from '../../packages/pdf-sdk/src/tools/split.ts';
 import { alternateMix, removePages } from '../../packages/pdf-sdk/src/tools/pages-mix.ts';
 import { mergePdfs } from '../../packages/pdf-sdk/src/merge.ts';
 import { runCombineStep } from '../../packages/pdf-sdk/src/tools/batch-steps.ts';
-import { assembleBytes, stripConformance } from '../../packages/pdf-sdk/src/tools/preserve.ts';
+import { assembleFromBytes, stripConformance } from '../../packages/pdf-sdk/src/tools/preserve.ts';
 import { nUp, booklet } from '../../packages/pdf-sdk/src/tools/layout.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -53,8 +53,6 @@ function assertDocLevel(o: Info) {
   assert.equal(o.pdfa_claim, false, 'PDF/A claim removed (rebuilt file is not certified)');
   assert.equal(o.orphan_pages, 0, 'no orphan page objects');
 }
-
-const load = () => PDFDocument.load(FIXTURE, { updateMetadata: false });
 
 test('fixture has the structure we test for', () => {
   const o = inspect(FIXTURE);
@@ -116,7 +114,7 @@ test('remove pages keeps structure and drops bookmarks into removed pages', asyn
 });
 
 test('organize-style reorder + rotate keeps everything (assemble from one source)', async () => {
-  const r = await assembleBytes([await load()], [3, 2, 1, 0].map((page) => ({ source: 0, page, rotate: page === 0 ? 90 : 0 })));
+  const r = await assembleFromBytes([FIXTURE], [3, 2, 1, 0].map((page) => ({ source: 0, page, rotate: page === 0 ? 90 : 0 })));
   const o = inspect(r.bytes);
   assert.deepEqual(o.texts, ['Heading of page 4', 'Heading of page 3', 'Heading of page 2', 'Heading of page 1']);
   assert.equal(o.acro_fields, 4);

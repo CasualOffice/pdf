@@ -278,6 +278,13 @@ function fitDest(s: Src, d: PDFObject, out: PDFDocument, lib: Lib): PDFObject {
   return out.context.obj([ref ?? lib.PDFNull, lib.PDFName.of('Fit')]);
 }
 
+/** `assembleBytes` from raw bytes (each source loaded once with pdf-lib). */
+export async function assembleFromBytes(sources: Uint8Array[], picks: PagePick[], opts: AssembleOptions = {}): Promise<{ bytes: Uint8Array; notes: string[]; pageCount: number }> {
+  const { PDFDocument } = await import('pdf-lib');
+  const docs = await Promise.all(sources.map((b) => PDFDocument.load(b, { updateMetadata: false })));
+  return assembleBytes(docs, picks, opts);
+}
+
 /** Load sources, assemble, save. Convenience for single-output tools. */
 export async function assembleBytes(sources: PDFDocument[], picks: PagePick[], opts: AssembleOptions = {}): Promise<{ bytes: Uint8Array; notes: string[]; pageCount: number }> {
   const { doc, notes } = await assemblePdf(sources, picks, opts);
