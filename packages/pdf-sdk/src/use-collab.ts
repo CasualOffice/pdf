@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createCasualPdfDoc, readSuggestions, acceptSuggestion, rejectSuggestion, type CasualPdfDoc, type AnnotationData } from './model';
-import { annotationBridge, bindAnnotations, seedAnnotations, Y, type AnnotationCapabilityLike } from './collab-binding';
+import { annotationBridge, bindAnnotations, mergeOnJoin, Y, type AnnotationCapabilityLike } from './collab-binding';
 import { attachCollab, type CollabHandle } from './collab';
 import { bindFormValues, formBridge, type FormCapabilityLike } from './form-binding';
 import type { Peer, PeerCursor } from './presence';
@@ -98,9 +98,14 @@ export function useCollab(
     modelRef.current = model;
     setModel(model); // expose to consumers (threaded comments ride this doc)
     const bridge = annotationBridge(cap, documentId);
+    // MERGE, don't replace: the opened file's own annotations survive joining a
+    // room that already has content, and are added to it once synced.
+    const join = mergeOnJoin(bridge, model, name ?? 'anonymous');
     const unbind = bindAnnotations(bridge, model, {
       author: name ?? 'anonymous',
       getState: () => (modeRef.current === 'suggest' ? 'suggested' : 'applied'),
+      protectIds: join.protectIds,
+      onLoaded: join.onLoaded,
     });
 
     const refreshSuggestions = () => setSuggestions(readSuggestions(model));
@@ -121,14 +126,12 @@ export function useCollab(
         handleRef.current = h;
         if (pendingPageRef.current != null) h.setActivePage(pendingPageRef.current);
         offPresence = h.onPresence(setPeers);
-        // Source-of-truth seed: once the room has synced, if it's empty and not
-        // yet seeded, publish the base document's annotations (already loaded in
-        // the plugin) so they're shared. `meta.seeded` guards against re-seeding.
+        // Source-of-truth merge: once the room has synced, publish the opened
+        // file's annotations that the room doesn't have yet (idempotent by id),
+        // whether the room was empty or not.
         offSynced = h.onSynced(() => {
-          if (model.meta.get('seeded') || model.annotations.length > 0) return;
-          const base = bridge.listAnnotations();
-          if (base.length) seedAnnotations(model, base, name ?? 'anonymous');
-          model.doc.transact(() => model.meta.set('seeded', true));
+          join.onSynced();
+          if (!model.meta.get('seeded')) model.doc.transact(() => model.meta.set('seeded', true));
         });
       })
       .catch(() => {

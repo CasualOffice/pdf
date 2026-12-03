@@ -62,6 +62,15 @@ export interface BindOptions {
   /** State stamped on entries this client CREATES (updates preserve the existing
    *  state). In Suggest mode return `'suggested'`; defaults to `'applied'`. */
   getState?: () => EntryState;
+  /** Local annotation ids the reconcile must NOT delete just because the room
+   *  doesn't have them (yet). Joining a room that already has content used to
+   *  replace the opened file's own annotations with the room's; the caller puts
+   *  the file's annotations here until it has merged them into the room on sync.
+   *  Mutable — the caller clears/extends it. */
+  protectIds?: Set<string>;
+  /** Called when the plugin reports its initial (or a late per-page) load batch,
+   *  so the caller can merge newly loaded base annotations into the room. */
+  onLoaded?: () => void;
 }
 
 /** Yjs transaction origin marking writes the binding made from local plugin
@@ -144,7 +153,7 @@ export function bindAnnotations(bridge: AnnotationBridge, model: CasualPdfDoc, o
   // ── local plugin → Yjs model ───────────────────────────────────────────────
   const offEvent = bridge.onAnnotationEvent((ev) => {
     if (applyingRemote) return; // don't re-record a change we just applied remotely
-    if (ev.type === 'loaded') return; // initial batch is already in the model/base
+    if (ev.type === 'loaded') { opts.onLoaded?.(); return; } // the caller merges base annotations
     if (!ev.committed) return; // only sync final commits, not in-progress previews
 
     // Idempotent guard against ASYNC echo: EmbedPDF may emit the create/update
@@ -207,7 +216,7 @@ export function bindAnnotations(bridge: AnnotationBridge, model: CasualPdfDoc, o
         }
       }
       for (const [id, b] of bridgeById) {
-        if (!modelById.has(id)) bridge.deleteAnnotation(b.pageIndex, id);
+        if (!modelById.has(id) && !opts.protectIds?.has(id)) bridge.deleteAnnotation(b.pageIndex, id);
       }
     } finally {
       applyingRemote = false;
@@ -255,6 +264,38 @@ export function seedAnnotations(
       present.add(annotation.id);
     }
   }, LOCAL_ORIGIN);
+}
+
+/**
+ * Merge-on-join: the opened file's own annotations are protected from the
+ * reconcile (which deletes what the room doesn't have) until the room has
+ * synced, then published into the room — idempotent by id, so the same file
+ * opened by two people doesn't duplicate. Annotations that load later (a late
+ * per-page batch) are protected and merged the same way. Joining a room that
+ * already has content therefore never deletes the opened file's annotations.
+ * Wire `protectIds` + `onLoaded` into {@link bindAnnotations}, call `onSynced`
+ * on the provider's first sync.
+ */
+export function mergeOnJoin(bridge: AnnotationBridge, model: CasualPdfDoc, author: string) {
+  const protectIds = new Set(bridge.listAnnotations().map((a) => a.annotation.id));
+  let synced = false;
+  const merge = () => {
+    const mine = bridge.listAnnotations().filter((a) => protectIds.has(a.annotation.id));
+    if (mine.length) seedAnnotations(model, mine, author);
+    protectIds.clear();
+  };
+  return {
+    protectIds,
+    onLoaded() {
+      for (const a of bridge.listAnnotations()) protectIds.add(a.annotation.id);
+      if (synced) merge();
+    },
+    onSynced() {
+      if (synced) return;
+      synced = true;
+      merge();
+    },
+  };
 }
 
 /* ── EmbedPDF adapter ─────────────────────────────────────────────────────────

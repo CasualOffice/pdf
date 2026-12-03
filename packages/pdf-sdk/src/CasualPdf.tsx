@@ -180,6 +180,7 @@ const ENGINE_CONFIG = {
 };
 import { Icon } from './ui/icons';
 import { Toaster } from './ui/toast';
+import { EditorErrorBoundary } from './ui/error-boundary';
 import './ui/viewer.css';
 import type { CasualPdfProps, Mode } from './modes';
 import { allowedModes, clampMode } from './modes';
@@ -276,8 +277,12 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerTitle, headerEnd, initialTask, initialCommand, onStarted, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, sessionId: sessionIdProp, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerTitle, headerEnd, initialTask, initialCommand, onStarted, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine(ENGINE_CONFIG);
+  // One editing session per mount unless the host names it (so it can survive
+  // the host's version remounts too). Solo comments are kept per session.
+  const [ownSessionId] = useState(() => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const sessionId = sessionIdProp ?? ownSessionId;
   // Suggest = proposals someone ELSE accepts or rejects; its review surface rides
   // the shared session. Solo there is no reviewer, so Suggest is offered only
   // with collab on (the switch explains why when it's off) — never a mode that
@@ -406,7 +411,9 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
                       </div>
                     }
                   >
-                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} hostHistory={hostHistory} onHistoryChange={onHistoryChange} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerTitle={headerTitle} headerEnd={headerEnd} initialTask={initialTask} initialCommand={initialCommand} onStarted={onStarted} aiPanel={aiPanel} initialViewState={initialViewState} />
+                    <EditorErrorBoundary variant="view" label="The viewer">
+                    <Viewer sessionId={sessionId} documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} hostHistory={hostHistory} onHistoryChange={onHistoryChange} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerTitle={headerTitle} headerEnd={headerEnd} initialTask={initialTask} initialCommand={initialCommand} onStarted={onStarted} aiPanel={aiPanel} initialViewState={initialViewState} />
+                    </EditorErrorBoundary>
                   </ViewerHost>
                 )
               }
