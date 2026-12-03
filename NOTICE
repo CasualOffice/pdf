@@ -53,6 +53,8 @@ application), each covering just the glyphs its test uses:
     (OFL-1.1, Copyright The Noto Project Authors), ~5 KB.
   - tools/render-parity/fixtures/roboto-latin-test.ttf — a subset of Roboto
     (OFL-1.1/Apache-2.0, Copyright The Roboto Project Authors), Latin only.
+  - tools/render-parity/fixtures/lora-latin-test.ttf — a Latin subset of Lora
+    (wght 400 instance; OFL-1.1, Copyright The Lora Project Authors), ~24 KB.
 
 Font subsetting/embedding uses @pdf-lib/fontkit (MIT).
 

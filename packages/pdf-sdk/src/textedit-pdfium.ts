@@ -24,6 +24,7 @@ import { init } from '@embedpdf/pdfium';
 import pdfiumWasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { groupTextRuns, joinPieces, type TextObjGeom } from './textedit-grouping';
 import { buildSpans, type PdfTextSpan, type SpanStyle } from './textedit-spans';
+import { classifyDecoration, frameBox, fromFrame, mapU, matrixInfo, stretchAlong, toFrame, type Decoration, type Matrix, type MatrixInfo } from './textedit-geom';
 
 const FPDF_PAGEOBJ_TEXT = 1;
 // Full rewrite (not FPDF_INCREMENTAL): the edited text replaces the original in
@@ -74,6 +75,26 @@ export interface Pdfium {
   FPDFPageObj_GetFillColor(obj: number, r: number, g: number, b: number, a: number): boolean;
   FPDFPageObj_SetFillColor(obj: number, r: number, g: number, b: number, a: number): boolean;
   FPDFText_LoadStandardFont(doc: number, fontName: string): number;
+  FPDFText_LoadFont(doc: number, data: number, size: number, fontType: number, cid: boolean): number;
+  FPDFFont_GetFontData(font: number, buffer: number, length: number, outLength: number): boolean;
+  FPDFFont_GetIsEmbedded(font: number): number;
+  FPDFFont_GetGlyphWidth(font: number, glyph: number, fontSize: number, width: number): boolean;
+  FPDFFont_GetGlyphPath(font: number, glyph: number, fontSize: number): number;
+  FPDFGlyphPath_CountGlyphSegments(path: number): number;
+  FPDFGlyphPath_GetGlyphPathSegment(path: number, index: number): number;
+  FPDFPageObj_GetRotatedBounds(obj: number, quad: number): boolean;
+  FPDFPageObj_GetStrokeColor(obj: number, r: number, g: number, b: number, a: number): boolean;
+  FPDFPageObj_SetStrokeColor(obj: number, r: number, g: number, b: number, a: number): boolean;
+  FPDFPageObj_GetStrokeWidth(obj: number, width: number): boolean;
+  FPDFPageObj_SetStrokeWidth(obj: number, width: number): boolean;
+  FPDFPageObj_SetIsActive(obj: number, active: boolean): boolean;
+  FPDFTextObj_SetTextRenderMode(obj: number, mode: number): boolean;
+  FPDFPage_InsertObjectAtIndex(page: number, obj: number, index: number): boolean;
+  FPDFPath_CountSegments(path: number): number;
+  FPDFPath_GetPathSegment(path: number, index: number): number;
+  FPDFPath_GetDrawMode(path: number, fillMode: number, stroke: number): boolean;
+  FPDFPathSegment_GetPoint(seg: number, x: number, y: number): boolean;
+  FPDFPathSegment_GetType(seg: number): number;
   FPDFPageObj_CreateTextObj(doc: number, font: number, fontSize: number): number;
   FPDFPage_InsertObject(page: number, obj: number): void;
   FPDFPage_GenerateContent(page: number): boolean;
@@ -232,7 +253,7 @@ export interface PdfTextRun {
    *  that were merged with it. On edit, secondary objects are cleared. */
   indices: number[];
   text: string;
-  /** Bounds in PDF user space (left, bottom, right, top). */
+  /** Axis-aligned bounds in PDF user space (left, bottom, right, top). */
   left: number;
   bottom: number;
   right: number;
@@ -265,23 +286,37 @@ export interface PdfTextRun {
   /** The run as styled spans (one font / weight / italic / size / colour each),
    *  left→right. A plain one-style run has a single span. */
   spans: PdfTextSpan[];
-  /** Baseline y in PDF user space (text origin of the first object). */
+  /** Baseline y in PDF user space (text origin of the first object). Upright
+   *  runs only — rotated runs are placed by `matrix`. */
   baseline: number;
   /** Invisible text (render mode 3): an OCR layer over a scanned image. What the
    *  reader SEES is the image's pixels, so editing must replace those pixels. */
   invisible: boolean;
+  /** The first object's text matrix (text matrix × CTM, Tz folded into a/b);
+   *  e/f = the run's pen origin. Orientation, skew and stretch live here. */
+  matrix: Matrix;
+  /** Axis-aligned, unskewed, unmirrored (the common case). */
+  upright: boolean;
+  /** Extent in the run frame (u along the baseline from the pen origin, v up). */
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+  /** Underline / strike-through / overline / highlight paths drawn with the run. */
+  decorations: Decoration[];
 }
 
 const FPDF_TEXTRENDERMODE_INVISIBLE = 3;
+const FPDF_PAGEOBJ_PATH = 2;
 
-/** Style of one text object (font face, size, colour). */
-function objStyle(p: Pdfium, obj: number, fallbackSize: number): { style: SpanStyle; subsetted: boolean } {
+/** Style of one text object (font face, size, colour, text state). */
+function objStyle(p: Pdfium, obj: number, fallbackSize: number): { style: SpanStyle; subsetted: boolean; fontKey: string } {
   const font = p.FPDFTextObj_GetFont(obj);
   const flags = font ? p.FPDFFont_GetFlags(font) : 0;
   const rawWeight = font ? p.FPDFFont_GetWeight(font) : 400;
   const name = font ? readFontName(p, font) : '';
   const base = name.replace(/^[A-Z]{6}\+/, '');
-  const [cr, cg, cb] = readFillColor(p, obj);
+  const [cr, cg, cb, ca] = readFillColor(p, obj);
   const italic = (flags & FLAG_ITALIC) !== 0 || /italic|oblique/i.test(base);
   // Many embedded fonts report weight 0/400 even when the face is bold — the
   // PostScript name ("Arial-BoldMT", "Helvetica-Bold") is the reliable signal.
@@ -289,122 +324,331 @@ function objStyle(p: Pdfium, obj: number, fallbackSize: number): { style: SpanSt
   if (weight < 600 && /bold|black|heavy|semibold|demi/i.test(base)) weight = 700;
   const design = readFontSize(p, obj) || 0;
   const mtx = readMatrix(p, obj);
-  const rendered = design * (Math.abs(mtx[3]) > 1e-3 ? Math.abs(mtx[3]) : 1);
+  const vs = Math.hypot(mtx[2], mtx[3]);
+  const rendered = design * (vs > 1e-3 ? vs : 1);
   const fontSizePt = rendered >= 3 && rendered <= 500 ? rendered : fallbackSize;
-  return {
-    style: { fontBaseName: base, fontFamily: cssFontFamily(flags, base), fontWeight: weight, fontItalic: italic, fontSizePt, color: `rgb(${cr}, ${cg}, ${cb})` },
-    subsetted: /^[A-Z]{6}\+/.test(name),
+  const style: SpanStyle = { fontBaseName: base, fontFamily: cssFontFamily(flags, base), fontWeight: weight, fontItalic: italic, fontSizePt, color: `rgb(${cr}, ${cg}, ${cb})` };
+  const mode = p.FPDFTextObj_GetTextRenderMode(obj);
+  if (mode > 0) style.renderMode = mode;
+  if (mode % 4 === 1 || mode % 4 === 2) {
+    const [sr, sg, sb] = readStrokeColor(p, obj);
+    style.stroke = `rgb(${sr}, ${sg}, ${sb})`;
+    style.strokeWidth = readStrokeWidth(p, obj);
+  }
+  if (ca < 255) style.opacity = Math.round((ca / 255) * 100) / 100;
+  return { style, subsetted: /^[A-Z]{6}\+/.test(name), fontKey: font ? fontKeyOf(p, font, name) : '' };
+}
+
+/** Identity of a PDF font object: name + embedded flag + program size. */
+function fontKeyOf(p: Pdfium, font: number, name: string): string {
+  return `${name}|${p.FPDFFont_GetIsEmbedded(font) ? 'e' : 'n'}|${fontDataSize(p, font)}`;
+}
+function fontDataSize(p: Pdfium, font: number): number {
+  const m = p.pdfium;
+  const nb = m._malloc(8);
+  try {
+    if (!p.FPDFFont_GetFontData(font, 0, 0, nb)) return 0;
+    return new Uint32Array(m.HEAPU8.buffer, nb, 1)[0];
+  } finally { m._free(nb); }
+}
+/** The font program PDFium uses for `font` (the embedded one when embedded). */
+function fontData(p: Pdfium, font: number): Uint8Array | null {
+  const m = p.pdfium;
+  const n = fontDataSize(p, font);
+  if (!n) return null;
+  const nb = m._malloc(8);
+  const buf = m._malloc(n);
+  try {
+    if (!p.FPDFFont_GetFontData(font, buf, n, nb)) return null;
+    return m.HEAPU8.slice(buf, buf + n);
+  } finally { m._free(buf); m._free(nb); }
+}
+
+/** The object's four box corners in page space (rotated box for text). */
+function objQuad(p: Pdfium, obj: number, bounds: [number, number, number, number]): [number, number][] {
+  const m = p.pdfium;
+  const b = m._malloc(32);
+  try {
+    if (p.FPDFPageObj_GetRotatedBounds && p.FPDFPageObj_GetRotatedBounds(obj, b)) {
+      const f = new Float32Array(m.HEAPU8.buffer, b, 8);
+      return [[f[0], f[1]], [f[2], f[3]], [f[4], f[5]], [f[6], f[7]]];
+    }
+  } finally { m._free(b); }
+  const [l, bo, r, t] = bounds;
+  return [[l, bo], [r, bo], [r, t], [l, t]];
+}
+
+/** Advance of `ch` in `font` at `design` size, text-space points (0 if unmapped). */
+function glyphAdvance(p: Pdfium, font: number, ch: string, design: number): number {
+  const m = p.pdfium;
+  const b = m._malloc(4);
+  try {
+    if (!p.FPDFFont_GetGlyphWidth(font, ch.codePointAt(0)!, design, b)) return 0;
+    return new Float32Array(m.HEAPU8.buffer, b, 1)[0];
+  } finally { m._free(b); }
+}
+
+/** Probe an object's character / word spacing (Tc / Tw) — PDFium has no getter,
+ *  but it lays out SetText with them: the width of "cc" minus "c" is one advance
+ *  plus Tc, and "c c" minus "cc" is a space advance plus Tc plus Tw. MUTATES the
+ *  object (callers only probe objects they discard or rewrite). */
+function probeSpacing(p: Pdfium, obj: number, text: string, dir: [number, number], hs: number): { tc: number; tw: number } {
+  const font = p.FPDFTextObj_GetFont(obj);
+  const design = readFontSize(p, obj) || 0;
+  const c = [...text].find((ch) => /\S/.test(ch) && glyphAdvance(p, font, ch, design) > 0);
+  if (!font || !c || !design) return { tc: 0, tw: 0 };
+  const ext = (s: string): number | null => {
+    const w = allocUtf16(p, s);
+    try {
+      if (!p.FPDFText_SetText(obj, w)) return null;
+    } finally { p.pdfium._free(w); }
+    const q = objQuad(p, obj, [0, 0, 0, 0]);
+    const us = q.map(([x, y]) => x * dir[0] + y * dir[1]);
+    return Math.max(...us) - Math.min(...us);
   };
+  const w1 = ext(c);
+  const w2 = ext(c + c);
+  if (w1 == null || w2 == null) return { tc: 0, tw: 0 };
+  const tcPage = w2 - w1 - glyphAdvance(p, font, c, design) * hs;
+  let twPage = 0;
+  if (/ /.test(text)) {
+    const w3 = ext(`${c} ${c}`);
+    if (w3 != null) twPage = w3 - w2 - glyphAdvance(p, font, ' ', design) * hs - tcPage;
+  }
+  const clean = (x: number) => (Math.abs(x) < 0.02 * hs ? 0 : Math.round((x / hs) * 1000) / 1000);
+  return { tc: clean(tcPage), tw: clean(twPage) };
+}
+
+interface ObjRec {
+  index: number;
+  obj: number;
+  text: string;
+  bounds: [number, number, number, number];
+  quad: [number, number][];
+  m: Matrix;
+  info: MatrixInfo;
+  fontSize: number;
+  fontName: string;
+  invisible: boolean;
+  style: { style: SpanStyle; subsetted: boolean; fontKey: string };
 }
 
 /** List the text runs on a page. PDFium text objects (a phrase, a word or a
  *  single glyph each) are grouped into logical runs by `groupTextRuns`
  *  (textedit-grouping.ts): same baseline AND an in-flow word gap — a column /
  *  cell / tab gap, a font-size jump, or a symbol/icon glyph starts a new run, so
- *  editing one phrase never pulls its visually separate neighbour into it. */
-export async function listTextRuns(src: Uint8Array, pageIndex: number): Promise<PdfTextRun[]> {
+ *  editing one phrase never pulls its visually separate neighbour into it.
+ *  Grouping happens in each object's own frame (textedit-geom.ts), so rotated
+ *  lines group exactly like upright ones.
+ *
+ *  `detail` (the Edit-text tool) also reads each object's character / word
+ *  spacing and the decoration paths (underline, strike-through, highlight) of
+ *  every run; readers that only need text + boxes (extract) skip it. */
+export async function listTextRuns(src: Uint8Array, pageIndex: number, opts: { detail?: boolean } = {}): Promise<PdfTextRun[]> {
   return withPage(src, pageIndex, (p, _doc, page, textPage) => {
     const m = p.pdfium;
-    const objs: TextObjGeom[] = [];
+    const recs: ObjRec[] = [];
     const n = p.FPDFPage_CountObjects(page);
-    for (let i = 0; i < n; i++) {
-      const obj = p.FPDFPage_GetObject(page, i);
-      if (p.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) continue;
-      const text = readObjText(p, textPage, obj);
-      if (!text) continue;
-      const fl = m._malloc(16);
-      p.FPDFPageObj_GetBounds(obj, fl, fl + 4, fl + 8, fl + 12);
-      const f = new Float32Array(m.HEAPU8.buffer, fl, 4);
-      const [left, bottom, right, top] = [f[0], f[1], f[2], f[3]];
-      m._free(fl);
-      if (right <= left || top <= bottom) continue;
-      // Filter objects moved off-page as a suppress fallback (see suppress() below).
-      if (left < -1000 || bottom < -1000) continue;
-      // Baseline = the object's origin (matrix e,f) for upright text — stable
-      // across ascenders/descenders, unlike the box bottom. Rotated/skewed text
-      // falls back to the box bottom.
-      const mtx = readMatrix(p, obj);
-      const upright = Math.abs(mtx[1]) < 1e-3 && Math.abs(mtx[2]) < 1e-3 && mtx[3] > 0;
-      const baseline = upright && mtx[5] >= bottom - 1 && mtx[5] <= top + 1 ? mtx[5] : bottom;
-      const design = readFontSize(p, obj) || 0;
-      const scaled = design * (Math.abs(mtx[3]) > 1e-3 ? Math.abs(mtx[3]) : 1);
-      const fontSize = scaled >= 3 && scaled <= 500 ? scaled : top - bottom;
-      const font = p.FPDFTextObj_GetFont(obj);
-      const fontName = font ? readFontName(p, font) : '';
-      const invisible = p.FPDFTextObj_GetTextRenderMode(obj) === FPDF_TEXTRENDERMODE_INVISIBLE;
-      objs.push({ index: i, text, left, bottom, right, top, baseline, fontSize, fontName, invisible, originX: upright && mtx[4] >= left - fontSize && mtx[4] <= right ? mtx[4] : left });
+    const fl = m._malloc(16);
+    try {
+      for (let i = 0; i < n; i++) {
+        const obj = p.FPDFPage_GetObject(page, i);
+        if (p.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) continue;
+        const text = readObjText(p, textPage, obj);
+        if (!text) continue;
+        p.FPDFPageObj_GetBounds(obj, fl, fl + 4, fl + 8, fl + 12);
+        const f = new Float32Array(m.HEAPU8.buffer, fl, 4);
+        const bounds: [number, number, number, number] = [f[0], f[1], f[2], f[3]];
+        if (bounds[2] <= bounds[0] || bounds[3] <= bounds[1]) continue;
+        // Filter objects moved off-page as a suppress fallback (see suppress() below).
+        if (bounds[0] < -1000 || bounds[1] < -1000) continue;
+        const mtx = Array.from(readMatrix(p, obj)) as Matrix;
+        const info = matrixInfo(mtx);
+        const design = readFontSize(p, obj) || 0;
+        const scaled = design * info.vscale;
+        const font = p.FPDFTextObj_GetFont(obj);
+        const st = objStyle(p, obj, bounds[3] - bounds[1]);
+        recs.push({
+          index: i, obj, text, bounds, quad: objQuad(p, obj, bounds), m: mtx, info,
+          fontSize: scaled >= 3 && scaled <= 500 ? scaled : bounds[3] - bounds[1],
+          fontName: font ? readFontName(p, font) : '',
+          invisible: p.FPDFTextObj_GetTextRenderMode(obj) === FPDF_TEXTRENDERMODE_INVISIBLE,
+          style: st,
+        });
+      }
+    } finally { m._free(fl); }
+
+    // Character / word spacing (mutates the objects — after every read above).
+    const spacing = new Map<number, { tc: number; tw: number }>();
+    if (opts.detail) {
+      for (const r of recs) if (!r.invisible && r.text.trim().length) spacing.set(r.index, probeSpacing(p, r.obj, r.text, r.info.dir, r.info.hscale));
     }
 
-    const groups = groupTextRuns(objs);
-
-    return groups.map(({ members: g, symbol, text }) => {
-      // Extract font metadata from the primary (first) object for display.
-      const primaryObj = p.FPDFPage_GetObject(page, g[0].index);
-      const font = primaryObj ? p.FPDFTextObj_GetFont(primaryObj) : 0;
-      const flags = font ? p.FPDFFont_GetFlags(font) : 0;
-      const rawWeight = font ? p.FPDFFont_GetWeight(font) : 400;
-      const name = font ? readFontName(p, font) : '';
-      const designSizePt = primaryObj ? (readFontSize(p, primaryObj) || 0) : 0;
-      const [cr, cg, cb] = primaryObj ? readFillColor(p, primaryObj) : [0, 0, 0, 255];
-      const italic = (flags & FLAG_ITALIC) !== 0 || /italic|oblique/i.test(name);
-      let fontWeight = Math.min(900, Math.max(100, rawWeight > 0 ? rawWeight : 400));
-      if (fontWeight < 600 && /bold|black|heavy|semibold|demi/i.test(name.replace(/^[A-Z]{6}\+/, ''))) fontWeight = 700;
-
-      // FPDFTextObj_GetFontSize returns the *design* font size (before the text
-      // matrix scale). Rendered size = designSizePt × |matrix.d|. Use the primary
-      // object's bounding-box height as a sanity fallback when the matrix-corrected
-      // value is out of a plausible reading range (4–200pt).
-      const primaryH = g[0].top - g[0].bottom;
-      let fontSizePt = primaryH; // safe default = actual bounding box height
-      if (primaryObj && designSizePt > 0) {
-        const mtx = readMatrix(p, primaryObj); // [a b c d e f]
-        const matD = Math.abs(mtx[3]);
-        const rendered = designSizePt * (matD > 0.001 ? matD : 1);
-        // Accept only plausible rendered sizes; fall back to bbox height otherwise.
-        if (rendered >= 3 && rendered <= 500) fontSizePt = rendered;
+    // Group per orientation, in that orientation's frame.
+    const buckets = new Map<string, ObjRec[]>();
+    for (const r of recs) {
+      const k = r.info.upright ? 'up' : `${Math.round(r.info.angle * 2) / 2}|${Math.sign(r.m[0] * r.m[3] - r.m[1] * r.m[2])}`;
+      const b = buckets.get(k);
+      if (b) b.push(r); else buckets.set(k, [r]);
+    }
+    const byIndex = new Map(recs.map((r) => [r.index, r]));
+    const runs: PdfTextRun[] = [];
+    for (const objs of buckets.values()) {
+      const dir: [number, number] = objs[0].info.upright ? [1, 0] : objs[0].info.dir;
+      const zero: [number, number] = [0, 0];
+      const geoms: TextObjGeom[] = objs.map((r) => {
+        const fb = frameBox(r.quad, zero, dir);
+        const [ou, ov] = toFrame([r.m[4], r.m[5]], zero, dir);
+        const baseline = ov >= fb.v0 - 1 && ov <= fb.v1 + 1 ? ov : fb.v0;
+        return {
+          index: r.index, text: r.text, left: fb.u0, right: fb.u1, bottom: fb.v0, top: fb.v1, baseline,
+          fontSize: r.fontSize, fontName: r.fontName, invisible: r.invisible,
+          originX: ou >= fb.u0 - r.fontSize && ou <= fb.u1 ? ou : fb.u0,
+        };
+      });
+      for (const { members: g, symbol, text } of groupTextRuns(geoms)) {
+        const primary = byIndex.get(g[0].index)!;
+        // Run frame: pen origin of the first object, its baseline direction.
+        const originU = g[0].originX ?? g[0].left;
+        const origin = fromFrame(originU, g[0].baseline ?? g[0].bottom, zero, dir);
+        const rel = (u: number) => u - originU;
+        const pieces = joinPieces(g);
+        const spans = buildSpans(
+          g.map((o, k) => {
+            const r = byIndex.get(o.index)!;
+            const style = { ...r.style.style };
+            const sp = spacing.get(o.index);
+            if (sp?.tc) style.tc = sp.tc;
+            if (sp?.tw) style.tw = sp.tw;
+            // Pen origin (exact for drawing) — unless the object starts with a space
+            // PDFium didn't report (origin well left of the first glyph): then the
+            // visible start is the glyph box.
+            const ox = o.originX ?? o.left;
+            const leftU = o.left - ox > 0.15 * (o.fontSize ?? o.top - o.bottom) ? o.left : ox;
+            return {
+              index: o.index, piece: pieces[k],
+              left: primary.info.upright ? leftU : Math.min(r.bounds[0], r.bounds[2]),
+              right: primary.info.upright ? o.right : Math.max(r.bounds[0], r.bounds[2]),
+              style, subsetted: r.style.subsetted, fontKey: r.style.fontKey,
+              u0: rel(leftU), u1: rel(o.right),
+            };
+          }),
+        );
+        const ps = primary.style.style;
+        const runText = spans.length ? spans.map((s) => s.text).join('') : text;
+        const mats = primary.m.slice() as Matrix;
+        mats[4] = origin[0];
+        mats[5] = origin[1];
+        const ab = g.map((o) => byIndex.get(o.index)!.bounds);
+        runs.push({
+          spans,
+          baseline: primary.info.upright ? (g[0].baseline ?? g[0].bottom) : origin[1],
+          invisible: g.every((o) => o.invisible),
+          index: g[0].index,
+          indices: g.map((o) => o.index),
+          text: runText,
+          left: Math.min(...ab.map((b) => b[0])),
+          bottom: Math.min(...ab.map((b) => b[1])),
+          right: Math.max(...ab.map((b) => b[2])),
+          top: Math.max(...ab.map((b) => b[3])),
+          // Symbol/icon/emoji glyphs are kept as their own run but never rewritten.
+          editable: !symbol,
+          fontFamily: ps.fontFamily,
+          fontSizePt: ps.fontSizePt,
+          fontWeight: ps.fontWeight,
+          fontItalic: ps.fontItalic,
+          color: ps.color,
+          fontSubsetted: primary.style.subsetted,
+          // Base family name with any subset tag stripped ("ABCDEF+Arial" → "Arial"),
+          // used to match a bundled metric-compatible font (see textedit-fonts.ts).
+          fontBaseName: ps.fontBaseName,
+          matrix: mats,
+          upright: primary.info.upright,
+          u0: rel(Math.min(...g.map((o) => o.left))),
+          u1: rel(Math.max(...g.map((o) => o.right))),
+          v0: Math.min(...g.map((o) => o.bottom)) - (g[0].baseline ?? g[0].bottom),
+          v1: Math.max(...g.map((o) => o.top)) - (g[0].baseline ?? g[0].bottom),
+          decorations: [],
+        });
       }
-
-      // Subset fonts: base name has a 6-uppercase-letter prefix e.g. "ABCDEF+Arial"
-      // (ISO 32000 §9.6.4 Table 122). They only carry glyphs already in the doc.
-      const fontSubsetted = /^[A-Z]{6}\+/.test(name);
-      const pieces = joinPieces(g);
-      const spans = buildSpans(
-        g.map((o, k) => {
-          const ob = p.FPDFPage_GetObject(page, o.index);
-          const st = objStyle(p, ob, o.top - o.bottom);
-          // Pen origin (exact for drawing) — unless the object starts with a space
-          // PDFium didn't report (origin well left of the first glyph): then the
-          // visible start is the glyph box.
-          const ox = o.originX ?? o.left;
-          const left = o.left - ox > 0.15 * (o.fontSize ?? o.top - o.bottom) ? o.left : ox;
-          return { index: o.index, piece: pieces[k], left, right: o.right, style: st.style, subsetted: st.subsetted };
-        }),
-      );
-      return {
-        spans,
-        baseline: g[0].baseline ?? g[0].bottom,
-        invisible: g.every((o) => o.invisible),
-        index: g[0].index,
-        indices: g.map((o) => o.index),
-        text: spans.length ? spans.map((s) => s.text).join('') : text,
-        left: Math.min(...g.map((o) => o.left)),
-        bottom: Math.min(...g.map((o) => o.bottom)),
-        right: Math.max(...g.map((o) => o.right)),
-        top: Math.max(...g.map((o) => o.top)),
-        // Symbol/icon/emoji glyphs are kept as their own run but never rewritten.
-        editable: !symbol,
-        fontFamily: cssFontFamily(flags, name),
-        fontSizePt,
-        fontWeight,
-        fontItalic: italic,
-        color: `rgb(${cr}, ${cg}, ${cb})`,
-        fontSubsetted,
-        // Base family name with any subset tag stripped ("ABCDEF+Arial" → "Arial"),
-        // used to match a bundled metric-compatible font (see textedit-fonts.ts).
-        fontBaseName: name.replace(/^[A-Z]{6}\+/, ''),
-      };
-    });
+    }
+    if (opts.detail) findDecorations(p, page, runs);
+    return runs;
   });
+}
+
+/**
+ * One run's text state the listing skips (probing it for a whole dense page is
+ * slow): each span's character / word spacing (Tc / Tw) and the run's
+ * decoration paths. Returns a copy of `run` with them filled in.
+ */
+export async function readRunDetail(src: Uint8Array, pageIndex: number, run: PdfTextRun): Promise<PdfTextRun> {
+  return withPage(src, pageIndex, (p, _doc, page, textPage) => {
+    const info = matrixInfo(run.matrix);
+    const spans = run.spans.map((sp) => {
+      const obj = p.FPDFPage_GetObject(page, sp.indices[0]);
+      if (!obj || p.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) return sp;
+      const text = readObjText(p, textPage, obj);
+      const { tc, tw } = probeSpacing(p, obj, text, run.upright ? [1, 0] : info.dir, Math.hypot(...(Array.from(readMatrix(p, obj)).slice(0, 2) as [number, number])) || 1);
+      const out = { ...sp };
+      if (tc) out.tc = tc; else delete out.tc;
+      if (tw) out.tw = tw; else delete out.tw;
+      return out;
+    });
+    const copy: PdfTextRun = { ...run, spans, decorations: [] };
+    findDecorations(p, page, [copy]);
+    return copy;
+  });
+}
+
+/** Attach underline / strike-through / overline / highlight paths to runs. */
+function findDecorations(p: Pdfium, page: number, runs: PdfTextRun[]): void {
+  const m = p.pdfium;
+  const live = runs.filter((r) => !r.invisible && r.editable);
+  if (!live.length) return;
+  const n = p.FPDFPage_CountObjects(page);
+  const fl = m._malloc(16);
+  const pt = m._malloc(8);
+  const mode = m._malloc(8);
+  try {
+    for (let i = 0; i < n; i++) {
+      const obj = p.FPDFPage_GetObject(page, i);
+      if (p.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_PATH) continue;
+      const segs = p.FPDFPath_CountSegments(obj);
+      if (segs < 2 || segs > 12) continue; // decorations are lines / rectangles
+      if (!p.FPDFPageObj_GetBounds(obj, fl, fl + 4, fl + 8, fl + 12)) continue;
+      const f = new Float32Array(m.HEAPU8.buffer, fl, 4);
+      const [bl, bb, br, bt] = [f[0], f[1], f[2], f[3]];
+      const mtx = readMatrix(p, obj);
+      const points: [number, number][] = [];
+      for (let s = 0; s < segs; s++) {
+        const seg = p.FPDFPath_GetPathSegment(obj, s);
+        if (!seg || !p.FPDFPathSegment_GetPoint(seg, pt, pt + 4)) continue;
+        const [x, y] = new Float32Array(m.HEAPU8.buffer, pt, 2);
+        points.push([mtx[0] * x + mtx[2] * y + mtx[4], mtx[1] * x + mtx[3] * y + mtx[5]]);
+      }
+      if (points.length < 2) continue;
+      p.FPDFPath_GetDrawMode(obj, mode, mode + 4);
+      const dm = new Int32Array(m.HEAPU8.buffer, mode, 2);
+      const filled = dm[0] !== 0;
+      const stroked = dm[1] !== 0;
+      if (!filled && !stroked) continue;
+      const strokeWidth = stroked ? readStrokeWidth(p, obj) : 0;
+      for (const r of live) {
+        const em = r.fontSizePt;
+        if (br < r.left - em || bl > r.right + em || bt < r.bottom - em || bb > r.top + em) continue;
+        const origin: [number, number] = [r.matrix[4], r.matrix[5]];
+        const dir = matrixInfo(r.matrix).dir;
+        const box = frameBox(points, origin, dir);
+        const before = i < Math.min(...r.indices);
+        const c = classifyDecoration(box, { em, runU: [r.u0, r.u1], strokeWidth, stroked, filled, before });
+        if (!c) continue;
+        const [cr, cg, cb] = filled ? readFillColor(p, obj) : readStrokeColor(p, obj);
+        r.decorations.push({ kind: c.kind, index: i, color: `rgb(${cr}, ${cg}, ${cb})`, thickness: c.thickness, offset: c.offset, u0: box.u0, u1: box.u1 });
+        break;
+      }
+    }
+  } finally { m._free(fl); m._free(pt); m._free(mode); }
 }
 
 /* ── Font substitution ───────────────────────────────────────────────────────
@@ -486,6 +730,27 @@ function readFontSize(p: Pdfium, obj: number): number {
     return new Float32Array(p.pdfium.HEAPU8.buffer, buf, 1)[0];
   } finally {
     p.pdfium._free(buf);
+  }
+}
+function readStrokeColor(p: Pdfium, obj: number): [number, number, number, number] {
+  const m = p.pdfium;
+  const buf = m._malloc(16);
+  try {
+    if (!p.FPDFPageObj_GetStrokeColor(obj, buf, buf + 4, buf + 8, buf + 12)) return [0, 0, 0, 255];
+    const u = new Uint32Array(m.HEAPU8.buffer, buf, 4);
+    return [u[0], u[1], u[2], u[3]];
+  } finally {
+    m._free(buf);
+  }
+}
+function readStrokeWidth(p: Pdfium, obj: number): number {
+  const m = p.pdfium;
+  const buf = m._malloc(4);
+  try {
+    if (!p.FPDFPageObj_GetStrokeWidth(obj, buf)) return 1;
+    return new Float32Array(m.HEAPU8.buffer, buf, 1)[0];
+  } finally {
+    m._free(buf);
   }
 }
 function readFillColor(p: Pdfium, obj: number): [number, number, number, number] {
@@ -747,6 +1012,423 @@ export async function applyRunObjectPlan(
     }
     throw e;
   }
+}
+
+/* ── Fidelity-preserving run edit ────────────────────────────────────────────
+   The edited text is written by PDFium as text objects that carry the ORIGINAL
+   object's full state: the same font object where it has the glyphs (in place —
+   SetText on the original object keeps its matrix, Tc/Tw/Tz/Ts, render mode,
+   stroke, ExtGState opacity, clip and its spot in the content stream), else a
+   new object inserted right where the original was drawn, with the original's
+   matrix (rotation / skew / Tz / rise), colours + alpha, stroke, render mode
+   and emulated Tc / Tw. Old glyphs are removed with SetIsActive(false), so they
+   are gone from the saved bytes. Decoration paths are stretched to the new text. */
+
+/** How each character of a planned span can be drawn in its template's own font. */
+export interface RunFontPlan {
+  /** Per code point of the text: the template's font has the glyph AND maps it
+   *  back to the same character (search / copy keep working). */
+  covered: boolean[];
+  /** The font's PostScript name (subset tag kept). */
+  fontName: string;
+  embedded: boolean;
+  subsetted: boolean;
+  /** The embedded font program (when embedded) — may be a full font. */
+  program: Uint8Array | null;
+}
+
+/** Check which characters a run's own fonts can draw (no changes are saved). */
+export async function planRunFonts(src: Uint8Array, pageIndex: number, items: { template: number; text: string }[]): Promise<RunFontPlan[]> {
+  return withPage(src, pageIndex, (p, doc, page) => {
+    const m = p.pdfium;
+    const byTemplate = new Map<number, { font: number; design: number; chars: Set<string>; ok: Set<string>; name: string; program: Uint8Array | null; embedded: boolean }>();
+    for (const it of items) {
+      let e = byTemplate.get(it.template);
+      if (!e) {
+        const obj = p.FPDFPage_GetObject(page, it.template);
+        const font = obj && p.FPDFPageObj_GetType(obj) === FPDF_PAGEOBJ_TEXT ? p.FPDFTextObj_GetFont(obj) : 0;
+        const embedded = !!font && !!p.FPDFFont_GetIsEmbedded(font);
+        e = { font, design: obj ? readFontSize(p, obj) || 12 : 12, chars: new Set(), ok: new Set(), name: font ? readFontName(p, font) : '', program: embedded ? fontData(p, font) : null, embedded };
+        byTemplate.set(it.template, e);
+      }
+      for (const ch of it.text) e.chars.add(ch);
+    }
+    for (const e of byTemplate.values()) {
+      if (!e.font) continue;
+      // 1. A glyph outline exists for the character (spaces: an advance).
+      const cand = [...e.chars].filter((ch) => {
+        if (/\s/.test(ch)) return ch === ' ' && glyphAdvance(p, e.font, ch, e.design) > 0;
+        const g = p.FPDFFont_GetGlyphPath(e.font, ch.codePointAt(0)!, e.design);
+        return !!g && p.FPDFGlyphPath_CountGlyphSegments(g) > 0;
+      });
+      if (!cand.length) continue;
+      // 2. It round-trips: encoded with this font, the page's text layer reads
+      //    the same character back (else search/copy would see something else).
+      const tmp = p.FPDFPageObj_CreateTextObj(doc, e.font, e.design);
+      if (!tmp) continue;
+      const probe = cand.join('');
+      const w = allocUtf16(p, probe);
+      const set = p.FPDFText_SetText(tmp, w);
+      m._free(w);
+      if (!set) continue;
+      p.FPDFPage_InsertObject(page, tmp);
+      const tp = p.FPDFText_LoadPage(page);
+      let back = '';
+      try { back = readObjText(p, tp, tmp); } finally { p.FPDFText_ClosePage(tp); }
+      const a = [...probe];
+      const b = [...back];
+      let j = 0;
+      for (const ch of a) {
+        if (b[j] === ch) { e.ok.add(ch); j++; continue; }
+        // A dropped character (unmappable) — or a substituted one: skip both.
+        if (b[j] !== undefined && !a.includes(b[j])) j++;
+      }
+    }
+    return items.map((it) => {
+      const e = byTemplate.get(it.template)!;
+      return {
+        covered: [...it.text].map((ch) => e.ok.has(ch)),
+        fontName: e.name,
+        embedded: e.embedded,
+        subsetted: /^[A-Z]{6}\+/.test(e.name),
+        program: e.program,
+      };
+    });
+  });
+}
+
+/** One piece of new text to place. */
+export interface PlacedChunk {
+  text: string;
+  /** Object whose state (matrix, size, colours, render mode, stroke) is copied. */
+  template: number;
+  /** 'own' = the template's font object; 'bytes' = a TrueType program to load
+   *  (deduplicated by `key`); 'standard' = a standard-14 font. */
+  font: { kind: 'own' } | { kind: 'bytes'; key: string; bytes: Uint8Array } | { kind: 'standard'; name: string };
+  /** Rewrite the template object itself (keeps every bit of its state). */
+  reuse?: boolean;
+  /** Fill colour override (0–255) — e.g. after a style change. */
+  color?: [number, number, number];
+  /** Character / word spacing to reproduce on NEW objects (text-space units). */
+  tc?: number;
+  tw?: number;
+}
+
+export interface RunEditOp {
+  /** Run frame: pen origin + baseline direction (textedit-geom.ts). */
+  origin: [number, number];
+  dir: [number, number];
+  /** Pen position (u) where the new text starts, or null = after `startAfter`'s advance. */
+  startU: number | null;
+  startAfter?: number;
+  /** End (u) of the replaced glyphs' extent (= start when nothing is replaced). */
+  oldEndU: number | null;
+  /** Objects whose glyphs are replaced (removed). */
+  blank: number[];
+  /** Objects after the edit, shifted along the baseline by the width change. */
+  shift: number[];
+  chunks: PlacedChunk[];
+  /** Decoration paths and their extents (u) — stretched / moved with the text. */
+  decorations: { index: number; u0: number; u1: number }[];
+}
+
+export interface RunEditOutcome {
+  bytes: Uint8Array;
+  /** Shift applied to the text after the edit (points, along the baseline). */
+  dx: number;
+}
+
+export async function applyRunEdit(src: Uint8Array, pageIndex: number, op: RunEditOp): Promise<RunEditOutcome> {
+  try {
+    return await withPage(src, pageIndex, (p, doc, page, textPage) => {
+      const m = p.pdfium;
+      const textObj = (i: number) => {
+        const o = p.FPDFPage_GetObject(page, i);
+        return o && p.FPDFPageObj_GetType(o) === FPDF_PAGEOBJ_TEXT ? o : 0;
+      };
+      // Resolve every handle BEFORE inserting (insertion shifts indices).
+      const handles = new Map<number, number>();
+      for (const i of [...op.blank, ...op.shift, ...op.chunks.map((c) => c.template), ...(op.startAfter != null ? [op.startAfter] : [])]) {
+        const o = textObj(i);
+        if (!o) throw new Error('Selected object is not editable text.');
+        handles.set(i, o);
+      }
+      const decoHandles = op.decorations.map((d) => ({ ...d, obj: p.FPDFPage_GetObject(page, d.index) })).filter((d) => d.obj && p.FPDFPageObj_GetType(d.obj) === FPDF_PAGEOBJ_PATH);
+      const uOf = (x: number, y: number) => toFrame([x, y], op.origin, op.dir)[0];
+      const vOf = (x: number, y: number) => toFrame([x, y], op.origin, op.dir)[1];
+      const extent = (o: number) => {
+        const q = objQuad(p, o, [0, 0, 0, 0]);
+        const us = q.map(([x, y]) => uOf(x, y));
+        return [Math.min(...us), Math.max(...us)] as const;
+      };
+      const indexOf = (o: number) => {
+        const n = p.FPDFPage_CountObjects(page);
+        for (let i = 0; i < n; i++) if (p.FPDFPage_GetObject(page, i) === o) return i;
+        return n - 1;
+      };
+
+      // Fonts.
+      const loaded = new Map<string, number>();
+      const fontFor = (c: PlacedChunk, tmpl: number): number => {
+        if (c.font.kind === 'own') return p.FPDFTextObj_GetFont(tmpl);
+        const key = c.font.kind === 'bytes' ? `b:${c.font.key}` : `s:${c.font.name}`;
+        let f = loaded.get(key);
+        if (!f) {
+          if (c.font.kind === 'bytes') {
+            const buf = m._malloc(c.font.bytes.length);
+            m.HEAPU8.set(c.font.bytes, buf);
+            // TrueType, as a CID font (Identity-H + ToUnicode built from its cmap).
+            f = p.FPDFText_LoadFont(doc, buf, c.font.bytes.length, 2, true);
+            // PDFium copies the data into the document; the buffer can go.
+            m._free(buf);
+          } else {
+            f = p.FPDFText_LoadStandardFont(doc, c.font.name);
+          }
+          if (!f) throw new Error('Could not load a font for the edited text.');
+          loaded.set(key, f);
+        }
+        return f;
+      };
+
+      // Start of the new text.
+      let pen: number;
+      if (op.startU != null) pen = op.startU;
+      else if (op.startAfter != null) {
+        const o = handles.get(op.startAfter)!;
+        const mt = readMatrix(p, o);
+        const hs = Math.hypot(mt[0], mt[1]) || 1;
+        const st = op.chunks[0];
+        const f = p.FPDFTextObj_GetFont(o);
+        const design = readFontSize(p, o) || 12;
+        const t = readObjText(p, textPage, o);
+        pen = uOf(mt[4], mt[5]) + [...t].reduce((w, ch) => w + glyphAdvance(p, f, ch, design) + (st?.tc ?? 0) + (ch === ' ' ? st?.tw ?? 0 : 0), 0) * hs;
+      } else pen = 0;
+      const start = pen;
+
+      let after = handles.get(op.chunks[0]?.template ?? op.blank[0] ?? -1) ?? 0;
+      const reused = new Set<number>();
+      let newEnd = start;
+      const place = (c: PlacedChunk) => {
+        const tmpl = handles.get(c.template)!;
+        const tm = readMatrix(p, tmpl);
+        const hs = Math.hypot(tm[0], tm[1]) || 1;
+        const design = readFontSize(p, tmpl) || 12;
+        const vT = vOf(tm[4], tm[5]);
+        const font = fontFor(c, tmpl);
+        const at = (u: number): [number, number] => fromFrame(u, vT, op.origin, op.dir);
+        const adv = (s: string, emulate: boolean) =>
+          [...s].reduce((w, ch) => w + glyphAdvance(p, font, ch, design) + (emulate ? (c.tc ?? 0) + (ch === ' ' ? c.tw ?? 0 : 0) : 0), 0) * hs;
+
+        if (c.reuse && c.font.kind === 'own' && !reused.has(tmpl)) {
+          // In place: the original object, all of its state intact.
+          reused.add(tmpl);
+          const w = allocUtf16(p, c.text);
+          try {
+            if (!p.FPDFText_SetText(tmpl, w)) throw new Error('FPDFText_SetText failed.');
+          } finally { m._free(w); }
+          const [x, y] = at(pen);
+          if (Math.abs(x - tm[4]) > 0.001 || Math.abs(y - tm[5]) > 0.001) {
+            tm[4] = x;
+            tm[5] = y;
+            setMatrix(p, tmpl, tm);
+          }
+          if (/\S/.test(c.text)) newEnd = Math.max(newEnd, extent(tmpl)[1]);
+          // PDFium lays it out with the object's own Tc / Tw.
+          pen += [...c.text].reduce((w, ch) => w + glyphAdvance(p, font, ch, design) + (c.tc ?? 0) + (ch === ' ' ? c.tw ?? 0 : 0), 0) * hs;
+          after = tmpl;
+          return;
+        }
+        // New objects. Spacing the new object can't carry (Tc / Tw) is reproduced
+        // by placement: one object per character (Tc) or per word (Tw only).
+        const tc = c.tc ?? 0;
+        const tw = c.tw ?? 0;
+        // Whitespace rides with the character before it so the text layer still
+        // reads the space (placement, not the object's own advance, sets the gap).
+        const pieces: string[] = Math.abs(tc) > 0.001 ? c.text.match(/\S\s*|\s+/gu) ?? [] : Math.abs(tw) > 0.001 ? c.text.split(/(?<= )/) : [c.text];
+        const emulate = Math.abs(tc) > 0.001 || Math.abs(tw) > 0.001;
+        const [fr, fg, fb, fa] = readFillColor(p, tmpl);
+        const [sr, sg, sb, sa] = readStrokeColor(p, tmpl);
+        const mode = p.FPDFTextObj_GetTextRenderMode(tmpl);
+        const sw = readStrokeWidth(p, tmpl);
+        for (const piece of pieces) {
+          const blank = !/\S/.test(piece);
+          // A lone space is drawn too (when the face has one) so extraction keeps it.
+          if (!blank || (emulate && glyphAdvance(p, font, ' ', design) > 0)) {
+            const o = p.FPDFPageObj_CreateTextObj(doc, font, design);
+            if (!o) throw new Error('Could not create the edited text.');
+            const w = allocUtf16(p, piece);
+            try {
+              if (!p.FPDFText_SetText(o, w)) throw new Error('Could not set the edited text.');
+            } finally { m._free(w); }
+            const [x, y] = at(pen);
+            setMatrix(p, o, Float32Array.from([tm[0], tm[1], tm[2], tm[3], x, y]));
+            const col = c.color ?? [fr, fg, fb];
+            p.FPDFPageObj_SetFillColor(o, col[0], col[1], col[2], fa);
+            p.FPDFPageObj_SetStrokeColor(o, sr, sg, sb, sa);
+            if (mode % 4 === 1 || mode % 4 === 2) p.FPDFPageObj_SetStrokeWidth(o, sw);
+            if (mode) p.FPDFTextObj_SetTextRenderMode(o, mode);
+            p.FPDFPage_InsertObjectAtIndex(page, o, indexOf(after) + 1);
+            after = o;
+            if (!blank) newEnd = Math.max(newEnd, extent(o)[1]);
+          }
+          pen += adv(piece, emulate);
+        }
+      };
+      for (const c of op.chunks) place(c);
+
+      // Remove the replaced glyphs (not emitted by GenerateContent → gone from the file).
+      for (const i of op.blank) {
+        const o = handles.get(i)!;
+        if (!reused.has(o)) p.FPDFPageObj_SetIsActive(o, false);
+      }
+      const oldEnd = op.oldEndU ?? start;
+      const dx = newEnd - oldEnd;
+      if (Math.abs(dx) > 0.01) {
+        for (const i of op.shift) p.FPDFPageObj_Transform(handles.get(i)!, 1, 0, 0, 1, op.dir[0] * dx, op.dir[1] * dx);
+      }
+      // Underlines / strike-throughs / highlights follow the text.
+      for (const d of decoHandles) {
+        const n0 = mapU(d.u0, start, oldEnd, newEnd, dx);
+        const n1 = mapU(d.u1, start, oldEnd, newEnd, dx);
+        if (Math.abs(n0 - d.u0) < 0.01 && Math.abs(n1 - d.u1) < 0.01) continue;
+        if (n1 - n0 < 0.5) { p.FPDFPageObj_SetIsActive(d.obj, false); continue; }
+        const t = stretchAlong(op.dir, op.origin, d.u0, d.u1, n0, n1);
+        p.FPDFPageObj_Transform(d.obj, t[0], t[1], t[2], t[3], t[4], t[5]);
+      }
+      if (!p.FPDFPage_GenerateContent(page)) throw new Error('FPDFPage_GenerateContent failed.');
+      return { bytes: saveDoc(p, doc), dx };
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg === 'unreachable' || e instanceof WebAssembly.RuntimeError) {
+      modulePromise = null;
+      throw new Error('A PDFium internal error occurred — the document is unchanged. Try again.');
+    }
+    throw e;
+  }
+}
+
+/**
+ * The document's own embedded faces on a page, rebuilt as loadable web fonts
+ * (keyed by `PdfTextSpan.fontKey`) so the inline editor types in the REAL face.
+ * An embedded subset has no Unicode cmap; each character the page draws is
+ * matched to its glyph by outline box + advance (PDFium's glyph path vs. the
+ * program's glyphs, via fontkit) and a cmap is written (textedit-sfnt.ts).
+ * Fonts that aren't embedded, or whose program isn't an sfnt (bare CFF /
+ * Type 1), are skipped — the editor uses the matched face for those.
+ */
+export async function pageWebFonts(src: Uint8Array, pageIndex: number): Promise<Record<string, { bytes: Uint8Array; weight: number; italic: boolean; name: string; id: string }>> {
+  const [{ default: fontkit }, { withUnicodeCmap }] = await Promise.all([import('./fontkit.ts'), import('./textedit-sfnt')]);
+  return withPage(src, pageIndex, (p, _doc, page, textPage) => {
+    const fonts = new Map<string, { font: number; chars: Set<string>; name: string }>();
+    const n = p.FPDFPage_CountObjects(page);
+    for (let i = 0; i < n; i++) {
+      const obj = p.FPDFPage_GetObject(page, i);
+      if (p.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) continue;
+      const font = p.FPDFTextObj_GetFont(obj);
+      if (!font || !p.FPDFFont_GetIsEmbedded(font)) continue;
+      const name = readFontName(p, font);
+      const key = fontKeyOf(p, font, name);
+      let e = fonts.get(key);
+      if (!e) { e = { font, chars: new Set(), name }; fonts.set(key, e); }
+      for (const ch of readObjText(p, textPage, obj)) if (/\S/.test(ch)) e.chars.add(ch);
+    }
+    const out: Record<string, { bytes: Uint8Array; weight: number; italic: boolean; name: string; id: string }> = {};
+    const m = p.pdfium;
+    for (const [key, e] of fonts) {
+      // A font object's program never changes; its rebuilt face is reused across
+      // commits (the key carries the program size).
+      const cacheKey = `${key}|${[...e.chars].sort().join('')}`;
+      if (webFontCache.has(cacheKey)) {
+        const c = webFontCache.get(cacheKey);
+        if (c) out[key] = c;
+        continue;
+      }
+      webFontCache.set(cacheKey, null);
+      const prog = fontData(p, e.font);
+      if (!prog) continue;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let fk: any;
+      try { fk = fontkit.create(prog as never); } catch { continue; }
+      if (!fk || typeof fk.getGlyph !== 'function') continue;
+      const upm = fk.unitsPerEm || 1000;
+      // Glyph signatures (em units): control box + advance — built only when the
+      // program's own cmap doesn't explain what PDFium draws (subsets have none).
+      const sigOf = (g: number) => {
+        try {
+          const gl = fk.getGlyph(g);
+          const b = gl.path.cbox;
+          return { id: g, box: Number.isFinite(b.minX) ? [b.minX / upm, b.minY / upm, b.maxX / upm, b.maxY / upm] : [], adv: gl.advanceWidth / upm };
+        } catch { return null; }
+      };
+      let sigs: { id: number; box: number[]; adv: number }[] | null = null;
+      const allSigs = () => {
+        if (!sigs) {
+          sigs = [];
+          for (let g = 1; g < Math.min(fk.numGlyphs, 4000); g++) { const s = sigOf(g); if (s) sigs.push(s); }
+        }
+        return sigs;
+      };
+      const map = new Map<number, number>();
+      const seg = m._malloc(8);
+      try {
+        for (const ch of [...e.chars, ' ']) {
+          const cp = ch.codePointAt(0)!;
+          const adv = glyphAdvance(p, e.font, ch, 1000) / 1000;
+          let box: number[] = [];
+          if (ch !== ' ') {
+            const path = p.FPDFFont_GetGlyphPath(e.font, cp, 1000);
+            const ns = path ? p.FPDFGlyphPath_CountGlyphSegments(path) : 0;
+            if (!ns) continue;
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (let s = 0; s < ns; s++) {
+              const sg = p.FPDFGlyphPath_GetGlyphPathSegment(path, s);
+              if (!sg || !p.FPDFPathSegment_GetPoint(sg, seg, seg + 4)) continue;
+              const [x, y] = new Float32Array(m.HEAPU8.buffer, seg, 2);
+              x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+            }
+            box = [x0, y0, x1, y1];
+          }
+          // Prefer the program's own cmap when it agrees with what PDFium draws.
+          let best = -1, bestD = Infinity;
+          try {
+            const own = fk.glyphForCodePoint(cp);
+            if (own && own.id > 0) {
+              const s = sigOf(own.id);
+              if (s) { const d = sigDist(s, box, adv); if (d < 0.01) { best = own.id; bestD = d; } }
+            }
+          } catch { /* no cmap */ }
+          if (best < 0) {
+            for (const s of allSigs()) {
+              const d = sigDist(s, box, adv);
+              if (d < bestD) { bestD = d; best = s.id; }
+            }
+          }
+          if (best > 0 && bestD < 0.02) map.set(cp, best);
+        }
+      } finally { m._free(seg); }
+      if (!map.size) continue;
+      const id = `cpdfe${key.replace(/[^A-Za-z0-9]/g, '').slice(0, 24)}${key.length}`;
+      const base = e.name.replace(/^[A-Z]{6}\+/, '');
+      const weight = /bold|black|heavy|semibold|demi/i.test(base) ? 700 : 400;
+      const italic = /italic|oblique/i.test(base);
+      const bytes = withUnicodeCmap(prog, map, { family: id, postscript: id, weight, italic }, { replaceName: true });
+      if (bytes) {
+        out[key] = { bytes, weight, italic, name: base, id: cacheKey };
+        webFontCache.set(cacheKey, out[key]);
+      }
+    }
+    return out;
+  });
+}
+
+const webFontCache = new Map<string, { bytes: Uint8Array; weight: number; italic: boolean; name: string; id: string } | null>();
+
+function sigDist(s: { box: number[]; adv: number }, box: number[], adv: number): number {
+  if (!s.box.length !== !box.length) return Infinity;
+  let d = Math.abs(s.adv - adv);
+  for (let i = 0; i < box.length; i++) d += Math.abs(s.box[i] - box[i]) / 4;
+  return d;
 }
 
 /** Spike/diagnostic: replace every occurrence of `find` with `replace` in the
