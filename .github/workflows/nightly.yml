@@ -1,0 +1,74 @@
+name: Nightly compat + security
+
+# Longer runs of the per-PR gates: the FULL compatibility corpus (matrix
+# uploaded as an artifact) and deeper fuzzing of every engine.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compat-full:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Harness deps (test-only — never shipped)
+        run: |
+          python3 -m pip install --quiet --break-system-packages pymupdf pikepdf pyhanko fonttools pillow || python3 -m pip install --quiet pymupdf pikepdf pyhanko fonttools pillow
+          (cd tools/render-parity && npm install)
+      - run: python3 tools/render-parity/compat/make-corpus.py tools/render-parity/compat/corpus
+      - name: Round trips (full corpus)
+        run: |
+          cp docs/COMPATIBILITY.md /tmp/COMPATIBILITY.md
+          node --experimental-transform-types --no-warnings --import ./tools/render-parity/compat/register.mjs tools/render-parity/compat/compat.ts tools/render-parity/compat/corpus --doc /tmp/COMPATIBILITY.md --json /tmp/compat.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-matrix
+          path: |
+            /tmp/COMPATIBILITY.md
+            /tmp/compat.json
+
+  fuzz-deep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Harness deps
+        run: |
+          python3 -m pip install --quiet --break-system-packages pymupdf pikepdf pyhanko fonttools pillow || python3 -m pip install --quiet pymupdf pikepdf pyhanko fonttools pillow
+          (cd tools/render-parity && npm install)
+      - run: python3 tools/render-parity/compat/make-corpus.py tools/render-parity/compat/corpus
+      - name: Native core — 3000 mutations per fixture
+        working-directory: crates/casual-pdf-core
+        run: CASUAL_FUZZ_ITERS=3000 cargo test --release --test fuzz_smoke
+      - name: JS/WASM engines — fixtures + compat corpus, rotating seed
+        run: |
+          SEED=$(date +%j)
+          node --experimental-transform-types --no-warnings --import ./tools/render-parity/compat/register.mjs tools/render-parity/compat/fuzz.ts --iters 300 --seed "$SEED"
+          node --experimental-transform-types --no-warnings --import ./tools/render-parity/compat/register.mjs tools/render-parity/compat/fuzz.ts --iters 60 --seed "$SEED" --corpus tools/render-parity/compat/corpus
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures
+          path: tools/render-parity/compat/fuzz-failures/

@@ -219,6 +219,7 @@ fn append_signature_update(
     location: Option<&str>,
     contact_info: Option<&str>,
 ) -> Result<Vec<u8>, SignError> {
+    crate::guard::check_nesting(pdf).map_err(|e| err_pdf(lopdf::Error::Syntax(e)))?;
     let prev = Document::load_mem(pdf).map_err(err_pdf)?;
     let mut inc = IncrementalDocument::create_from(pdf.to_vec(), prev.clone());
     inc.new_document.version = prev.version.clone();

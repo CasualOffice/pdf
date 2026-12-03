@@ -34,3 +34,7 @@ packages/pdf-sdk/LICENSE
 packages/pdf-sdk/NOTICE
 packages/pdf-sdk/THIRD_PARTY_LICENSES.md
 *.tgz
+
+# Compat corpus is regenerated at test time (tools/render-parity/compat/make-corpus.py)
+tools/render-parity/compat/corpus/
+tools/render-parity/compat/fuzz-failures/

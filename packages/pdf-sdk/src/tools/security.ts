@@ -13,18 +13,8 @@
  * Everything runs on the device; the wasm is lazy-loaded on first use. Errors are
  * `SecurityError`s with a stable `code` so the UI can say something useful.
  */
-import init, { protect_pdf_wasm, unlock_pdf_wasm, pdf_security_status_wasm } from '../wasm/casual_pdf_core.js';
-import wasmUrl from '../wasm/casual_pdf_core_bg.wasm?url';
-
-let ready: Promise<unknown> | null = null;
-function ensureInit(): Promise<unknown> {
-  if (!ready) {
-    const p = init({ module_or_path: wasmUrl });
-    ready = p;
-    p.catch(() => { if (ready === p) ready = null; }); // retry after a failed fetch
-  }
-  return ready;
-}
+import { protect_pdf_wasm, unlock_pdf_wasm, pdf_security_status_wasm } from '../wasm/casual_pdf_core.js';
+import { withCore } from '../core-wasm';
 
 export type SecurityErrorCode = 'PASSWORD_REQUIRED' | 'WRONG_PASSWORD' | 'NOT_ENCRYPTED' | 'ALREADY_ENCRYPTED' | 'UNREADABLE';
 
@@ -75,9 +65,8 @@ export interface ProtectOptions {
 /** AES-256-encrypt `pdf` with an open password. Throws `SecurityError`. */
 export async function protectPdf(pdf: Uint8Array, opts: ProtectOptions): Promise<Uint8Array> {
   if (!opts.openPassword) throw new SecurityError('PASSWORD_REQUIRED', 'Enter a password to protect the file.');
-  await ensureInit();
   try {
-    return protect_pdf_wasm(pdf, opts.openPassword, opts.ownerPassword ?? '', permBits(opts.allow ?? ALL_PERMISSIONS));
+    return await withCore(() => protect_pdf_wasm(pdf, opts.openPassword, opts.ownerPassword ?? '', permBits(opts.allow ?? ALL_PERMISSIONS)));
   } catch (e) {
     throw toSecurityError(e);
   }
@@ -86,9 +75,8 @@ export async function protectPdf(pdf: Uint8Array, opts: ProtectOptions): Promise
 /** Remove all encryption from `pdf`. `password` may be empty for restrictions-only
  *  files. Throws `SecurityError` (PASSWORD_REQUIRED / WRONG_PASSWORD / NOT_ENCRYPTED…). */
 export async function unlockPdf(pdf: Uint8Array, password = ''): Promise<Uint8Array> {
-  await ensureInit();
   try {
-    return unlock_pdf_wasm(pdf, password);
+    return await withCore(() => unlock_pdf_wasm(pdf, password));
   } catch (e) {
     throw toSecurityError(e);
   }
@@ -99,10 +87,9 @@ export async function unlockPdf(pdf: Uint8Array, password = ''): Promise<Uint8Ar
 export type PdfSecurity = 'none' | 'restricted' | 'password';
 
 export async function pdfSecurity(pdf: Uint8Array): Promise<PdfSecurity> {
-  await ensureInit();
   let s: number;
   try {
-    s = pdf_security_status_wasm(pdf);
+    s = await withCore(() => pdf_security_status_wasm(pdf));
   } catch (e) {
     throw toSecurityError(e);
   }

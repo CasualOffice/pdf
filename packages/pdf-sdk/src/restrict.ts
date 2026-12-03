@@ -12,14 +12,9 @@
  * password, the content is not confidential. (Decision #4: lopdf/AES-256 are
  * in-policy.) The wasm is lazy-loaded on first use.
  */
-import init, { restrict_pdf_wasm } from './wasm/casual_pdf_core.js';
-import wasmUrl from './wasm/casual_pdf_core_bg.wasm?url';
+import { restrict_pdf_wasm } from './wasm/casual_pdf_core.js';
+import { withCore } from './core-wasm';
 
-let ready: Promise<unknown> | null = null;
-function ensureInit(): Promise<unknown> {
-  if (!ready) ready = init({ module_or_path: wasmUrl });
-  return ready;
-}
 
 /** Which actions the restricted PDF permits. Anything omitted/false is denied. */
 export interface RestrictPermissions {
@@ -40,8 +35,7 @@ export async function restrictPdf(
   allow: RestrictPermissions,
 ): Promise<Uint8Array> {
   if (!ownerPassword) throw new Error('An owner password is required to restrict permissions.');
-  await ensureInit();
   const perms =
     (allow.print ? 1 : 0) | (allow.copy ? 2 : 0) | (allow.modify ? 4 : 0) | (allow.annotate ? 8 : 0);
-  return restrict_pdf_wasm(pdf, ownerPassword, perms);
+  return withCore(() => restrict_pdf_wasm(pdf, ownerPassword, perms));
 }

@@ -242,18 +242,61 @@ export async function signPdfWithP12(
   const signpdf = SignPdf ? new SignPdf() : (mod.default?.default ?? mod.default ?? mod);
   const signerName = opts.signerName ?? 'Casual PDF Signer';
 
-  const withPlaceholder = plainAddPlaceholder({
-    pdfBuffer: Buffer.from(pdf),
+  const placeholderOpts = {
     reason: opts.reason ?? 'Signed in Casual PDF',
     contactInfo: opts.contactInfo ?? signerName,
     name: signerName,
     location: opts.location ?? '',
     signatureLength: 8192,
-  });
+  };
+  const withPlaceholder = await addPlaceholder(plainAddPlaceholder, pdf, placeholderOpts);
 
   const signer = new P12Signer(Buffer.from(p12), { passphrase });
   const signed = await signpdf.sign(withPlaceholder, signer);
   return new Uint8Array(signed);
+}
+
+/** Matches an existing signature dictionary (`/Type /Sig` or a `/ByteRange`). */
+const SIG_RE = /\/ByteRange\s*\[|\/Type\s*\/Sig\b/;
+
+/**
+ * Add the signature placeholder as an incremental update. `@signpdf/placeholder-plain`
+ * only understands classic xref tables, so it fails on the very common modern
+ * shapes — cross-reference STREAMS / object streams (PDF 1.5+), linearized and
+ * damaged files (found by the compat corpus: every such file failed to sign).
+ * When the file carries no signature yet, it is normalised once (pdf-lib full
+ * rewrite to a classic xref, content unchanged) and the placeholder appended to
+ * that. A file that is ALREADY signed is never rewritten (that would break the
+ * existing signature); we say so instead.
+ */
+async function addPlaceholder(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  plainAddPlaceholder: (o: any) => Buffer,
+  pdf: Uint8Array,
+  opts: Record<string, unknown>,
+): Promise<Buffer> {
+  try {
+    return plainAddPlaceholder({ ...opts, pdfBuffer: Buffer.from(pdf) });
+  } catch (first) {
+    if (SIG_RE.test(latin1Head(pdf))) {
+      throw new Error('This PDF is already signed and uses a compressed cross-reference format that can’t take another signature without breaking the first one.');
+    }
+    const { PDFDocument } = await import('pdf-lib');
+    let normal: Uint8Array;
+    try {
+      const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+      normal = await doc.save({ useObjectStreams: false, updateFieldAppearances: false });
+    } catch {
+      throw first;
+    }
+    return plainAddPlaceholder({ ...opts, pdfBuffer: Buffer.from(normal) });
+  }
+}
+
+function latin1Head(u8: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, Math.min(u8.length, i + 8192)));
+  return s;
 }
 
 export async function signPdf({

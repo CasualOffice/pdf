@@ -157,6 +157,26 @@ function dropEmptyAcroForm(lib: Lib, doc: PDFDocument): void {
 
 async function flattenForms(lib: Lib, doc: PDFDocument, repair: boolean): Promise<number> {
   const form = doc.getForm();
+  // An INVISIBLE signature (no /AP — the usual approval signature) draws nothing,
+  // yet pdf-lib's flatten throws on it, so every signed PDF failed to flatten
+  // (compat corpus). Flattening rewrites the file — the signature can't survive
+  // it anyway — so such fields are simply removed; visible ones are drawn.
+  // (pdf-lib's own removeField also demands an appearance, so unlink by hand.)
+  const drop = new Set<string>();
+  for (const f of form.getFields()) {
+    if (!(f instanceof lib.PDFSignature) || f.acroField.getWidgets().some((w) => w.getAppearances()?.normal)) continue;
+    drop.add(f.ref.toString());
+    const kids = f.acroField.Kids();
+    for (let i = 0; kids && i < kids.size(); i++) drop.add(String(kids.get(i)));
+  }
+  if (drop.size) {
+    const { PDFName, PDFArray } = lib;
+    const prune = (arr: import('pdf-lib').PDFArray | undefined) => {
+      for (let i = arr ? arr.size() - 1 : -1; i >= 0; i--) if (drop.has(String(arr!.get(i)))) arr!.remove(i);
+    };
+    prune(form.acroForm.dict.lookupMaybe(PDFName.of('Fields'), PDFArray));
+    for (const page of doc.getPages()) prune(page.node.lookupMaybe(PDFName.of('Annots'), PDFArray));
+  }
   const fields = form.getFields();
   if (!fields.length) return 0;
   if (repair) {

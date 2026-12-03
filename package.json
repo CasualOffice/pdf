@@ -19,10 +19,14 @@
   },
   "pnpm": {
     "overrides": {
-      "@schnsrw/design-system": "link:vendor/design-system"
+      "@schnsrw/design-system": "link:vendor/design-system",
+      "crypto-js": "^4.2.0",
+      "proxy-addr": "^2.0.8",
+      "cross-spawn": "^7.1.2",
+      "ws@>=8.0.0 <8.23.0": "^8.23.1"
     }
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0"
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }

@@ -202,7 +202,7 @@ pub struct RedactOutcome {
 
 /// Redact `bytes`, returning new PDF bytes with the marked content removed.
 pub fn redact_pdf(bytes: &[u8], pages: &[PageRects]) -> Result<RedactOutcome, RedactError> {
-    let mut doc = Document::load_mem(bytes).map_err(|e| RedactError::Parse(e.to_string()))?;
+    let mut doc = crate::guard::load_mem(bytes).map_err(RedactError::Parse)?;
     // page_index → ObjectId (get_pages is ordered by page number).
     let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
     // How many times each Form XObject is invoked doc-wide (only single-use ones
@@ -225,9 +225,7 @@ pub fn redact_pdf(bytes: &[u8], pages: &[PageRects]) -> Result<RedactOutcome, Re
         let rects: Vec<Rect> = pr.rects.iter().map(|r| frac_to_user(r, mb)).collect();
         let fonts = collect_font_widths(&doc, page_id);
         let resources = page_resources(&doc, page_id);
-        let content = doc
-            .get_and_decode_page_content(page_id)
-            .map_err(|e| RedactError::Parse(e.to_string()))?;
+        let content = crate::guard::page_content(&doc, page_id).map_err(RedactError::Parse)?;
         let mut ctx = XCtx {
             doc: &doc,
             use_count: &use_count,
@@ -355,7 +353,7 @@ fn resolve_form_xobject(
     let content = stream
         .decompressed_content()
         .unwrap_or_else(|_| stream.content.clone());
-    let ops = Content::decode(&content).ok()?.operations;
+    let ops = crate::guard::decode_content(&content).ok()?.operations;
     let sub_resources = match stream
         .dict
         .get(b"Resources")
@@ -375,7 +373,7 @@ fn count_xobject_uses(doc: &Document) -> BTreeMap<ObjectId, usize> {
     let mut counts = BTreeMap::new();
     for &page_id in doc.get_pages().values() {
         let resources = page_resources(doc, page_id);
-        if let Ok(content) = doc.get_and_decode_page_content(page_id) {
+        if let Ok(content) = crate::guard::page_content(doc, page_id) {
             count_uses_in(doc, &content.operations, &resources, &mut counts, 0);
         }
     }
