@@ -157,6 +157,46 @@ jobs:
       - name: Region-only redaction (buildCoveredPdf keeps text; geometry preserved)
         run: node --experimental-transform-types tools/render-parity/verify-redact-cover.mjs
 
+  # npm package (@casualoffice/pdf): the library build + `pnpm pack` must stay
+  # green on every PR, and the tarball must hold every entry it exports. The full
+  # Vite / Next.js / webpack consumer smoke test runs in release-sdk.yml.
+  sdk-package:
+    needs: detect
+    if: needs.detect.outputs.has_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build + pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          pnpm -C packages/pdf-sdk pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: Tarball holds every export + its types, importable in plain Node
+        run: |
+          mkdir -p "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$(ls "$RUNNER_TEMP"/pack/*.tgz)" react@18 react-dom@18 yjs
+          node --input-type=module -e "
+            import { existsSync, readFileSync } from 'node:fs';
+            const dir = 'node_modules/@casualoffice/pdf/';
+            const pkg = JSON.parse(readFileSync(dir + 'package.json', 'utf8'));
+            let n = 0;
+            for (const [sub, t] of Object.entries(pkg.exports)) {
+              if (typeof t === 'string') continue;
+              for (const k of ['types', 'import', 'default']) if (t[k] && !existsSync(dir + t[k])) throw new Error(sub + ' ' + k + ' missing: ' + t[k]);
+              if (!sub.endsWith('.css') && sub !== './styled') { await import(sub === '.' ? pkg.name : pkg.name + sub.slice(1)); n++; }
+            }
+            for (const f of ['LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.md', 'README.md', 'dist/assets/pdfium.wasm', 'dist/ort-wasm-simd-threaded.wasm']) if (!existsSync(dir + f)) throw new Error('missing ' + f);
+            console.log('ok: ' + n + ' entries import in Node');
+          "
+
   # Editor feature regression suite — the verify-*.mjs Playwright drivers
   # (annotate/redact/autosave, text editing + matched/Google fonts, real signing +
   # OpenSSL external validation, viewer-mount persistence, Unicode/CJK editing).

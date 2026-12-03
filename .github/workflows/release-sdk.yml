@@ -1,0 +1,88 @@
+name: Release SDK (npm)
+
+# Publishes @casualoffice/pdf to npm.
+#
+#   Trigger: push a tag `sdk-v<version>` matching packages/pdf-sdk/package.json
+#   (e.g. `git tag sdk-v0.1.0 && git push origin sdk-v0.1.0`), or run manually
+#   (workflow_dispatch; `dry_run` defaults to true for manual runs).
+#
+# One-time setup by the repo owner:
+#   1. Own the `@casualoffice` scope on npmjs.com (create the org/user `casualoffice`).
+#   2. Create an npm Automation (or granular, publish-enabled) access token and add
+#      it as the repository secret NPM_TOKEN.
+#   Provenance is generated via GitHub OIDC (id-token: write) — nothing else to set up.
+#
+# The exact tarball that passed the consumer smoke test (Vite, Next.js, webpack 5,
+# driven by Playwright) is the one that gets published.
+on:
+  push:
+    tags: ['sdk-v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build + smoke test + `npm publish --dry-run` only'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+concurrency:
+  group: release-sdk
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+
+      - name: Tag matches package version
+        if: startsWith(github.ref, 'refs/tags/sdk-v')
+        run: |
+          v=$(node -p "require('./packages/pdf-sdk/package.json').version")
+          [ "sdk-v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != package version $v"; exit 1; }
+
+      - name: Typecheck + unit tests
+        run: |
+          pnpm -C packages/pdf-sdk typecheck
+          python3 -m pip install --quiet --break-system-packages pymupdf || python3 -m pip install --quiet pymupdf
+          pnpm test:unit
+
+      - name: Build + pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          pnpm -C packages/pdf-sdk pack --pack-destination "$RUNNER_TEMP/pack"
+          ls -la "$RUNNER_TEMP/pack"
+
+      - name: Install harness deps + Chromium
+        working-directory: tools/render-parity
+        run: |
+          npm install
+          PW_VER=$(node -p "require('playwright-core/package.json').version")
+          npx --yes "playwright@$PW_VER" install --with-deps chromium
+
+      - name: Consumer smoke test (Vite, Next.js, webpack 5)
+        run: node tools/sdk-consumers/run.mjs --tarball "$(ls "$RUNNER_TEMP"/pack/*.tgz)" --work "$RUNNER_TEMP/consumers"
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          tgz=$(ls "$RUNNER_TEMP"/pack/*.tgz)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm publish "$tgz" --provenance --access public --dry-run
+          else
+            [ -n "$NODE_AUTH_TOKEN" ] || { echo "::error::NPM_TOKEN secret is not set"; exit 1; }
+            npm publish "$tgz" --provenance --access public
+          fi

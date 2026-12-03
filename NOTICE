@@ -58,6 +58,10 @@ application), each covering just the glyphs its test uses:
 
 Font subsetting/embedding uses @pdf-lib/fontkit (MIT).
 
+The npm package @casualoffice/pdf bundles third-party code into dist/; its
+THIRD_PARTY_LICENSES.md (generated at build time from the bundler metafile)
+lists every bundled package with its full licence text.
+
 The marketing website (apps/site) bundles the Geist and Geist Mono typefaces
 (Copyright 2023 Vercel, in collaboration with basement.studio; SIL Open Font
 License 1.1, apps/site/src/fonts/OFL-1.1-Geist.txt) and Lucide icons (ISC), and

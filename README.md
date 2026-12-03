@@ -84,11 +84,18 @@ These are being built on open branches and are **not** part of the current relea
   for signing, verification, redaction, OCR, AI and every tool. See
   [`packages/pdf-sdk/README.md`](packages/pdf-sdk/README.md).
 
+```sh
+npm install @casualoffice/pdf react react-dom yjs @hocuspocus/provider
+```
+
 ```tsx
 import { CasualPdf } from '@casualoffice/pdf';
+import '@casualoffice/pdf/style.css';
 
 <CasualPdf src="/contracts/agreement.pdf" mode="edit" onEdited={() => setDirty(true)} />
 ```
+
+> Install, props, entry points, bundler/SSR notes and licences: [`packages/pdf-sdk/README.md`](./packages/pdf-sdk/README.md). Inside this monorepo the web app consumes the SDK as source (the `@casualoffice/source` export condition); npm consumers get the built `dist/`. Releases are cut by pushing an `sdk-v<version>` tag ([`release-sdk.yml`](./.github/workflows/release-sdk.yml)).
 
 ## Develop
 
@@ -106,6 +113,8 @@ pnpm dev:site       # website at http://127.0.0.1:5373
 | Command | What it does |
 |---|---|
 | `pnpm build:web` / `pnpm build:site` | Production builds of the editor / website |
+| `pnpm -C packages/pdf-sdk build` / `pack` | Build / pack the npm package (`dist/`) |
+| `node tools/sdk-consumers/run.mjs --tarball <tgz>` | Install the packed SDK into Vite, Next.js and webpack 5 apps and drive them (Playwright) |
 | `pnpm typecheck` | TypeScript across the workspace |
 | `pnpm test:unit` | Unit tests (`tools/render-parity/*.test.ts`) |
 | `node tools/render-parity/verify-<name>.mjs` | One end-to-end test (Playwright) against `apps/web/dist` |
