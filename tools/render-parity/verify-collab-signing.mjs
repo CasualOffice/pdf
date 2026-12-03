@@ -58,7 +58,7 @@ async function openClient() {
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.getByRole('radio', { name: 'Edit mode' }).click(); // request form + sign need Edit
   await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'Signatures', exact: true }).click(); // open the Signatures panel (right rail)
+  await page.getByRole('button', { name: 'Request e-signatures', exact: true }).click(); // open the Signatures panel (right rail)
   return { ctx, page };
 }
 

@@ -41,6 +41,7 @@ import { FormRendererRegistration, formRenderers, useFormCapability } from '@emb
 import {
   SignatureDrawPad,
   SignatureTypePad,
+  useSignatureUpload,
   useSignatureCapability,
   useActivePlacement,
   type SignatureDrawPadHandle,
@@ -53,6 +54,7 @@ import { useExportCapability } from '@embedpdf/plugin-export/react';
 import { useRenderCapability } from '@embedpdf/plugin-render/react';
 import { useReadAloud, ReadAloudBar, ReadAloudHighlight } from './read-aloud';
 import { IconButton } from './IconButton';
+import { loadSavedSignature, saveSignature, forgetSignature } from './saved-signature';
 import { Icon, type IconName } from './icons';
 import type { Mode, CasualPdfApi, OutlineNode, CollabConfig, Identity, TaskId, TaskAction, ViewState, EditorCommand } from '../modes';
 import { useModalDialog, setFocusReturn, isModalOpen } from './use-dialog';
@@ -3665,16 +3667,25 @@ function SigningStatus({ signing, envelope, canEdit }: { signing: SigningState; 
   );
 }
 
-function SigningSidebar({ signing, canEdit, onClose, onSwitchToEdit, editLabel = 'Edit' }: { signing: SigningState; canEdit: boolean; onClose: () => void; onSwitchToEdit?: () => void; editLabel?: string }) {
+function SigningSidebar({ signing, canEdit, solo, onClose, onSwitchToEdit, editLabel = 'Edit' }: { signing: SigningState; canEdit: boolean; solo?: boolean; onClose: () => void; onSwitchToEdit?: () => void; editLabel?: string }) {
   const { envelope } = signing;
   return (
-    <aside className="cpdf__panel" aria-label="Signatures">
+    <aside className="cpdf__panel" aria-label="Request e-signatures">
       <div className="cpdf__panel-head">
-        <span>Signatures</span>
-        <IconButton icon="close" label="Close signatures" onClick={onClose} />
+        <span>Request e-signatures</span>
+        <IconButton icon="close" label="Close request e-signatures" onClick={onClose} />
       </div>
       <div className="cpdf__panel-body">
-        {!envelope ? (
+        {!envelope && solo ? (
+          // No co-editing session = nothing can reach a signer. Say so; never
+          // show a request as "Sent" that went nowhere (UXD-13).
+          <EmptyState
+            illustration="signature"
+            testId="sign-request-solo"
+            title="Requesting signatures needs co-editing"
+            hint="Signers sign from a shared co-editing link, so a request can’t be sent from a file that’s only open on this device. Start co-editing with Share, then request signatures here — or download the PDF and send it yourself."
+          />
+        ) : !envelope ? (
           canEdit ? (
             <RequestSignaturesForm signing={signing} />
           ) : (
@@ -4308,18 +4319,62 @@ const SIG_FONTS = [
   { label: 'Formal', family: 'Georgia,"Times New Roman",serif' },
   { label: 'Print', family: '"Helvetica Neue",Arial,sans-serif' },
 ];
-function SignatureModal({ documentId, onClose }: { documentId: string; onClose: () => void }) {
+/** Upload tab: a PNG/JPEG of a signature (Acrobat's "Image"), via the signature
+ *  plugin's own upload hook (it sizes + previews the image). */
+function SignatureUploadPad({ onResult, clearRef }: { onResult: (r: SignatureStampFieldDefinition | null) => void; clearRef: React.MutableRefObject<(() => void) | null> }) {
+  const up = useSignatureUpload({ accept: 'image/png,image/jpeg', onResult });
+  const [err, setErr] = useState('');
+  clearRef.current = () => { up.clear(); setErr(''); };
+  const take = (f: File | undefined) => {
+    if (!f) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type)) { setErr('Choose a PNG or JPEG image of your signature.'); return; }
+    setErr('');
+    up.processFile(f);
+  };
+  return (
+    <div
+      className="cpdf__sigpad cpdf__sigupload"
+      data-dragging={up.isDragging ? 'true' : undefined}
+      onDragOver={(e) => { e.preventDefault(); up.handleDragOver(e.nativeEvent); }}
+      onDragLeave={() => up.handleDragLeave()}
+      onDrop={(e) => { e.preventDefault(); up.handleDragLeave(); take(e.dataTransfer.files[0]); }}
+    >
+      <input
+        ref={(el) => { up.inputRef.current = el; }}
+        type="file"
+        accept="image/png,image/jpeg"
+        hidden
+        data-testid="sig-upload-input"
+        onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }}
+      />
+      {up.previewUrl ? (
+        <img src={up.previewUrl} alt="Your signature image" className="cpdf__sigupload-img" />
+      ) : (
+        <button type="button" className="cpdf__btn" onClick={up.openFilePicker}>
+          <Icon name="image" size={16} />
+          Choose an image…
+        </button>
+      )}
+      <span className="cpdf__sigupload-hint">{err || (up.previewUrl ? 'A transparent PNG looks best.' : 'Or drop a PNG or JPEG here.')}</span>
+    </div>
+  );
+}
+
+function SignatureModal({ documentId, owner, onClose }: { documentId: string; owner: string; onClose: () => void }) {
   const { provides: cap } = useSignatureCapability();
-  const [tab, setTab] = useState<'draw' | 'type'>('draw');
+  const [saved, setSaved] = useState(() => loadSavedSignature(owner));
+  const [tab, setTab] = useState<'saved' | 'draw' | 'type' | 'upload'>(() => (saved ? 'saved' : 'draw'));
   const [draw, setDraw] = useState<SignatureInkFieldDefinition | null>(null);
   const [typed, setTyped] = useState<SignatureStampFieldDefinition | null>(null);
+  const [uploaded, setUploaded] = useState<SignatureStampFieldDefinition | null>(null);
   const [color, setColor] = useState(SIG_INK_COLORS[0]);
   const [font, setFont] = useState(SIG_FONTS[0].family);
   const drawPadRef = useRef<SignatureDrawPadHandle | null>(null);
   const typePadRef = useRef<SignatureTypePadHandle | null>(null);
+  const uploadClearRef = useRef<(() => void) | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const result = tab === 'draw' ? draw : typed;
+  const result = tab === 'saved' ? saved : tab === 'draw' ? draw : tab === 'type' ? typed : uploaded;
 
   // Shared modal behaviour (focus in, trap, Esc, restore to the opener).
   useModalDialog(dialogRef, { onClose, initialFocus: closeRef });
@@ -4328,17 +4383,34 @@ function SignatureModal({ documentId, onClose }: { documentId: string; onClose: 
     if (tab === 'draw') {
       drawPadRef.current?.clear();
       setDraw(null);
-    } else {
+    } else if (tab === 'type') {
       typePadRef.current?.clear();
       setTyped(null);
+    } else if (tab === 'upload') {
+      uploadClearRef.current?.();
+      setUploaded(null);
     }
   };
   const place = () => {
     if (!cap || !result) return;
+    if (tab !== 'saved') saveSignature(owner, result); // one click next time
     const entryId = cap.addEntry({ signature: result });
     cap.forDocument(documentId).activateSignaturePlacement(entryId);
     onClose();
   };
+  const sigTab = (id: typeof tab, icon: IconName, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === id}
+      className="cpdf__sigtab"
+      data-active={tab === id ? 'true' : undefined}
+      onClick={() => setTab(id)}
+    >
+      <Icon name={icon} size={18} />
+      {label}
+    </button>
+  );
 
   return (
     <div className="cpdf__scrim" role="presentation" onClick={onClose}>
@@ -4355,32 +4427,27 @@ function SignatureModal({ documentId, onClose }: { documentId: string; onClose: 
           <IconButton icon="close" label="Close" onClick={onClose} />
         </div>
         <div className="cpdf__sigtabs" role="tablist" aria-label="Signature type">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'draw'}
-            className="cpdf__sigtab"
-            data-active={tab === 'draw' ? 'true' : undefined}
-            onClick={() => setTab('draw')}
-          >
-            <Icon name="draw" size={18} />
-            Draw
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'type'}
-            className="cpdf__sigtab"
-            data-active={tab === 'type' ? 'true' : undefined}
-            onClick={() => setTab('type')}
-          >
-            <Icon name="keyboard" size={18} />
-            Type
-          </button>
+          {saved && sigTab('saved', 'sign', 'Saved')}
+          {sigTab('draw', 'draw', 'Draw')}
+          {sigTab('type', 'keyboard', 'Type')}
+          {sigTab('upload', 'image', 'Image')}
         </div>
 
         <div className="cpdf__sigbody">
-          {tab === 'draw' ? (
+          {tab === 'saved' && saved ? (
+            <div className="cpdf__sigpad cpdf__sigsaved" data-testid="sig-saved">
+              <img src={saved.previewDataUrl} alt="Your saved signature" />
+              <button
+                type="button"
+                className="cpdf__linkbtn"
+                onClick={() => { forgetSignature(owner); setSaved(null); setTab('draw'); }}
+              >
+                Forget this signature
+              </button>
+            </div>
+          ) : tab === 'upload' ? (
+            <SignatureUploadPad onResult={setUploaded} clearRef={uploadClearRef} />
+          ) : tab === 'draw' ? (
             <SignatureDrawPad
               padRef={(h) => (drawPadRef.current = h)}
               onResult={setDraw}
@@ -4401,7 +4468,7 @@ function SignatureModal({ documentId, onClose }: { documentId: string; onClose: 
           )}
         </div>
 
-        <div className="cpdf__sigopts">
+        <div className="cpdf__sigopts" hidden={tab === 'saved' || tab === 'upload'}>
           <div className="cpdf__field">
             <span className="cpdf__field-label">Color</span>
             <div className="cpdf__swatches">
@@ -4460,10 +4527,12 @@ function SignatureModal({ documentId, onClose }: { documentId: string; onClose: 
         </div>
 
         <div className="cpdf__sigfoot">
-          <button type="button" className="cpdf__btn" onClick={clear}>
-            <Icon name="refresh" size={16} />
-            Clear
-          </button>
+          {tab !== 'saved' && (
+            <button type="button" className="cpdf__btn" onClick={clear}>
+              <Icon name="refresh" size={16} />
+              Clear
+            </button>
+          )}
           <span style={{ flex: 1 }} />
           <button ref={closeRef} type="button" className="cpdf__btn" onClick={onClose}>
             Cancel
@@ -7365,7 +7434,7 @@ export function Viewer({
     { id: 'thumbs', label: 'Page thumbnails', icon: 'thumbnails', active: dock === 'thumbs', onClick: () => openDock('thumbs') },
     { id: 'outline', label: 'Bookmarks', icon: 'outline', active: dock === 'outline', onClick: () => openDock('outline') },
     { id: 'props', label: 'Properties', icon: 'properties', active: dock === 'props', onClick: () => openDock('props') },
-    { id: 'signatures', label: 'Signatures', icon: 'sign', active: dock === 'signatures', onClick: () => openDock('signatures') },
+    { id: 'signatures', label: 'Request e-signatures', icon: 'send', active: dock === 'signatures', onClick: () => openDock('signatures') },
   ];
   const DOCK_TITLE: Record<string, string> = { thumbs: 'Page thumbnails', outline: 'Bookmarks', signatures: 'Request signatures', props: 'Properties', comments: 'Comments', ai: 'Ask AI' };
   const closeDock = () => { setCommentAnchor(null); setRightPanel(null); setLeftPanel(null); };
@@ -8148,7 +8217,7 @@ export function Viewer({
                     openMenu={openPanelMenu}
                   />
                 )}
-                {dock === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={closeDock} onSwitchToEdit={switchToWrite} editLabel={writeLabel} />}
+                {dock === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} solo={!collab} onClose={closeDock} onSwitchToEdit={switchToWrite} editLabel={writeLabel} />}
                 </EditorErrorBoundary>
               </div>
             </aside>
@@ -8199,7 +8268,7 @@ export function Viewer({
         {organizing && (
           <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
         )}
-        {signing && <SignatureModal documentId={documentId} onClose={() => setSigning(false)} />}
+        {signing && <SignatureModal documentId={documentId} owner={identity?.name ?? ''} onClose={() => setSigning(false)} />}
         <input
           ref={stampInputRef}
           type="file"

@@ -298,6 +298,7 @@ jobs:
             verify-batch \
             verify-convert \
             verify-tool-security \
+            verify-signature-modal \
             verify-redact-text \
             verify-tool-pageedit \
             verify-edit-images \

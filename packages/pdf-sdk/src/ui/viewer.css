@@ -1539,6 +1539,30 @@
   width: 100%;
   height: 100%;
 }
+/* Saved signature + image upload tabs. */
+.cpdf__sigsaved,
+.cpdf__sigupload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2, 0.5rem);
+  color: #4a5160;
+  font-size: 0.8125rem;
+}
+.cpdf__sigsaved img,
+.cpdf__sigupload-img { max-width: 80%; max-height: 7.5rem; object-fit: contain; }
+.cpdf__sigupload[data-dragging='true'] { border-color: var(--color-accent, #2563eb); background: #eef4ff; }
+.cpdf__linkbtn {
+  border: 0;
+  background: none;
+  padding: 0.25rem;
+  color: #1d4ed8;
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+.cpdf__sigopts[hidden] { display: none; }
 .cpdf__sigopts {
   display: flex;
   flex-wrap: wrap;
