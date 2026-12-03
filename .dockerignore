@@ -1,0 +1,28 @@
+# Build context for the root Dockerfile (the web app image). Keep it to what
+# `apps/web` + `apps/site` need; services/convert has its own context.
+.git
+.github
+.claude
+**/node_modules
+**/target
+**/.env
+**/.env.*
+*.log
+*.tgz
+
+# Build outputs (the image builds its own); vendor/design-system/dist is
+# committed in the submodule and IS needed.
+apps/*/dist
+apps/*/dist-ssr
+packages/*/dist
+
+# Not part of the web build
+apps/desktop/src-tauri
+apps/desktop/scripts
+crates
+services
+tools
+docs
+scripts
+Cargo.toml
+Cargo.lock

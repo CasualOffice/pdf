@@ -323,15 +323,121 @@ pub fn unlock_pdf(bytes: &[u8], password: &str) -> Result<Vec<u8>, String> {
         if doc.authenticate_password(password).is_err() {
             return Err(ERR_WRONG_PASSWORD.to_string());
         }
-        doc.decrypt(password).map_err(|e| e.to_string())?;
+        // R ≤ 4 (RC4-40, RC4-128, AES-128): lopdf 0.36 derives the FILE key from
+        // whatever password it is given as if it were the USER password, so the
+        // owner password authenticates and then "decrypts" with a wrong key —
+        // the output was still-encrypted garbage marked unencrypted (blank pages,
+        // audit FUN-1) or an AES padding failure ("damaged", FUN-2). Recover the
+        // user password from /O (ISO 32000 Algorithm 7) and decrypt with that.
+        match user_password_from_owner(&doc, password) {
+            Some(user) if doc.authenticate_raw_password(&user).is_ok() => {
+                doc.decrypt_raw(&user).map_err(|e| e.to_string())?
+            }
+            _ => doc.decrypt(password).map_err(|e| e.to_string())?,
+        }
     } else if doc.encryption_state.is_none() {
         return Err(ERR_NOT_ENCRYPTED.to_string());
     }
+    // Fail closed: every page's content must decode now. Undecryptable bytes
+    // written out as "unencrypted" are worse than an error.
+    check_content_decodes(&doc)?;
     // Decrypted in memory (the /Encrypt dict is gone) → save plainly.
     doc.encryption_state = None;
     let mut out = Vec::new();
     doc.save_to(&mut out).map_err(|e| e.to_string())?;
     Ok(out)
+}
+
+/// Error when an unlocked document's content does not decode (wrong key).
+pub const ERR_DECRYPT_FAILED: &str = "DECRYPT_FAILED";
+
+/// Every compressed page content stream must inflate.
+fn check_content_decodes(doc: &Document) -> Result<(), String> {
+    for page in doc.get_pages().values() {
+        for sid in doc.get_page_contents(*page) {
+            if let Ok(stream) = doc.get_object(sid).and_then(Object::as_stream) {
+                if stream.dict.has(b"Filter") && stream.decompressed_content().is_err() {
+                    return Err(ERR_DECRYPT_FAILED.to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+const PAD: [u8; 32] = [
+    0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+    0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
+];
+
+fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut s: [u8; 256] = core::array::from_fn(|i| i as u8);
+    let mut j: u8 = 0;
+    for i in 0..256 {
+        j = j.wrapping_add(s[i]).wrapping_add(key[i % key.len()]);
+        s.swap(i, j as usize);
+    }
+    let (mut i, mut j) = (0u8, 0u8);
+    data.iter()
+        .map(|b| {
+            i = i.wrapping_add(1);
+            j = j.wrapping_add(s[i as usize]);
+            s.swap(i as usize, j as usize);
+            b ^ s[s[i as usize].wrapping_add(s[j as usize]) as usize]
+        })
+        .collect()
+}
+
+/// ISO 32000-1 Algorithm 7 (R2–R4): decrypt `/O` with the key derived from the
+/// OWNER password → the padded 32-byte USER password. `None` for R ≥ 5 (those
+/// derive the file key from /OE directly — lopdf handles them) or a missing /O.
+fn user_password_from_owner(doc: &Document, owner: &str) -> Option<Vec<u8>> {
+    use md5::{Digest, Md5};
+    let dict = doc.get_encrypted().ok()?;
+    let r = dict.get(b"R").and_then(Object::as_i64).ok()?;
+    if !(2..=4).contains(&r) {
+        return None;
+    }
+    let o = dict.get(b"O").and_then(Object::as_str).ok()?.to_vec();
+    if o.len() < 32 {
+        return None;
+    }
+    let n = if r >= 3 {
+        (dict.get(b"Length").and_then(Object::as_i64).unwrap_or(40) / 8) as usize
+    } else {
+        5
+    };
+    if !(5..=16).contains(&n) {
+        return None;
+    }
+    // PDFDocEncoding matches Latin-1 for the characters a password realistically
+    // uses (lopdf's own table isn't public); anything else can't be typed into
+    // an R ≤ 4 password anyway.
+    let pw: Vec<u8> = owner
+        .chars()
+        .map(|c| if (c as u32) < 256 { c as u8 } else { b'?' })
+        .collect();
+    let len = pw.len().min(32);
+    let mut h = Md5::new();
+    h.update(&pw[..len]);
+    h.update(&PAD[..32 - len]);
+    let mut hash = h.finalize();
+    if r >= 3 {
+        for _ in 0..50 {
+            hash = Md5::digest(hash);
+        }
+    }
+    let key = &hash[..n];
+    let mut data = o[..32].to_vec();
+    if r == 2 {
+        data = rc4(key, &data);
+    } else {
+        for i in (0..=19u8).rev() {
+            let k: Vec<u8> = key.iter().map(|b| b ^ i).collect();
+            data = rc4(&k, &data);
+        }
+    }
+    Some(data)
 }
 
 #[cfg(test)]
@@ -601,6 +707,73 @@ mod tests {
         let d = Document::load_mem(&plain).unwrap();
         assert!(!d.is_encrypted());
         assert_eq!(d.get_pages().len(), 3);
+    }
+
+    /// Content streams of every page, decompressed (must decode).
+    fn page_contents(pdf: &[u8]) -> Vec<Vec<u8>> {
+        let d = Document::load_mem(pdf).unwrap();
+        assert!(!d.is_encrypted());
+        d.get_pages()
+            .values()
+            .map(|p| {
+                d.get_page_contents(*p)
+                    .into_iter()
+                    .flat_map(|sid| {
+                        let s = d.get_object(sid).unwrap().as_stream().unwrap();
+                        s.decompressed_content()
+                            .expect("content decodes after unlock")
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Audit FUN-1 / FUN-2: the OWNER password on R2 (RC4-40), R3 (RC4-128) and
+    /// R4 (AES-128) files (pikepdf, user "user123" / owner "owner456") must give
+    /// the same plaintext as the user password — it used to write still-encrypted
+    /// streams marked unencrypted (RC4: blank pages) or fail as "damaged" (AES).
+    #[test]
+    fn owner_password_unlocks_rc4_and_aes128() {
+        for name in [
+            "enc-rc4-40.pdf",
+            "enc-rc4-128.pdf",
+            "enc-aes128.pdf",
+            "enc-aes256.pdf",
+        ] {
+            let path = format!(
+                "{}/../../tools/render-parity/fixtures/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let bytes = std::fs::read(path).expect("fixture");
+            let via_user = unlock_pdf(&bytes, "user123").expect("user password");
+            let via_owner =
+                unlock_pdf(&bytes, "owner456").unwrap_or_else(|e| panic!("{name}: owner: {e}"));
+            let (u, o) = (page_contents(&via_user), page_contents(&via_owner));
+            assert!(!u.is_empty() && !u[0].is_empty(), "{name}: has content");
+            assert!(
+                u[0].windows(2).any(|w| w == b"BT"),
+                "{name}: plaintext operators"
+            );
+            assert_eq!(u, o, "{name}: owner unlock == user unlock");
+            assert_eq!(
+                unlock_pdf(&bytes, "wrong").unwrap_err(),
+                ERR_WRONG_PASSWORD,
+                "{name}"
+            );
+        }
+    }
+
+    /// The owner-only restricted file (no open password) unlocks with no password.
+    #[test]
+    fn owner_only_file_unlocks_without_password() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/render-parity/fixtures/enc-owner-only.pdf"
+        );
+        let bytes = std::fs::read(path).expect("fixture");
+        assert_eq!(security_status(&bytes).unwrap(), SecurityStatus::Restricted);
+        let plain = unlock_pdf(&bytes, "").expect("unlock");
+        assert!(!page_contents(&plain)[0].is_empty());
     }
 
     /// RC4-40 (V1/R2) written by qpdf with `/Length 40` (compat corpus,

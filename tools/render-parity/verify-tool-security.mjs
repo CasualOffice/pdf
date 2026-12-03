@@ -187,6 +187,24 @@ try {
     dl = await download(page, () => page.getByRole('button', { name: 'Unlock & download' }).click());
     assert(dl.name === 'locked-unlocked.pdf', `picked-file download is named locked-unlocked.pdf (${dl.name})`);
     checkUnlocked(dl.out, dl.bytes, 'picked-file unlock', 3, 'Page');
+
+    // (c) Audit FUN-1 / FUN-2: the OWNER password on RC4-40 (R2), RC4-128 (R3) and
+    //     AES-128 (R4) files. It used to write still-encrypted streams marked
+    //     unencrypted (blank pages) or fail as "damaged".
+    for (const f of ['enc-rc4-40.pdf', 'enc-rc4-128.pdf', 'enc-aes128.pdf']) {
+      const doneBtn = page.getByRole('button', { name: 'Done' });
+      if (await doneBtn.isVisible()) await doneBtn.click();
+      await openTool(page, 'Unlock PDF');
+      const other = page.getByRole('button', { name: /Unlock a different file…|Choose PDF…/ });
+      const ch = page.waitForEvent('filechooser', { timeout: 8000 });
+      await other.click();
+      await (await ch).setFiles(join(fixtures, f));
+      const p = page.getByLabel('Password', { exact: true });
+      await p.waitFor({ timeout: 10000 });
+      await p.fill('owner456');
+      dl = await download(page, () => page.getByRole('button', { name: 'Unlock & download' }).click());
+      checkUnlocked(dl.out, dl.bytes, `${f}: owner-password unlock`, 1, 'Quarterly');
+    }
     assert(errs.length === 0, `no page errors (${errs.join(' | ')})`);
     await page.close();
   }

@@ -8,12 +8,13 @@
  * shown instead of an error when neither is available.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { runtimeSetting } from '../runtime-config';
 import type { ConvertBackend, ConvertOp, DesktopStatus, ServiceStatus, ServiceConfig } from '@casualoffice/pdf/convert';
 
 const URL_KEY = 'cpdf.convert.url';
 const TOKEN_KEY = 'cpdf.convert.token';
-const ENV_URL = (import.meta.env.VITE_CONVERT_URL as string | undefined) ?? '';
-const ENV_TOKEN = (import.meta.env.VITE_CONVERT_TOKEN as string | undefined) ?? '';
+const ENV_URL = runtimeSetting('convertUrl', import.meta.env.VITE_CONVERT_URL as string | undefined) ?? '';
+const ENV_TOKEN = runtimeSetting('convertToken', import.meta.env.VITE_CONVERT_TOKEN as string | undefined) ?? '';
 
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode */ } };

@@ -153,7 +153,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: PyMuPDF (unit tests read generated PDFs back)
-        run: python3 -m pip install --quiet --break-system-packages pymupdf openpyxl || python3 -m pip install --quiet pymupdf openpyxl
+        run: python3 -m pip install --quiet --break-system-packages pymupdf openpyxl pikepdf pyhanko || python3 -m pip install --quiet pymupdf openpyxl pikepdf pyhanko
       - name: Unit suite (ai + mcp)
         run: pnpm test:unit
       - name: Marketing site (build + SEO checks over the generated pages)
@@ -246,7 +246,7 @@ jobs:
           # PyMuPDF decodes CID→unicode for the char-level redaction test (the
           # naive extractor can't read embedded/CID fonts).
           python3 -m pip install --quiet --break-system-packages pymupdf pillow || python3 -m pip install --quiet pymupdf pillow
-          python3 -m pip install --quiet --break-system-packages pymupdf openpyxl || python3 -m pip install --quiet pymupdf openpyxl
+          python3 -m pip install --quiet --break-system-packages pymupdf openpyxl pikepdf pyhanko || python3 -m pip install --quiet pymupdf openpyxl pikepdf pyhanko
           fail=0
           for t in \
             verify-drive \
@@ -290,6 +290,7 @@ jobs:
             verify-signature-details \
             verify-signature-owncert \
             verify-signature-openssl \
+            verify-signature-realworld \
             verify-ai-panel \
             verify-ai-highlight \
             verify-ai-redact \
