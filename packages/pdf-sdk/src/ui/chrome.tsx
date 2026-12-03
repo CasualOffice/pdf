@@ -25,11 +25,11 @@ import { useSpread, SpreadMode } from '@embedpdf/plugin-spread/react';
 import { useFullscreen } from '@embedpdf/plugin-fullscreen/react';
 import { usePan } from '@embedpdf/plugin-pan/react';
 import { useSearch, SearchLayer } from '@embedpdf/plugin-search/react';
-import { SelectionLayer, useSelectionCapability } from '@embedpdf/plugin-selection/react';
+import { SelectionLayer, useSelectionCapability, useSelectionPlugin } from '@embedpdf/plugin-selection/react';
 import { ThumbnailsPane, ThumbImg } from '@embedpdf/plugin-thumbnail/react';
 import { useBookmarkCapability } from '@embedpdf/plugin-bookmark/react';
 import { useDocumentManagerCapability } from '@embedpdf/plugin-document-manager/react';
-import { PagePointerProvider, usePointerHandlers } from '@embedpdf/plugin-interaction-manager/react';
+import { PagePointerProvider, usePointerHandlers, useInteractionManagerCapability } from '@embedpdf/plugin-interaction-manager/react';
 import {
   useAnnotation,
   useAnnotationCapability,
@@ -52,6 +52,7 @@ import {
 import { useHistoryCapability } from '@embedpdf/plugin-history/react';
 import { useExportCapability } from '@embedpdf/plugin-export/react';
 import { useRenderCapability } from '@embedpdf/plugin-render/react';
+import { useReadAloud, ReadAloudBar, ReadAloudHighlight } from './read-aloud';
 import { IconButton } from './IconButton';
 import { Icon, type IconName } from './icons';
 import type { Mode, CasualPdfApi, OutlineNode, CollabConfig, Identity, TaskId, TaskAction, ViewState, EditorCommand } from '../modes';
@@ -3682,6 +3683,26 @@ function ContextMenu({ menu, onClose }: { menu: CtxMenuState; onClose: () => voi
   );
 }
 
+type TextGeo = { runs: { rect: { x: number; y: number; width: number; height: number }; charStart: number; glyphs: { x: number; y: number; width: number; height: number }[] }[] };
+/** Index of the glyph under a page point (page units, top-left), with a little
+ *  slack for a fingertip. -1 when the point isn't on text. */
+function glyphIndexAt(geo: TextGeo, pt: { x: number; y: number }, slack = 3): number {
+  let best = -1;
+  let bestD = Infinity;
+  for (const run of geo.runs) {
+    const r = run.rect;
+    if (pt.y < r.y - slack || pt.y > r.y + r.height + slack || pt.x < r.x - slack || pt.x > r.x + r.width + slack) continue;
+    run.glyphs.forEach((g, i) => {
+      if (!(g.width > 0)) return;
+      const dx = pt.x < g.x ? g.x - pt.x : pt.x > g.x + g.width ? pt.x - g.x - g.width : 0;
+      const dy = pt.y < g.y ? g.y - pt.y : pt.y > g.y + g.height ? pt.y - g.y - g.height : 0;
+      const d = dx + dy;
+      if (d <= slack && d < bestD) { bestD = d; best = run.charStart + i; }
+    });
+  }
+  return best;
+}
+
 /** Long-press (touch) → context menu at the finger, cancelled by a move. */
 function useLongPress(open: (x: number, y: number, target: EventTarget | null) => void) {
   const timer = useRef<number | null>(null);
@@ -4491,6 +4512,25 @@ export function Viewer({
     return ab ? new Uint8Array(ab) : null;
   }, [exportCap]);
   const signingFlow = useSigning(documentId, collabModel, identity?.name ?? 'You', signingGetBytes);
+  // Read aloud: page text comes from ONE export per document (cached), the
+  // same extraction the AI grounding uses (extract.ts — reading-order runs).
+  const readBytesRef = useRef<{ id: string; bytes: Promise<Uint8Array | null> } | null>(null);
+  const readPageText = useCallback(async (pageIndex: number) => {
+    if (!exportCap) return null;
+    if (readBytesRef.current?.id !== documentId) {
+      readBytesRef.current = { id: documentId, bytes: exportCap.saveAsCopy().toPromise().then((ab) => (ab ? new Uint8Array(ab) : null)) };
+    }
+    const bytes = await readBytesRef.current.bytes;
+    if (!bytes) { readBytesRef.current = null; return null; }
+    const { extractPageText } = await import('../extract');
+    return extractPageText(bytes, pageIndex);
+  }, [exportCap, documentId]);
+  const readAloud = useReadAloud({
+    documentId,
+    totalPages,
+    getPageText: readPageText,
+    gotoPage: (i) => { if ((scrollProvides?.getMetrics()?.currentPage ?? 0) !== i + 1) scrollProvides?.scrollToPage({ pageNumber: i + 1 }); },
+  });
   // Ref so text-edit undo/redo callbacks (defined in the apiRef effect) can
   // access the latest docCap without listing it as an effect dependency.
   const docCapRef = useRef(docCap);
@@ -4514,6 +4554,9 @@ export function Viewer({
   const clipboardRef = useRef<Parameters<NonNullable<typeof annoApi>['createAnnotation']>[1][]>([]);
   const activeToolId = anno?.activeToolId ?? null;
   const { isPanning, provides: panApi } = usePan(documentId);
+  const { provides: imCap } = useInteractionManagerCapability();
+  const imCapRef = useRef(imCap);
+  imCapRef.current = imCap;
   // Presentation mode: full screen is a clean reading view — hide editing chrome.
   const presenting = fs.isFullscreen;
   const editing = mode !== 'view' && !presenting;
@@ -4731,6 +4774,7 @@ export function Viewer({
       },
       // ── Read / navigation surface (Phase A0 — AI DocOps tool bridge) ─────────
       pageCount: () => docCapRef.current?.getDocument(documentId)?.pages?.length ?? 0,
+      currentPageIndex: () => Math.max(0, (scrollProvidesRef.current?.getMetrics()?.currentPage ?? 1) - 1),
       gotoPage: (pageIndex) => scrollProvidesRef.current?.scrollToPage({ pageNumber: Math.max(1, pageIndex + 1) }),
       getOutline: async () => {
         const scope = bookmarkCapRef.current?.forDocument(documentId);
@@ -5730,6 +5774,7 @@ export function Viewer({
         }
       } else if (e.key.toLowerCase() === 'v') {
         annoApi?.setActiveTool(null);
+        imCapRef.current?.forDocument(documentId).activate('pointerMode');
       } else {
         const tool = TOOLS.find((t) => t.key === e.key.toLowerCase());
         if (tool) annoApi?.setActiveTool(tool.id);
@@ -6158,6 +6203,8 @@ export function Viewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((v) => !v); }
+      // ⌘⇧U / Ctrl+Shift+U: read aloud (Edge's shortcut).
+      else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'u') { e.preventDefault(); commandsRef.current.find((c) => c.id === 'read-aloud')?.run(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -6189,6 +6236,17 @@ export function Viewer({
   const openOrganize = () => { ensureWrite(); closeInlineEditors(); setOrganizing(true); };
   // THE command list: the ⌘K palette renders it, and host menus read it via
   // `CasualPdfApi.getCommands()` — one source for names, shortcuts and state.
+  // Read aloud from the selection when there is one, else the current page.
+  const readFromHere = async (pageIndex?: number) => {
+    const sel = selectionCap?.getFormattedSelection(documentId) ?? [];
+    let from: string | undefined;
+    let page = pageIndex ?? Math.max(0, (scrollProvides?.getMetrics()?.currentPage ?? currentPage ?? 1) - 1);
+    if (sel.length) {
+      try { from = ((await selectionCap?.getSelectedText(documentId)?.toPromise()) ?? []).join(' '); } catch { /* read the page */ }
+      page = sel[0]!.pageIndex;
+    }
+    readAloud.start(page, from);
+  };
   const commands: Command[] = [
     // View
     { id: 'zoom-in', label: 'Zoom in', group: 'View', keys: '⌘+', icon: 'zoom-in', run: () => zoomApi?.zoomIn() },
@@ -6213,10 +6271,11 @@ export function Viewer({
     ...(aiPanel ? [{ id: 'ai', label: 'Ask AI about this PDF', group: 'View', icon: 'sparkles' as IconName, checked: rightPanel === 'ai', run: () => toggleRight('ai') }] : []),
     { id: 'fullscreen', label: 'Full screen', group: 'View', icon: 'fullscreen-enter', checked: fs.isFullscreen, run: () => fsApi?.toggleFullscreen(ROOT_ID) },
     { id: 'find', label: 'Find in document', group: 'View', keys: '⌘F', icon: 'search', run: openFind },
+    { id: 'read-aloud', label: readAloud.open ? 'Stop reading aloud' : 'Read aloud', group: 'View', keys: '⌘⇧U', icon: 'speaker', checked: readAloud.open, run: () => (readAloud.open ? readAloud.close() : readFromHere()) },
     { id: 'next', label: 'Next page', group: 'View', icon: 'chevron-right', run: () => scrollProvides?.scrollToNextPage() },
     { id: 'prev', label: 'Previous page', group: 'View', icon: 'chevron-left', run: () => scrollProvides?.scrollToPreviousPage() },
     // Tools
-    { id: 'select', label: 'Select', group: 'Tools', keys: 'V', icon: 'cursor', run: () => annoApi?.setActiveTool(null) },
+    { id: 'select', label: 'Select', group: 'Tools', keys: 'V', icon: 'cursor', run: () => { annoApi?.setActiveTool(null); imCap?.forDocument(documentId).activate('pointerMode'); } },
     ...['highlight', 'underline', 'strikeout', 'squiggly', 'textComment', 'freeText'].map((id) => tool(id, 'Comment & markup')),
     ...DRAW_TOOLS.map((id) => tool(id, 'Draw')),
     ...MEASURE_TOOLS.map((id) => ({ ...tool(id, 'Measure'), label: `Measure ${TOOLS.find((x) => x.id === id)!.label.toLowerCase()}` })),
@@ -6436,13 +6495,17 @@ export function Viewer({
     { kind: 'item', id: 'st-all', label: 'Show stamps panel', icon: 'stamp', onSelect: openStamps },
   ];
   const selectActive = activeToolId === null && !isPanning && !redacting && !textEditing && !pendingImage;
-  const pickSelect = () => { if (isPanning) panApi?.togglePan(); annoApi?.setActiveTool(null); };
+  // Select / Pan are set explicitly, never toggled: on touch devices EmbedPDF
+  // makes Pan the DEFAULT mode, so "toggle pan off" (= back to the default)
+  // would land on Pan again and Select would be unreachable.
+  const pickSelect = () => { annoApi?.setActiveTool(null); imCap?.forDocument(documentId).activate('pointerMode'); };
+  const pickPan = () => { annoApi?.setActiveTool(null); panApi?.enablePan(); };
   const quickTools: QuickTool[] = [
     {
-      id: 'select', label: 'Select', title: isPanning ? 'Pan (drag the page)' : 'Select (V)', icon: isPanning ? 'hand' : 'cursor', active: selectActive || isPanning, onMain: isPanning ? () => panApi?.togglePan() : pickSelect,
+      id: 'select', label: 'Select', title: isPanning ? 'Pan (drag the page)' : 'Select (V)', icon: isPanning ? 'hand' : 'cursor', active: selectActive || isPanning, onMain: pickSelect,
       flyout: { label: 'Select and pan', entries: [
         { kind: 'item', id: 'select', label: 'Select', icon: 'cursor', keys: 'V', checked: !isPanning, onSelect: pickSelect },
-        { kind: 'item', id: 'pan', label: 'Pan', icon: 'hand', checked: isPanning, onSelect: () => { if (!isPanning) { annoApi?.setActiveTool(null); panApi?.togglePan(); } } },
+        { kind: 'item', id: 'pan', label: 'Pan', icon: 'hand', checked: isPanning, onSelect: pickPan },
       ] },
     },
     { id: 'note', label: 'Add comment', title: blocked ? roleTip : 'Add comment (N)', icon: 'note', active: activeToolId === 'textComment', disabled: blocked, onMain: () => pickTool('textComment') },
@@ -6534,6 +6597,7 @@ export function Viewer({
       x, y, returnFocus, label: 'Selected text',
       entries: [
         { kind: 'item', id: 'copy', label: 'Copy', icon: 'copy', keys: '⌘C', onSelect: copySelection },
+        { kind: 'item', id: 'read', label: 'Read aloud from here', icon: 'speaker', onSelect: () => void readFromHere() },
         { kind: 'sep', id: 's0' },
         ...HIGHLIGHT_COLORS.map((h, i): MenuEntry => ({ kind: 'item', id: `hl-${h.name}`, label: i === 0 ? 'Highlight' : `Highlight ${h.name}`, swatch: h.c, disabled: writeMode === null, onSelect: () => applyMarkup('highlight', h.c) })),
         { kind: 'item', id: 'ul', label: 'Underline', icon: 'underline', disabled: writeMode === null, onSelect: () => applyMarkup('underline') },
@@ -6637,7 +6701,7 @@ export function Viewer({
       x, y, returnFocus, label: 'Page',
       entries: [
         { kind: 'item', id: 'select', label: 'Select tool', icon: 'cursor', keys: 'V', checked: selectActive, onSelect: pickSelect },
-        { kind: 'item', id: 'pan', label: 'Pan tool', icon: 'hand', checked: isPanning, onSelect: () => { if (!isPanning) { annoApi?.setActiveTool(null); panApi?.togglePan(); } } },
+        { kind: 'item', id: 'pan', label: 'Pan tool', icon: 'hand', checked: isPanning, onSelect: pickPan },
         { kind: 'sep', id: 's1' },
         writeItem('note', 'Add comment here', 'note', () => placeAt('textComment'), { disabled: blocked || !here }),
         writeItem('text', 'Add text here', 'text-tool', () => placeAt('freeText'), { disabled: blocked || !here }),
@@ -6652,6 +6716,7 @@ export function Viewer({
         { kind: 'item', id: 'rot', label: 'Rotate view clockwise', icon: 'rotate', disabled: redacting, onSelect: () => rotateApi?.rotateForward() },
         { kind: 'sep', id: 's3' },
         { kind: 'item', id: 'thumbs', label: 'Page thumbnails', icon: 'thumbnails', checked: dock === 'thumbs', onSelect: () => openDock('thumbs') },
+        { kind: 'item', id: 'read', label: readAloud.open ? 'Stop reading aloud' : 'Read this page aloud', icon: 'speaker', onSelect: () => (readAloud.open ? readAloud.close() : readAloud.start(hit?.pageIndex ?? Math.max(0, (currentPage ?? 1) - 1))) },
         ...actions.filter((a) => a.id === 'print' || a.id === 'download').map((a): MenuEntry => ({ kind: 'item', id: `host-${a.id}`, label: a.label, icon: (a.icon ?? 'download') as IconName, keys: a.keys, disabled: a.disabled, onSelect: a.onSelect })),
       ],
     };
@@ -6726,9 +6791,30 @@ export function Viewer({
     hideLinkTip();
     if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return; // native menu for typing
     e.preventDefault();
+    // The touch long-press already selected a word (its bar is showing).
+    if (Date.now() - longPressWordAt.current < 1500) return;
     void openContextAt(e.clientX, e.clientY, e.currentTarget as HTMLElement);
   };
-  const longPress = useLongPress((x, y) => void openContextAt(x, y, null));
+  // Long-press on text selects the word under the finger (from Pan too — the
+  // touch default — so text is always one press away), then the selection's
+  // quick bar offers Copy / Highlight / Read aloud. Elsewhere: the context menu.
+  const { plugin: selPlugin } = useSelectionPlugin();
+  const longPressWordAt = useRef(0);
+  const selectWordAt = (x: number, y: number): boolean => {
+    if (presenting || redacting || textEditing) return false;
+    const hit = pageAt(x, y);
+    const sp = selPlugin as unknown as { getDocumentState?: (id: string) => { geometry?: Record<number, TextGeo> }; selectWord?: (doc: string, page: number, idx: number, mode: string) => void } | null;
+    if (!hit?.pt || !sp?.getDocumentState || !sp.selectWord) return false;
+    const geo = sp.getDocumentState(documentId)?.geometry?.[hit.pageIndex];
+    const idx = geo ? glyphIndexAt(geo, hit.pt) : -1;
+    if (idx < 0) return false;
+    if (activeToolId !== null && !MARKUP_TOOLS.has(activeToolId)) annoApi?.setActiveTool(null);
+    if (isPanning) imCap?.forDocument(documentId).activate('pointerMode');
+    sp.selectWord(documentId, hit.pageIndex, idx, 'pointerMode');
+    longPressWordAt.current = Date.now();
+    return true;
+  };
+  const longPress = useLongPress((x, y) => { if (!selectWordAt(x, y)) void openContextAt(x, y, null); });
   // Keyboard: Shift+F10 / the Menu key opens the menu for what has focus.
   const onViewportKeyDown = (e: React.KeyboardEvent) => {
     if (!((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) return;
@@ -6764,9 +6850,30 @@ export function Viewer({
     ...(quickTools.find((q) => q.id === 'more')?.flyout?.entries.filter((e) => e.kind === 'item' && e.id !== 'all') ?? []),
     ...(quickTools.find((q) => q.id === 'sign')?.flyout?.entries.filter((e) => e.kind === 'item') ?? []).map((e) => ({ ...e, id: `sign-${e.id}` })),
     { kind: 'sep', id: 's3' },
-    { kind: 'item', id: 'p-pan', label: isPanning ? 'Stop panning' : 'Pan', icon: 'hand', onSelect: () => { annoApi?.setActiveTool(null); panApi?.togglePan(); } },
+    { kind: 'item', id: 'p-read', label: readAloud.open ? 'Stop reading aloud' : 'Read aloud', icon: 'speaker', checked: readAloud.open, onSelect: () => (readAloud.open ? readAloud.close() : void readFromHere()) },
+    { kind: 'item', id: 'p-pan', label: isPanning ? 'Select instead of panning' : 'Pan', icon: isPanning ? 'cursor' : 'hand', onSelect: isPanning ? pickSelect : pickPan },
     ...viewEntries.filter((e) => e.kind === 'item'),
   ];
+  // Phone bottom bar: the five everyday tools + Undo/Redo, all on screen at
+  // 360 px (no sideways scrolling). Add text, stamps, signing and the rest
+  // live in ⋯. The first button is the Select ⇄ Pan switch: on touch the
+  // default is Pan, so Select is always one tap away and its icon shows which
+  // one is on.
+  const phoneTools: QuickTool[] = quickTools
+    .filter((t) => ['select', 'note', 'markup', 'draw', 'more'].includes(t.id))
+    .map((t) => t.id !== 'select' ? t : {
+      ...t,
+      title: isPanning ? 'Pan is on — tap for Select (select text and annotations)' : selectActive ? 'Select is on — tap for Pan' : 'Select',
+      onMain: isPanning ? pickSelect : selectActive ? pickPan : pickSelect,
+    });
+  const textEntry = quickTools.find((q) => q.id === 'text')!;
+  phoneMore.splice(phoneMore.findIndex((e) => e.id === 'p-stamps'), 0, { kind: 'item', id: 'p-text', label: 'Add text', icon: 'text-tool', checked: !!textEntry.active, disabled: blocked, onSelect: textEntry.onMain });
+  // What the finger does right now — always visible on a phone.
+  const activeDef = activeToolId ? TOOLS.find((x) => x.id === activeToolId) : undefined;
+  const phoneToolName = textEditing ? 'Edit text' : redacting ? 'Redact' : pendingImage ? 'Place image' : activeToolId ? (activeDef?.label ?? (activeToolId === 'link' ? 'Add link' : 'Tool')) : isPanning ? 'Pan' : 'Select';
+  const phoneToolIcon: IconName = textEditing ? 'text-edit' : redacting ? 'redact' : pendingImage ? 'image' : activeToolId ? (activeDef?.icon ?? (activeToolId === 'link' ? 'link' : 'cursor')) : isPanning ? 'hand' : 'cursor';
+  // Colour (and size) row above the bar while a markup / draw / text tool is on.
+  const phoneStyleTool = phone && editing && activeToolId && (MARKUP_TOOLS.has(activeToolId) || STROKE_TOOLS.has(activeToolId) || TEXT_TOOLS.has(activeToolId)) && activeToolId !== 'eraser' ? activeToolId : null;
   // Opening a sheet closes the other one (one sheet at a time on a phone).
   useEffect(() => { if (phone && toolsPanel && dock) setToolsPanel(null); }, [phone, dock]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -6993,6 +7100,26 @@ export function Viewer({
             {/* Floats over the canvas beside the page, below any task bar. */}
             {!presenting && !phone && <QuickTools tools={quickTools} after={historyTools} />}
             {!presenting && phone && <PagePill documentId={documentId} />}
+            {!presenting && <ReadAloudBar ra={readAloud} currentPage={Math.max(0, (currentPage ?? 1) - 1)} />}
+            {!presenting && phone && (
+              <button
+                type="button"
+                className="cpdf__toolchip"
+                data-testid="active-tool"
+                data-tool={phoneToolName}
+                aria-label={phoneToolName === 'Select' ? 'Active tool: Select' : phoneToolName === 'Pan' ? 'Active tool: Pan. Tap to switch to Select; press and hold text to select it' : `Active tool: ${phoneToolName}. Tap to go back to Select`}
+                title={phoneToolName === 'Pan' ? 'Tap for Select · press and hold text to select it' : undefined}
+                onClick={() => {
+                  if (phoneToolName === 'Select') return;
+                  if (textEditing) void toggleTextEdit();
+                  else if (redacting) toggleRedact();
+                  else pickSelect();
+                }}
+              >
+                <Icon name={phoneToolIcon} size={16} />
+                <span>{phoneToolName}</span>
+              </button>
+            )}
             <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll. Shift+F10 opens the context menu" onContextMenu={onViewportContextMenu} onKeyDown={onViewportKeyDown} {...longPress} onPointerMove={(e: React.PointerEvent) => { longPress.onPointerMove(e); hoverLink(e); }} onPointerLeave={hideLinkTip} onPointerDownCapture={(e: React.PointerEvent) => { hideLinkTip(); if (e.button === 2) e.stopPropagation(); }} onMouseDownCapture={(e: React.MouseEvent) => { if (e.button === 2) e.stopPropagation(); }}>
               <Scroller
                 documentId={documentId}
@@ -7009,6 +7136,7 @@ export function Viewer({
                       <img className="cpdf__pagepatch" src={pagePatches[pageIndex]} alt="" aria-hidden="true" data-testid="page-patch" />
                     )}
                     <SearchLayer documentId={documentId} pageIndex={pageIndex} />
+                    {readAloud.open && readAloud.pageIndex === pageIndex && <ReadAloudHighlight rects={readAloud.rects} />}
                     {/* Text selection is needed in View mode (read/copy) and when a
                         text-markup tool is active (highlight/underline/… select text
                         to mark up). It must be OFF for Select/shape/ink tools, or it
@@ -7192,7 +7320,12 @@ export function Viewer({
           {!presenting && <RightRail items={railItems} documentId={documentId} redacting={redacting} viewEntries={viewEntries} />}
 
         </div>
-        {!presenting && phone && <QuickTools tools={quickTools} after={historyTools} phone phoneMore={phoneMore} />}
+        {!presenting && phoneStyleTool && (
+          <div className="cpdf__phonestyle" role="toolbar" aria-label={`${TOOLS.find((x) => x.id === phoneStyleTool)?.label ?? 'Tool'} colour`} data-testid="phone-style">
+            <QuickStyle documentId={documentId} toolId={phoneStyleTool} />
+          </div>
+        )}
+        {!presenting && phone && <QuickTools tools={phoneTools} after={historyTools} phone phoneMore={phoneMore} />}
         {ctxMenu && <ContextMenu menu={ctxMenu} onClose={closeCtx} />}
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {searchOpen && (

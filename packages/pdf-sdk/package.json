@@ -108,6 +108,10 @@
       "types": "./src/tools/layout.ts",
       "import": "./src/tools/layout.ts"
     },
+    "./tools/print": {
+      "types": "./src/tools/print.ts",
+      "import": "./src/tools/print.ts"
+    },
     "./tools/pages-mix": {
       "types": "./src/tools/pages-mix.ts",
       "import": "./src/tools/pages-mix.ts"
