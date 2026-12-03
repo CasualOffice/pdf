@@ -2062,6 +2062,64 @@ function PagePill({ documentId }: { documentId: string }) {
   return <div className="cpdf__pagepill" aria-label={`Page ${page} of ${total}`}>{page} / {total}</div>;
 }
 
+/** Ctrl/⌘ + wheel zoom, tamed: EmbedPDF scales by `1 - deltaY × 0.01` per
+ *  event, so one mouse-wheel notch (deltaY ≈ 100) doubles — or collapses to the
+ *  minimum. Trackpad pinches send small deltas and are fine. In the capture
+ *  phase (before the gesture listener on the viewport) a large delta is
+ *  swallowed and re-sent clamped to ±10 (≈ 10 % per notch). */
+const tamedWheel = new WeakSet<Event>();
+function useTamedCtrlWheel(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || tamedWheel.has(e)) return;
+      const target = e.target as Element | null;
+      if (!target?.closest?.('.cpdf__viewport')) return;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      if (Math.abs(dy) <= 10 && e.deltaMode === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const clamped = Math.sign(dy) * Math.min(10, Math.abs(dy));
+      const ev = new WheelEvent('wheel', {
+        deltaY: clamped, deltaMode: 0, ctrlKey: e.ctrlKey, metaKey: e.metaKey,
+        clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+        bubbles: true, cancelable: true,
+      });
+      tamedWheel.add(ev);
+      target.dispatchEvent(ev);
+    };
+    el.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => el.removeEventListener('wheel', onWheel, { capture: true });
+  }, [ref]);
+}
+
+/** Phone: a visible zoom control (pinch also works) — − · % · +. Tapping the
+ *  percentage goes back to fit width. */
+function PhoneZoom({ documentId }: { documentId: string }) {
+  const { state: zoom, provides: zoomApi } = useZoom(documentId);
+  const pct = Math.round((zoom?.currentZoomLevel ?? 1) * 100);
+  const fitW = zoom?.zoomLevel === ZoomMode.FitWidth;
+  return (
+    <div className="cpdf__phonezoom" role="group" aria-label="Zoom" data-testid="phone-zoom">
+      <button type="button" className="cpdf__phonezoom-btn" aria-label="Zoom out" onClick={() => zoomApi?.zoomOut()}>
+        <Icon name="zoom-out" size={18} />
+      </button>
+      <button
+        type="button"
+        className="cpdf__phonezoom-pct"
+        aria-label={fitW ? `Zoom level ${pct}%, fit to width` : `Zoom level ${pct}%. Tap to fit the page width`}
+        onClick={() => zoomApi?.requestZoom(ZoomMode.FitWidth)}
+      >
+        {pct}%
+      </button>
+      <button type="button" className="cpdf__phonezoom-btn" aria-label="Zoom in" onClick={() => zoomApi?.zoomIn()}>
+        <Icon name="zoom-in" size={18} />
+      </button>
+    </div>
+  );
+}
+
 /* ── Left panel: All tools ⇄ a tool's contextual panel ──────────────────────── */
 function AllToolsPanel({
   categories,
@@ -7270,6 +7328,8 @@ export function Viewer({
   const viewEntries = useViewEntries(documentId, scrollDir, setScrollDir);
   // ── Context menus ─────────────────────────────────────────────────────────
   const [ctxMenu, setCtxMenu] = useState<CtxMenuState | null>(null);
+  const zoomWrapRef = useRef<HTMLDivElement>(null);
+  useTamedCtrlWheel(zoomWrapRef);
   // Offset copy with a fresh id (same as ⌘D / paste).
   const cloneAnn = (obj: Parameters<NonNullable<typeof annoCap>["transformAnnotation"]>[0], dx: number, dy: number) => {
     const r = obj.rect;
@@ -7854,10 +7914,14 @@ export function Viewer({
             {suggestions.length > 0 && (
               <SuggestionsPanel suggestions={suggestions} onAccept={acceptSuggestion} onReject={rejectSuggestion} />
             )}
-          <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomwrap">
+          {/* Positioning frame for the floating canvas chrome. The pinch / Ctrl+wheel
+              gesture wrapper lives INSIDE <Viewport> (it takes its scroll container
+              from the viewport context — outside it no listeners attach). */}
+          <div className="cpdf__zoomwrap" ref={zoomWrapRef}>
             {/* Floats over the canvas beside the page, below any task bar. */}
             {!presenting && !phone && <QuickTools tools={quickTools} after={historyTools} />}
             {!presenting && phone && <PagePill documentId={documentId} />}
+            {!presenting && phone && <PhoneZoom documentId={documentId} />}
             {!presenting && <ReadAloudBar ra={readAloud} currentPage={Math.max(0, (currentPage ?? 1) - 1)} />}
             {!presenting && phone && (
               <button
@@ -7879,6 +7943,7 @@ export function Viewer({
               </button>
             )}
             <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll. Shift+F10 opens the context menu" onContextMenu={onViewportContextMenu} onKeyDown={onViewportKeyDown} {...longPress} onPointerMove={(e: React.PointerEvent) => { longPress.onPointerMove(e); hoverLink(e); }} onPointerLeave={hideLinkTip} onPointerDownCapture={(e: React.PointerEvent) => { hideLinkTip(); if (e.button === 2) e.stopPropagation(); }} onMouseDownCapture={(e: React.MouseEvent) => { if (e.button === 2) e.stopPropagation(); }}>
+              <ZoomGestureWrapper documentId={documentId} className="cpdf__zoomgesture">
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
@@ -7996,8 +8061,9 @@ export function Viewer({
                   </Rotate>
                 )}
               />
+              </ZoomGestureWrapper>
             </Viewport>
-          </ZoomGestureWrapper>
+          </div>
           </div>
           {!presenting && dock && (
             <aside className="cpdf__rightpanel" aria-label={DOCK_TITLE[dock]} data-panel={dock}>

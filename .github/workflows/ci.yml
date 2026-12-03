@@ -304,6 +304,7 @@ jobs:
             verify-links-bookmarks \
             verify-stamps-shapes \
             verify-phone-read-print \
+            verify-mobile-a11y \
             verify-guidance-fold \
             verify-tool-deeplinks \
             verify-site-a11y \
