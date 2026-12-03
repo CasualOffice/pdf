@@ -936,14 +936,19 @@ export function App() {
     }
     setBusyMsg(`Merging ${pdfs.length} PDFs…`);
     try {
-      const { mergePdfs, countPages } = await import('@casualoffice/pdf/merge');
+      const { mergePdfsWithNotes, countPages } = await import('@casualoffice/pdf/merge');
       let out: Uint8Array = new Uint8Array(await pdfs[0].arrayBuffer());
-      for (const f of pdfs.slice(1)) out = await mergePdfs(out, new Uint8Array(await f.arrayBuffer()));
+      const notes = new Set<string>();
+      for (const f of pdfs.slice(1)) {
+        const r = await mergePdfsWithNotes(out, new Uint8Array(await f.arrayBuffer()));
+        out = r.bytes;
+        r.notes.forEach((n) => notes.add(n));
+      }
       const pages = await countPages(out);
       const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
       openFromFile(new File([buffer], 'merged.pdf', { type: 'application/pdf' }));
       setDirty(true); // not saved anywhere yet
-      notify(`Merged ${pdfs.length} PDFs into one ${pages}-page document. Download to save it.`, { testId: 'merge-done' });
+      notify(`Merged ${pdfs.length} PDFs into one ${pages}-page document. Download to save it.${notes.size ? ` ${[...notes].join(' ')}` : ''}`, { testId: 'merge-done' });
     } catch {
       alert('Could not merge these PDFs. One of them may be damaged or password-protected — unlock it first.');
     } finally {
@@ -1000,16 +1005,17 @@ export function App() {
     }
     setBusyMsg('Inserting PDF…');
     try {
-      const { mergePdfs, countPages } = await import('@casualoffice/pdf/merge');
+      const { mergePdfsWithNotes, countPages } = await import('@casualoffice/pdf/merge');
       const before = api.current?.pageCount() || (await countPages(primaryBytes));
-      const merged = await mergePdfs(primaryBytes, secondaryBytes);
+      // Both files' forms, bookmarks, links, attachments… are kept (preserve.ts).
+      const { bytes: merged, notes } = await mergePdfsWithNotes(primaryBytes, secondaryBytes);
       const added = (await countPages(merged)) - before;
       // primaryBytes IS the live document (annotations + form values baked) →
       // version undo returns to exactly what the user had.
       const stepUrl = await onDocumentReplaced(merged, primaryBytes);
       // Land on the first inserted page (not wherever the user was reading).
       if (carryView.current) carryView.current.view = { ...carryView.current.view, page: before + 1, pageX: 0, pageY: 0, viewportX: 0, viewportY: 0 };
-      notify(`Inserted ${added} page${added === 1 ? '' : 's'} from “${file.name}” — now showing page ${before + 1}.`, {
+      notify(`Inserted ${added} page${added === 1 ? '' : 's'} from “${file.name}” — now showing page ${before + 1}.${notes.length ? ` ${notes.join(' ')}` : ''}`, {
         action: versionUndoAction(stepUrl),
       });
     } catch {

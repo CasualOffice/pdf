@@ -7,10 +7,13 @@
  *  - `parseRanges` turns "1-3, 5, 8-" into page ranges with plain-language errors.
  *  - `planSplit` turns a mode (ranges / every N / extract / each page) into a list
  *    of output files (name + 0-based page indices) — cheap, so the UI previews it live.
- *  - `splitPdf` builds those files with pdf-lib `copyPages` (lazy-imported). pdf-lib
- *    copies the page dictionary including inherited /Rotate, /MediaBox, /CropBox, so
- *    rotation and boxes survive. It loads the source ONCE, yields to the UI between
- *    files, reports progress and honours an AbortSignal.
+ *  - `splitPdf` builds those files with `assemblePdf` (preserve.ts): pages are copied
+ *    with inherited /Rotate, /MediaBox, /CropBox, AND the document-level structure
+ *    that belongs to the kept pages comes along — the form keeps working, bookmarks
+ *    and named destinations are remapped, tags/labels/attachments/layers/metadata
+ *    are kept (anything that can't be kept is reported in `notes`). It loads the
+ *    source ONCE, yields to the UI between files, reports progress and honours an
+ *    AbortSignal.
  *  - `zipFiles` packs several outputs into one ZIP (fflate, MIT; stored — PDF
  *    streams are already compressed, so deflating again costs time for ~no gain).
  */
@@ -139,6 +142,8 @@ export interface SplitOutput {
   name: string;
   bytes: Uint8Array;
   pageCount: number;
+  /** Plain-language notes on structure that couldn't be kept as-is. */
+  notes?: string[];
 }
 
 export interface SplitProgress {
@@ -169,7 +174,7 @@ const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
 export async function splitPdf(
   source: Uint8Array,
   plan: SplitFilePlan[],
-  opts: { signal?: AbortSignal; onProgress?: (p: SplitProgress) => void } = {},
+  opts: { signal?: AbortSignal; onProgress?: (p: SplitProgress) => void; attachments?: boolean } = {},
 ): Promise<SplitOutput[]> {
   const { signal, onProgress } = opts;
   const check = () => { if (signal?.aborted) throw new SplitAbortedError(); };
@@ -191,19 +196,14 @@ export async function splitPdf(
     const bad = f.pages.find((i) => i < 0 || i >= count);
     if (bad !== undefined) throw new SplitError(`Page ${bad + 1} doesn't exist — this PDF has ${pagesWord(count)}.`);
   }
-  const title = src.getTitle();
+  const { assembleBytes } = await import('./preserve.ts');
 
   const out: SplitOutput[] = [];
   onProgress?.({ done: 0, total: plan.length });
   for (const f of plan) {
     check();
-    const doc = await PDFDocument.create({ updateMetadata: false });
-    const pages = await doc.copyPages(src, f.pages);
-    for (const p of pages) doc.addPage(p);
-    if (title) doc.setTitle(title);
-    doc.setProducer('Casual PDF');
-    const bytes = await doc.save({ useObjectStreams: true });
-    out.push({ name: f.name, bytes, pageCount: pages.length });
+    const r = await assembleBytes([src], f.pages.map((page) => ({ source: 0, page })), { attachments: opts.attachments });
+    out.push({ name: f.name, bytes: r.bytes, pageCount: r.pageCount, notes: r.notes });
     onProgress?.({ done: out.length, total: plan.length });
     await yieldToUi();
   }

@@ -4,7 +4,7 @@
 import { useId, useRef, useState } from 'react';
 import { loadPdf } from '@casualoffice/pdf/tools/pageedit-util';
 import type { ToolDef, ToolPanelProps } from './types';
-import { ErrorBox, ResultBox, useDocumentBytes } from './pageedit-ui';
+import { ErrorBox, ResultBox, StructureNotes, useDocumentBytes } from './pageedit-ui';
 import { CancellableProgress, plural, useToolRun } from './run-ui';
 
 /**
@@ -26,7 +26,7 @@ function AlternateMixPanel({ ctx, signal, setBusy }: ToolPanelProps) {
   const [takeA, setTakeA] = useState('1');
   const [takeB, setTakeB] = useState('1');
   const fileRef = useRef<HTMLInputElement>(null);
-  const run = useToolRun<{ bytes: Uint8Array; pageCount: number; fromA: number; fromB: number }>(signal, setBusy, 'The pages couldn’t be mixed.');
+  const run = useToolRun<{ bytes: Uint8Array; pageCount: number; fromA: number; fromB: number; notes?: string[] }>(signal, setBusy, 'The pages couldn’t be mixed.');
 
   const pickOther = async (f: File | undefined) => {
     setOtherError(null);
@@ -63,6 +63,7 @@ function AlternateMixPanel({ ctx, signal, setBusy }: ToolPanelProps) {
       <div className="tool-panel">
         <ResultBox ctx={ctx} bytes={r.bytes} fileName={`${ctx.baseName}-mixed.pdf`} onReset={run.reset}>
           <span data-testid="mix-result">Mixed {plural(r.fromA, 'page')} from {aLabel.toLowerCase()} with {plural(r.fromB, 'page')} from {source === 'duplex' ? 'the backs' : bLabel} — {plural(r.pageCount, 'page')} in all.</span>
+          <StructureNotes notes={r.notes} />
         </ResultBox>
       </div>
     );

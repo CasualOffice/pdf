@@ -4025,20 +4025,20 @@ function useLongPress(open: (x: number, y: number, target: EventTarget | null) =
 }
 
 /** Bytes for an ordered page subset, with extra rotation applied on top of each
- *  page's own /Rotate (Organize + the thumbnail context menu). */
-async function buildPageSet(engine: NonNullable<MergeEngine>, documentId: string, list: { src: number; rot: number }[]): Promise<Uint8Array> {
-  const file = await engine.mergePages([{ docId: documentId, pageIndices: list.map((it) => it.src) }]).toPromise();
-  let bytes: Uint8Array = new Uint8Array(file.content);
-  if (list.some((it) => it.rot)) {
-    const { PDFDocument, degrees } = await import('pdf-lib');
-    const pdf = await PDFDocument.load(bytes);
-    pdf.getPages().forEach((pg, i) => {
-      const r = list[i].rot;
-      if (r) pg.setRotation(degrees((pg.getRotation().angle + r) % 360));
-    });
-    bytes = await pdf.save();
-  }
-  return bytes;
+ *  page's own /Rotate (Organize + the thumbnail context menu). Built from the
+ *  current document (annotations + form values included) with `assemblePdf`, so
+ *  the form, bookmarks, named destinations, page labels, attachments, layers,
+ *  tags and metadata survive — the old engine `mergePages` (PDFium
+ *  FPDF_ImportPages into a NEW document) kept only the pages (FUN-27). */
+type SaveAsCopy = () => { toPromise: () => Promise<ArrayBuffer | undefined | null> };
+async function buildPageSet(saveAsCopy: SaveAsCopy, list: { src: number; rot: number }[]): Promise<Uint8Array> {
+  const ab = await saveAsCopy().toPromise();
+  if (!ab) throw new Error('The document could not be read.');
+  const { PDFDocument } = await import('pdf-lib');
+  const { assembleBytes } = await import('../tools/preserve.ts');
+  const src = await PDFDocument.load(new Uint8Array(ab), { updateMetadata: false, ignoreEncryption: true });
+  const r = await assembleBytes([src], list.map((it) => ({ source: 0, page: it.src, rotate: it.rot })));
+  return r.bytes;
 }
 
 type MergeEngine = {
@@ -4046,14 +4046,12 @@ type MergeEngine = {
 } | null | undefined;
 function OrganizeOverlay({
   documentId,
-  engine,
   totalPages,
   onClose,
   onApplied,
   onDocumentReplaced,
 }: {
   documentId: string;
-  engine: MergeEngine;
   totalPages: number;
   onClose: () => void;
   onApplied?: () => void;
@@ -4065,6 +4063,7 @@ function OrganizeOverlay({
   // written until Apply.
   type Item = { src: number; rot: 0 | 90 | 180 | 270 };
   const { provides: docCap } = useDocumentManagerCapability();
+  const { provides: exportCap } = useExportCapability();
   const [items, setItems] = useState<Item[]>(() => Array.from({ length: totalPages }, (_, i) => ({ src: i, rot: 0 })));
   const [sel, setSel] = useState<Set<number>>(new Set()); // selected by src index
   const [anchor, setAnchor] = useState<number | null>(null); // position for ⇧-range
@@ -4127,11 +4126,11 @@ function OrganizeOverlay({
   // Bytes for an ordered subset, with per-page rotation applied on top of the
   // page's own /Rotate.
   const build = async (list: Item[]): Promise<Uint8Array> => {
-    if (!engine) throw new Error('engine not ready');
-    return buildPageSet(engine, documentId, list);
+    if (!exportCap) throw new Error('export not ready');
+    return buildPageSet(() => exportCap.saveAsCopy(), list);
   };
   const apply = async () => {
-    if (!engine || !docCap || !items.length) return;
+    if (!exportCap || !docCap || !items.length) return;
     setBusy(true);
     setStatus(null);
     try {
@@ -5809,13 +5808,19 @@ export function Viewer({
     setRedacting(true);
   };
   const SCALE = 2; // render scale for flattened pages (2× for crisp output)
-  // Redaction = rasterize-and-flatten (the secure default; immune to the
-  // de-redaction attacks that defeat surgical text removal — see the research
-  // note in docs). Each marked page is rendered at 2× in its NATIVE orientation,
-  // opaque black boxes are painted over the marks, and the page is rebuilt
-  // PRESERVING its MediaBox/CropBox/Rotate (buildRedactedPdf). Untouched pages
-  // are copied verbatim (keeping their text). The surgical wasm path is shelved
-  // until it's a fail-closed interpreter (it under-redacts on XObjects/Type3).
+  // Redaction (audit SEC-1, fail-closed at every step):
+  //   1. scrub what isn't page content — annotations + popups under a mark, the
+  //      whole form field behind any widget under a mark, and the redacted words
+  //      wherever they also appear (metadata, bookmarks, comment text, links);
+  //   2. remove the content: "Remove text" = char-level surgical removal in the
+  //      Rust core, which flags pages it can't clear (an image / drawing under a
+  //      mark, an undecodable font, a shared XObject) → those pages are
+  //      flattened; "Flatten" = every marked page becomes an image;
+  //   3. INDEPENDENT re-check with PDFium: any text, annotation or image still
+  //      intersecting a mark → flatten that page and check again; a page that
+  //      still leaks aborts the whole redaction (nothing is changed).
+  // Flattening replaces only that page's content (buildRedactedPdf, in place) so
+  // bookmarks, forms elsewhere, attachments and metadata survive (BUG-5).
   const applyRedactions = async () => {
     setConfirmRedact(false);
     if (!renderCap || !docCap || !exportCap || !redactions.length) return;
@@ -5826,47 +5831,66 @@ export function Viewer({
       if (!ab) throw new Error('Could not read the document.');
       const srcBytes = new Uint8Array(ab);
       const pageIndices = [...new Set(redactions.map((r) => r.pageIndex))];
+      const [{ nativeUserRects, scrubUnderMarks, buildRedactedPdf }, { findRedactionLeaks, textUnderMarks }, { ensurePdfium }] = await Promise.all([
+        import('../redact'),
+        import('../redact-check'),
+        import('../textedit-pdfium'),
+      ]);
+      const pdfium = (await ensurePdfium()) as unknown as import('../redact-check').CheckPdfium;
+      const userRects = await nativeUserRects(srcBytes, redactions);
+      // 1. scrub annotations / fields / the same words elsewhere.
+      const terms = textUnderMarks(pdfium, srcBytes, userRects);
+      const scrubbed = (await scrubUnderMarks(srcBytes, userRects, terms)).bytes;
+
       // Render + flatten the given pages (secure image) from the current viewer
-      // document, painting the black boxes. Shared by 'flatten' mode and the
-      // 'text'-mode fallback for pages surgical couldn't cleanly clear.
+      // document WITHOUT annotations (the surviving ones stay live on top), and
+      // paint the black boxes.
+      const flattened = new Set<number>();
       const flattenPages = async (base: Uint8Array, pages: number[]): Promise<Uint8Array> => {
         const scope = renderCap.forDocument(documentId);
-        const flattened: { pageIndex: number; png: Uint8Array }[] = [];
+        const imgs: { pageIndex: number; png: Uint8Array }[] = [];
         for (const pi of pages) {
-          const blob = await scope.renderPage({ pageIndex: pi, options: { scaleFactor: SCALE, withAnnotations: true } }).toPromise();
+          const blob = await scope.renderPage({ pageIndex: pi, options: { scaleFactor: SCALE, withAnnotations: false } }).toPromise();
           if (!blob) throw new Error(`Couldn't render page ${pi + 1} for redaction.`);
-          flattened.push({ pageIndex: pi, png: await flattenPage(blob, redactions.filter((r) => r.pageIndex === pi)) });
+          imgs.push({ pageIndex: pi, png: await flattenPage(blob, redactions.filter((r) => r.pageIndex === pi)) });
+          flattened.add(pi);
         }
-        const { buildRedactedPdf } = await import('../redact');
-        return buildRedactedPdf(base, flattened);
+        return buildRedactedPdf(base, imgs);
       };
 
+      // 2. remove the content.
       let out: Uint8Array;
       if (redactMode === 'text') {
-        // CHAR-LEVEL surgical via the Rust core (lopdf, wasm): removes ONLY the
-        // glyphs under each mark at the byte level (position-preserving, whole
-        // removed runs collapsed to one advance so per-glyph widths don't leak),
-        // handles simple + Type0/Identity-CID fonts, and paints the black boxes —
-        // the rest of the page stays selectable text. Then VERIFY each page and
-        // flatten any the core couldn't fully clear (exotic CMaps) so nothing leaks.
         const { redactSurgical } = await import('../redact-core');
         let surgical: Awaited<ReturnType<typeof redactSurgical>> | null = null;
         try {
-          surgical = await redactSurgical(srcBytes, redactions);
+          surgical = await redactSurgical(scrubbed, redactions);
         } catch {
-          surgical = null; // core couldn't process → whole fallback below
+          surgical = null; // core couldn't process → flatten every marked page
         }
         if (!surgical) {
-          out = await flattenPages(srcBytes, pageIndices);
+          out = await flattenPages(scrubbed, pageIndices);
         } else {
-          // The core self-reports the pages it couldn't remove confidently (a
-          // font/CMap it can't decode, or a Form XObject it doesn't descend into);
-          // flatten exactly those so nothing leaks, keep the rest as real text.
           const bad = surgical.lowConfidencePages.filter((pi) => pageIndices.includes(pi));
           out = bad.length ? await flattenPages(surgical.bytes, bad) : surgical.bytes;
         }
       } else {
-        out = await flattenPages(srcBytes, pageIndices);
+        out = await flattenPages(scrubbed, pageIndices);
+      }
+
+      // 3. independent re-check (PDFium); flatten what still leaks, then re-check.
+      for (let round = 0; ; round++) {
+        const leaks = findRedactionLeaks(pdfium, out, userRects, { skipImagesOn: flattened });
+        if (!leaks.length) break;
+        const again = [...new Set(leaks.map((l) => l.pageIndex))].filter((pi) => !flattened.has(pi));
+        if (round > 0 || !again.length) {
+          console.warn('[redact] verification failed', leaks);
+          throw new Error(
+            `The redaction could not be verified on page ${leaks[0].pageIndex + 1} (${leaks[0].kind} still under a mark). Nothing was changed.`,
+          );
+        }
+        console.info('[redact] re-check found content under a mark → flattening', leaks, JSON.stringify(userRects));
+        out = await flattenPages(out, again);
       }
       // Swap the document IN PLACE (same engine, viewer stays mounted, view kept):
       // the current pages stay on screen under the progress overlay until the
@@ -6084,7 +6108,9 @@ export function Viewer({
         // canvas, and rebuild the page as an image (reusing the redaction flatten)
         // — the original glyphs are rasterized away, not merely covered.
         const { renderPageImage } = await import('../textedit-pdfium');
-        const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width * SCALE, { withAnnotations: true });
+        // Without annotations: the page is replaced in place and its annotations
+        // stay live on top (BUG-5), so baking them into the image would double them.
+        const blob = await renderPageImage(editBytesRef.current, pageIndex, size.width * SCALE, { withAnnotations: false });
         const pad = Math.max(0.5, run.fontSizePt * 0.06);
         const png = await flattenPageWithOverlay(blob, {
           x: (run.left - pad) / size.width,
@@ -7599,11 +7625,11 @@ export function Viewer({
   };
   // Page operations from a thumbnail (write mode; reload in place).
   const pageOp = async (kind: 'rotate' | 'delete' | 'extract', pageIndex: number) => {
-    if (!engine) return;
+    if (!exportCap) return;
     const all = Array.from({ length: totalPages }, (_, i) => ({ src: i, rot: 0 }));
     try {
       if (kind === 'extract') {
-        const bytes = await buildPageSet(engine, documentId, [{ src: pageIndex, rot: 0 }]);
+        const bytes = await buildPageSet(() => exportCap.saveAsCopy(), [{ src: pageIndex, rot: 0 }]);
         const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
         const a = document.createElement('a');
         a.href = url;
@@ -7615,7 +7641,7 @@ export function Viewer({
       }
       ensureWrite();
       const list = kind === 'rotate' ? all.map((p) => (p.src === pageIndex ? { ...p, rot: 90 } : p)) : all.filter((p) => p.src !== pageIndex);
-      const bytes = await buildPageSet(engine, documentId, list);
+      const bytes = await buildPageSet(() => exportCap.saveAsCopy(), list);
       if (onDocumentReplaced) onDocumentReplaced(bytes);
       else await docCap?.openDocumentBuffer({ buffer: bytes.buffer as ArrayBuffer, name: 'organized.pdf', autoActivate: true }).toPromise();
       onEdited?.();
@@ -8266,7 +8292,7 @@ export function Viewer({
           </ConfirmDialog>
         )}
         {organizing && (
-          <OrganizeOverlay documentId={documentId} engine={engine} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
+          <OrganizeOverlay documentId={documentId} totalPages={totalPages} onClose={() => setOrganizing(false)} onApplied={onEdited} onDocumentReplaced={onDocumentReplaced} />
         )}
         {signing && <SignatureModal documentId={documentId} owner={identity?.name ?? ''} onClose={() => setSigning(false)} />}
         <input

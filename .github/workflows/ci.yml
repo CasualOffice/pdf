@@ -257,6 +257,7 @@ jobs:
             verify-redact-split \
             verify-redact-xobject \
             verify-redact-selection \
+            verify-redact-leaks \
             verify-redact-geom \
             verify-textedit-overlay-bake \
             verify-textedit-overlay \
@@ -270,6 +271,7 @@ jobs:
             verify-overlays \
             verify-feedback \
             verify-data-safety \
+            verify-reliability \
             verify-undo-safety \
             verify-undo-continuity \
             verify-search-after-textedit \

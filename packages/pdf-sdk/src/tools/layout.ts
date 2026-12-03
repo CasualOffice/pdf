@@ -111,7 +111,7 @@ export function placeInCell(w: number, h: number, rotation: number, cell: Cell, 
 
 interface SourcePage { w: number; h: number; rotation: number; embedded: PDFEmbeddedPage }
 
-async function prepareSource(src: Uint8Array): Promise<{ out: PDFDocument; pages: SourcePage[] }> {
+async function prepareSource(src: Uint8Array): Promise<{ out: PDFDocument; pages: SourcePage[]; doc: PDFDocument }> {
   // Draw comments + filled form values into the content first so they survive.
   let flat = src;
   try {
@@ -125,11 +125,9 @@ async function prepareSource(src: Uint8Array): Promise<{ out: PDFDocument; pages
   if (!srcPages.length) throw new Error('This PDF has no pages.');
   const boxes = srcPages.map((p) => { const c = p.getCropBox(); return { left: c.x, bottom: c.y, right: c.x + c.width, top: c.y + c.height }; });
   const embedded = await out.embedPages(srcPages, boxes);
-  const title = doc.getTitle();
-  if (title) out.setTitle(title);
-  out.setProducer('Casual PDF');
   return {
     out,
+    doc,
     pages: srcPages.map((p, i) => ({ w: p.getCropBox().width, h: p.getCropBox().height, rotation: p.getRotation().angle, embedded: embedded[i]! })),
   };
 }
@@ -160,9 +158,9 @@ export interface NupOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-export async function nUp(src: Uint8Array, o: NupOptions): Promise<{ bytes: Uint8Array; sheets: number; pages: number }> {
+export async function nUp(src: Uint8Array, o: NupOptions): Promise<{ bytes: Uint8Array; sheets: number; pages: number; notes: string[] }> {
   const { rgb, degrees } = await import('pdf-lib');
-  const { out, pages } = await prepareSource(src);
+  const { out, pages, doc } = await prepareSource(src);
   const { cols, rows, landscape } = nupGrid(o.perSheet);
   const { W, H } = sheetFor(o.paper, pages[0]!, landscape);
   const cells = nupCells(W, H, cols, rows, o.order ?? 'across', o.margin ?? 18, o.gap ?? 9);
@@ -180,7 +178,10 @@ export async function nUp(src: Uint8Array, o: NupOptions): Promise<{ bytes: Uint
     o.onProgress?.(s + 1, sheets);
     if (s % 8 === 7) await yieldToUi();
   }
-  return { bytes: await out.save({ useObjectStreams: true }), sheets, pages: pages.length };
+  // Bookmarks (→ the sheet), attachments, layers, /Lang, metadata (preserve.ts).
+  const { carryToImposed } = await import('./preserve.ts');
+  const notes = await carryToImposed(out, doc, pages.map((_, i) => Math.floor(i / o.perSheet)));
+  return { bytes: await out.save({ useObjectStreams: true }), sheets, pages: pages.length, notes };
 }
 
 // ─── Booklet ────────────────────────────────────────────────────────────────
@@ -212,9 +213,9 @@ export interface BookletOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-export async function booklet(src: Uint8Array, o: BookletOptions = {}): Promise<{ bytes: Uint8Array; sides: number; blanks: number }> {
+export async function booklet(src: Uint8Array, o: BookletOptions = {}): Promise<{ bytes: Uint8Array; sides: number; blanks: number; notes: string[] }> {
   const { degrees } = await import('pdf-lib');
-  const { out, pages } = await prepareSource(src);
+  const { out, pages, doc } = await prepareSource(src);
   const order = bookletOrder(pages.length, o.rtl);
   let W: number, H: number;
   if (o.paper && PAPER[o.paper]) ({ W, H } = sheetFor(o.paper, pages[0]!, true));
@@ -232,7 +233,11 @@ export async function booklet(src: Uint8Array, o: BookletOptions = {}): Promise<
     o.onProgress?.(i + 1, order.length);
   });
   const blanks = order.length * 2 - pages.length;
-  return { bytes: await out.save({ useObjectStreams: true }), sides: order.length, blanks };
+  const sheetOf: (number | null)[] = pages.map(() => null);
+  order.forEach(([l, r], i) => { for (const idx of [l, r]) if (idx != null) sheetOf[idx] = i; });
+  const { carryToImposed } = await import('./preserve.ts');
+  const notes = await carryToImposed(out, doc, sheetOf);
+  return { bytes: await out.save({ useObjectStreams: true }), sides: order.length, blanks, notes };
 }
 
 // ─── Resize ─────────────────────────────────────────────────────────────────
