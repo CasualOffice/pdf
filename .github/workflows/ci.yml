@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # main: let the running check finish (only the newest waiting run is kept),
+  # so red is visible even while many fixes land. Branches/PRs: newest wins.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -268,6 +270,9 @@ jobs:
             verify-view-state \
             verify-overlays \
             verify-feedback \
+            verify-data-safety \
+            verify-undo-safety \
+            verify-undo-continuity \
             verify-search-after-textedit \
             verify-merge \
             verify-organize \
@@ -303,6 +308,7 @@ jobs:
             verify-links-bookmarks \
             verify-stamps-shapes \
             verify-phone-read-print \
+            verify-mobile-a11y \
             verify-guidance-fold \
             verify-tool-deeplinks \
             verify-site-a11y \

@@ -130,7 +130,7 @@ export const TOOL_PAGES: ToolPage[] = [
     ],
     limits: [
       'Comments sync between people only in a co-editing session, which needs a collaboration server.',
-      'Highlighting a scanned page needs its text recognised first (OCR PDF).',
+      'Highlighting a scanned page needs its text recognized first (OCR PDF).',
     ],
     faq: [
       { q: 'Can other PDF readers see my annotations?', a: 'Yes. Casual PDF writes standard PDF annotations, so Acrobat, Preview, Chrome and other readers show them, and they can still be edited.' },
@@ -222,16 +222,16 @@ export const TOOL_PAGES: ToolPage[] = [
     description: 'Stamp DRAFT or CONFIDENTIAL across every page, add headers and footers, or Bates-number a set of documents. Free, in your browser, no upload.',
     card: 'Text watermarks, headers, footers and Bates numbers.',
     pitch:
-      'Put a diagonal text watermark like DRAFT or CONFIDENTIAL on every page, with your choice of opacity, angle, size and colour. The same dialog adds headers and footers with page and date variables, and Bates numbers for legal document sets. It runs on your device.',
+      'Put a diagonal text watermark like DRAFT or CONFIDENTIAL on every page, with your choice of opacity, angle, size and color. The same dialog adds headers and footers with page and date variables, and Bates numbers for legal document sets. It runs on your device.',
     howTo: 'add a watermark to a PDF',
     steps: [
       ['Open your PDF', 'The Watermark & numbering dialog opens as soon as the file is ready.'],
-      ['Set the watermark', 'Type the text and choose opacity, rotation, size and colour, or switch to Header & footer or Bates.'],
+      ['Set the watermark', 'Type the text and choose opacity, rotation, size and color, or switch to Header & footer or Bates.'],
       ['Apply and download', 'Apply it to every page, check the result and download. Undo removes it.'],
     ],
     can: [
-      'Text watermark with opacity, rotation, size and colour',
-      'Headers and footers in left, centre and right slots, with {page}, {pages} and {date}',
+      'Text watermark with opacity, rotation, size and color',
+      'Headers and footers in left, center and right slots, with {page}, {pages} and {date}',
       'Bates numbering with prefix, digits and position',
       'Skip the first page for headers and footers; correct placement on rotated pages',
     ],
@@ -261,7 +261,7 @@ export const TOOL_PAGES: ToolPage[] = [
       'Add page numbers to a PDF with the position, format and font you want. Use “Page 1 of 9” style formats or your own text, start after a cover page, number only a range, and mirror left and right for printed books. Nothing leaves your device.',
     howTo: 'add page numbers to a PDF',
     steps: [
-      ['Open your PDF', 'The Page numbers tool opens with a sensible default: bottom centre.'],
+      ['Open your PDF', 'The Page numbers tool opens with a sensible default: bottom center.'],
       ['Choose position and format', 'Pick one of nine positions, a format, the font and size, and which pages to number.'],
       ['Apply and download', 'Check the preview, apply, and download the numbered PDF.'],
     ],
@@ -549,7 +549,7 @@ export const TOOL_PAGES: ToolPage[] = [
     can: ['Word-level text differences, page by page', 'Visual overlay that boxes changed areas', 'Find the pages that look different', 'Works with password-protected files you can open'],
     limits: ['Text comparison needs selectable text: for scans, use the visual overlay or run OCR PDF first.', 'Very different versions are compared page by page, by page number.'],
     faq: [
-      { q: 'Can it compare scanned PDFs?', a: 'Yes, with the visual overlay. For a word-level comparison, recognise the text first with OCR PDF.' },
+      { q: 'Can it compare scanned PDFs?', a: 'Yes, with the visual overlay. For a word-level comparison, recognize the text first with OCR PDF.' },
       { q: 'Are my files uploaded?', a: 'No. Both PDFs are compared on your device; nothing is sent to a server.' },
       { q: 'Is it free?', a: 'Yes. Text and visual comparison are both free, with no account and no page limit.' },
     ],
@@ -899,15 +899,15 @@ export const TOOL_PAGES: ToolPage[] = [
     description: 'Recognise the text in a scanned PDF on your device and add an invisible text layer, so you can search, select and copy. Free OCR, no upload.',
     card: 'Make scanned PDFs searchable and selectable.',
     pitch:
-      'A scanned PDF is just pictures of pages: you can’t search it or copy a sentence. Casual PDF recognises the text with PaddleOCR running on your device and adds an invisible text layer, so the pages look exactly the same but search, selection, copy, screen readers and Ask AI all work. The editor even notices a scan when you open it and offers to do this.',
+      'A scanned PDF is just pictures of pages: you can’t search it or copy a sentence. Casual PDF recognizes the text with PaddleOCR running on your device and adds an invisible text layer, so the pages look exactly the same but search, selection, copy, screen readers and Ask AI all work. The editor even notices a scan when you open it and offers to do this.',
     howTo: 'make a scanned PDF searchable',
     steps: [
       ['Open the scanned PDF', 'Text recognition starts as soon as the file is ready.'],
-      ['Let it recognise the text', 'The first time, the recognition model downloads (about 21 MB) and is cached. Progress shows page by page; Cancel stops it.'],
+      ['Let it recognize the text', 'The first time, the recognition model downloads (about 21 MB) and is cached. Progress shows page by page; Cancel stops it.'],
       ['Search and download', 'Search, select and copy the text, then download the searchable PDF.'],
     ],
     can: ['On-device OCR (PaddleOCR PP-OCRv5, multilingual)', 'Invisible text layer: pages look identical', 'Search, select, copy and screen-reader access', 'Detects scanned documents automatically'],
-    limits: ['Accuracy depends on scan quality; handwriting is not reliably recognised.', 'OCR rewrites the file, so an existing digital signature becomes invalid.', 'Text layout is line by line; tables are not rebuilt as tables.'],
+    limits: ['Accuracy depends on scan quality; handwriting is not reliably recognized.', 'OCR rewrites the file, so an existing digital signature becomes invalid.', 'Text layout is line by line; tables are not rebuilt as tables.'],
     faq: [
       { q: 'Is the OCR done on a server?', a: 'No. Recognition runs in a background worker on your device. Only the model files are downloaded, once.' },
       { q: 'Which languages does it read?', a: 'The multilingual PP-OCRv5 model reads Latin-script languages and Chinese, among others. Accuracy varies with the script and scan quality.' },
@@ -1111,7 +1111,7 @@ export const TOOL_PAGES: ToolPage[] = [
     description: 'Make a PDF/A-1b, 2b or 3b copy for long-term archiving with LibreOffice in the desktop app or on your own converter. No third-party upload.',
     card: 'PDF/A-1b, 2b or 3b for long-term archiving.',
     pitch:
-      'Archives, courts and public bodies often ask for PDF/A: a PDF that embeds its fonts and colour profiles so it opens the same in decades. Casual PDF makes a PDF/A-1b, 2b or 3b copy with LibreOffice in the desktop app, or on a conversion server you host, which can also check the result with veraPDF.',
+      'Archives, courts and public bodies often ask for PDF/A: a PDF that embeds its fonts and color profiles so it opens the same in decades. Casual PDF makes a PDF/A-1b, 2b or 3b copy with LibreOffice in the desktop app, or on a conversion server you host, which can also check the result with veraPDF.',
     howTo: 'convert a PDF to PDF/A',
     steps: [
       ['Open your PDF', 'In the desktop app, or a web editor connected to your own conversion server.'],

@@ -132,8 +132,12 @@ export interface CasualPdfApi {
   getCommands(): EditorCommand[];
   /** Run an editor command by id. False when unknown or disabled. */
   runCommand(id: string): boolean;
-  /** Download with an explicit file name (defaults to the export plugin's). */
-  download(fileName?: string): void;
+  /** Download with an explicit file name (defaults to `document.pdf`). Threaded
+   *  comments are written into the file as PDF comments and pending (unaccepted)
+   *  suggestions are left out. Resolves true once the file was handed to the
+   *  browser; rejects if the export failed — the caller must keep its
+   *  unsaved-changes state then. */
+  download(fileName?: string): Promise<boolean>;
   /** Open the visible signature flow: draw/type a signature, then click a page
    *  to place it. The host should switch to edit mode before calling this. */
   openSignature(): void;
@@ -141,8 +145,15 @@ export interface CasualPdfApi {
   hasVisibleSignature(): boolean;
   /** Current document bytes (annotations/signatures baked in) for the host to
    *  post-process — e.g. apply a certified digital signature. Null if export
-   *  isn't ready. */
-  getBytes(): Promise<Uint8Array | null>;
+   *  isn't ready. `comments: true` also writes the threaded comments into the
+   *  bytes (as PDF comments — for a file that leaves the editor, e.g. a recovery
+   *  snapshot); `dropSuggestions: true` leaves pending suggestions out. */
+  getBytes(opts?: { comments?: boolean; dropSuggestions?: boolean }): Promise<Uint8Array | null>;
+  /** Name of the tool session that currently owns undo (Prepare a form, Edit
+   *  text, unapplied redaction marks…), or null. While one is open, a host's
+   *  ⌘Z must not fall through to a document-version undo — that would remount
+   *  the viewer and throw the session's unsaved state away. */
+  undoOwner(): string | null;
   /** The user's current view (zoom, position, rotation, spread, scroll
    *  direction, open panels). A host that remounts the viewer with new bytes
    *  (version undo, merged/replaced document) passes it back as
@@ -167,19 +178,23 @@ export interface CasualPdfApi {
   extractAllText(): Promise<PageText[]>;
   /** Highlight text regions on a page (AI citation source-span highlighting).
    *  `rects` are PDF user-space bounds (bottom-left), as returned by
-   *  {@link extractText}. Adds a highlight annotation and scrolls to the page. */
-  highlightRegion(pageIndex: number, rects: { left: number; bottom: number; right: number; top: number }[]): void;
+   *  {@link extractText}. Adds a highlight annotation and scrolls to the page.
+   *  Returns false when it only showed the page (View mode / read-only role —
+   *  a highlight would change the document). */
+  highlightRegion(pageIndex: number, rects: { left: number; bottom: number; right: number; top: number }[]): boolean | void;
   /** Add redaction MARKS on a page (AI PII redaction). `rects` are fractional
    *  top-left `{x,y,w,h}`, as returned by {@link extractText} run `frac`. This
    *  only proposes marks and enters redaction review — it NEVER removes content;
-   *  the user must confirm Apply. */
-  addRedactionMarks(pageIndex: number, rects: { x: number; y: number; w: number; h: number }[]): void;
+   *  the user must confirm Apply. False when refused (read-only role). */
+  addRedactionMarks(pageIndex: number, rects: { x: number; y: number; w: number; h: number }[]): boolean | void;
   /** List the document's AcroForm fields (name, type, value, options). Empty
    *  array if there is no form or export isn't ready. */
   listFormFields(): Promise<FormFieldInfo[]>;
-  /** Fill AcroForm fields by name and reload the viewer with the filled bytes.
-   *  Returns which fields were filled vs skipped. */
-  fillForm(values: FillValue[]): Promise<{ filled: string[]; skipped: string[] }>;
+  /** Fill AcroForm fields by name and reload the viewer with the filled bytes —
+   *  only after the user approves the field → value list in a confirmation
+   *  dialog. Refused (`refused` = why) in View mode or for a read-only role;
+   *  `declined` when the user said no. Returns which fields were filled vs skipped. */
+  fillForm(values: FillValue[]): Promise<{ filled: string[]; skipped: string[]; declined?: boolean; refused?: string }>;
   /** Optional embedder for semantic (dense) retrieval — supplied by the runtime
    *  (desktop llama.cpp worker / collab server), NOT bundled in the client. When
    *  absent, `search_document` uses BM25 alone; when present, BM25 + dense fused
@@ -225,6 +240,11 @@ export interface CasualPdfProps {
   initialViewState?: Partial<ViewState>;
   /** PDF source URL. (Byte-array sources land in Phase 1.) */
   src: string;
+  /** Identity of the editing session — keep it the same while the same document
+   *  is being edited (version swaps, remounts) and change it when a different
+   *  file is opened. Solo threaded comments are kept per session, so they
+   *  survive in-place reloads and remounts. Defaults to one per mount. */
+  sessionId?: string;
   /** Interaction mode. Defaults to `view`. */
   mode?: Mode;
   /** Called when the user changes mode via the toolbar's mode dropdown. When
@@ -252,7 +272,7 @@ export interface CasualPdfProps {
    * skips that step. Text-edit commits use `openDocumentBuffer` internally for a
    * seamless editing experience; `onDocumentReplaced` fires once on tool deactivation.
    */
-  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array) => void;
+  onDocumentReplaced?: (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => void;
   /**
    * Fired when the editor has ALREADY loaded new bytes in place (e.g. leaving
    * text editing) — record them (history, autosave, dirty) but do NOT reload the
@@ -263,8 +283,14 @@ export interface CasualPdfProps {
    * with the user's annotations and typed form values baked in. A host that keeps
    * version undo should store it (not its own last src, which predates those
    * edits) so undo never wipes work. Absent when the editor has nothing newer.
+   *
+   * `earlier` (both callbacks, optional): the states BEFORE `previous`, oldest
+   * first — one per annotation step the swap would otherwise make unreachable
+   * (leaving text editing reloads the document, which drops its annotation
+   * history). Push them, then `previous`, so ⌘Z continues one step at a time
+   * through the annotations made before the text edit.
    */
-  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array) => void;
+  onDocumentUpdated?: (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => void;
   /** Called when the undo button or Ctrl+Z is triggered from within the viewer
    *  chrome. Lets the host inject two-level undo (annotation-history first, then
    *  document-version undo). When omitted, the rail button calls annotation undo. */

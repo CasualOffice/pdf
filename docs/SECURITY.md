@@ -74,7 +74,7 @@ GitHub Pages can't send headers, so the policy is a `<meta>` tag in
 `apps/web/index.html`. That also means `frame-ancestors` can't be enforced.
 
 ```text
-default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:;
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:;
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
 img-src 'self' data: blob:; font-src 'self' data: blob: https://cdn.jsdelivr.net https://fonts.gstatic.com;
 connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co wss: ws://localhost:* ws://127.0.0.1:*;
@@ -83,7 +83,10 @@ media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-ur
 
 The policy allows no inline or eval script. `'wasm-unsafe-eval'` is needed for
 PDFium, the Rust core and onnxruntime. `blob:` workers are for EmbedPDF's engine
-worker. The network hosts are jsdelivr (fonts), Hugging Face and its CDN
+worker. `https://static.cloudflareinsights.com` is the Cloudflare Web Analytics beacon
+that Cloudflare (which proxies pdf.casualoffice.org) injects at the edge; without it every
+editor load logged a CSP violation. It counts page views without cookies and adds no new
+party, since Cloudflare already serves the page. The network hosts are jsdelivr (fonts), Hugging Face and its CDN
 redirects (OCR models), Google Fonts (design-system CSS), and the collab
 WebSocket. `'unsafe-inline'` styles remain because libraries inject `<style>`
 tags.
