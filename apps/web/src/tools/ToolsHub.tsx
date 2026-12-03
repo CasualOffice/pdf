@@ -74,6 +74,8 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
   const panelRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  // Keep the ref in step immediately, so a tool that clears busy and then closes works.
+  const setToolBusy = (b: boolean) => { busyRef.current = b; setBusy(b); };
 
   const leave = () => {
     abortRef.current.abort();
@@ -95,15 +97,24 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = TOOLS.filter((t) => !q || `${t.title} ${t.description}`.toLowerCase().includes(q));
+    // Batch has its own banner above the grid; it shows as a card only in search results.
+    const list = TOOLS.filter((t) => (q ? `${t.title} ${t.description}`.toLowerCase().includes(q) : t.id !== 'batch'));
     return (Object.keys(CATEGORY_LABEL) as ToolDef['category'][]).map((c) => ({ c, tools: list.filter((t) => t.category === c) })).filter((g) => g.tools.length);
   }, [query]);
 
-  const ctxWithClose: ToolContext = { ...ctx, close };
+  const [input, setInput] = useState<Uint8Array | undefined>(undefined);
+  const openTool = (id: string, bytes?: Uint8Array) => {
+    const t = TOOLS.find((x) => x.id === id);
+    if (!t) return;
+    leave();
+    setInput(bytes);
+    setActive(t);
+  };
+  const ctxWithClose: ToolContext = { ...ctx, close, openTool };
 
   return (
     <div className="dialog__scrim" role="presentation" onClick={close}>
-      <div ref={dialogRef} className="dialog tools-hub" role="dialog" aria-modal="true" aria-labelledby="tools-hub-title" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className={`dialog tools-hub${active?.id === 'batch' ? ' tools-hub--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="tools-hub-title" onClick={(e) => e.stopPropagation()}>
         <div className="tools-hub__head">
           {active && !initialTool && (
             <button type="button" className="tools-hub__back" onClick={() => { if (!busy) { leave(); setActive(null); } }} disabled={busy} aria-label="All tools">
@@ -111,9 +122,15 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
             </button>
           )}
           <h2 id="tools-hub-title" className="dialog__title">{active ? active.title : 'All tools'}</h2>
-          <span className="tools-hub__local" title="Files are processed in your browser and never uploaded">
-            <Icon name="shield" size={16} /> Runs on this device
-          </span>
+          {active?.runsOn === 'converter' ? (
+            <span className="tools-hub__local" title="Runs in the desktop app or on your own conversion server — never a third party">
+              <Icon name="shield" size={16} /> Your own converter
+            </span>
+          ) : (
+            <span className="tools-hub__local" title="Files are processed in your browser and never uploaded">
+              <Icon name="shield" size={16} /> Runs on this device
+            </span>
+          )}
           <button type="button" className="tools-hub__close" onClick={close} disabled={busy} aria-label="Close">
             <Icon name="close" size={20} />
           </button>
@@ -121,10 +138,17 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
         {active ? (
           <div className="tools-hub__panel" ref={panelRef}>
             <HubToolGuide key={active.id} tool={active} busy={busy} panelRef={panelRef} />
-            <active.Panel ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setBusy} />
+            <active.Panel key={active.id} ctx={ctxWithClose} signal={abortRef.current.signal} setBusy={setToolBusy} input={input} />
           </div>
         ) : (
           <div className="tools-hub__body">
+            {!query && (
+              <button type="button" className="tools-hub__batch" onClick={() => setActive(TOOLS.find((t) => t.id === 'batch') ?? null)}>
+                <span className="tools-hub__icon"><Icon name="layers" size={20} /></span>
+                <span><strong>Batch: many files at once</strong> — run a tool or an Action (e.g. OCR → Compress → Page numbers) on a whole folder of PDFs.</span>
+                <Icon name="chevron-right" size={20} />
+              </button>
+            )}
             <input className="tools-hub__search" type="search" placeholder="Search tools" aria-label="Search tools" value={query} onChange={(e) => setQuery(e.target.value)} />
             {groups.length === 0 && (
               <EmptyState illustration="tools" testId="empty-tools" title={`No tool matches “${query}”`} hint="Try another word, like split, compress or sign." />
@@ -136,7 +160,7 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
                   {tools.map((t) => {
                     const disabled = !hasDocument && !t.noDocument;
                     return (
-                      <button key={t.id} type="button" className="tools-hub__card" disabled={disabled} title={disabled ? 'Open a PDF first' : undefined} onClick={() => setActive(t)}>
+                      <button key={t.id} type="button" className="tools-hub__card" disabled={disabled} title={disabled ? 'Open a PDF first' : undefined} onClick={() => { setInput(undefined); setActive(t); }}>
                         <span className="tools-hub__icon"><Icon name={t.icon as never} size={20} /></span>
                         <span className="tools-hub__name">{t.title}</span>
                         <span className="tools-hub__desc">{t.description}</span>

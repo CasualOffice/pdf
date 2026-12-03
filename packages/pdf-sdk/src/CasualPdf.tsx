@@ -276,7 +276,7 @@ function ViewerHost({ isLoaded, loading, children }: { isLoaded: boolean; loadin
   return <>{everLoaded.current ? children : loading}</>;
 }
 
-export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerTitle, headerEnd, initialTask, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
+export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, apiRef, onEdited, onDocumentReplaced, onDocumentUpdated, onUndo, onRedo, hostHistory, onHistoryChange, collab, identity, role, actions, headerStart, headerTitle, headerEnd, initialTask, initialCommand, onStarted, aiPanel, onRequestOpen, onPasswordAccepted, className, style }: CasualPdfProps) {
   const { engine, isLoading, error } = usePdfiumEngine(ENGINE_CONFIG);
   // Suggest = proposals someone ELSE accepts or rejects; its review surface rides
   // the shared session. Solo there is no reviewer, so Suggest is offered only
@@ -406,7 +406,7 @@ export function CasualPdf({ src, initialViewState, mode = 'view', onModeChange, 
                       </div>
                     }
                   >
-                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} hostHistory={hostHistory} onHistoryChange={onHistoryChange} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerTitle={headerTitle} headerEnd={headerEnd} initialTask={initialTask} aiPanel={aiPanel} initialViewState={initialViewState} />
+                    <Viewer documentId={activeDocumentId} mode={effectiveMode} onModeChange={onModeChange} apiRef={apiRef} onEdited={onEdited} onDocumentReplaced={onDocumentReplaced} onDocumentUpdated={onDocumentUpdated} onUndo={onUndo} onRedo={onRedo} hostHistory={hostHistory} onHistoryChange={onHistoryChange} collab={collab} identity={identity} engine={patchedEngine} actions={actions} writeMode={writeMode} modes={granted} headerStart={headerStart} headerTitle={headerTitle} headerEnd={headerEnd} initialTask={initialTask} initialCommand={initialCommand} onStarted={onStarted} aiPanel={aiPanel} initialViewState={initialViewState} />
                   </ViewerHost>
                 )
               }

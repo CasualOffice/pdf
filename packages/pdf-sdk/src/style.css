@@ -1,0 +1,10 @@
+/* Copyright (c) 2026 Casual Office
+   SPDX-License-Identifier: Apache-2.0
+
+   The published stylesheet: `@casualoffice/pdf/style.css`.
+   Theme tokens (CSS custom properties on :root — override any of them after this
+   file to re-skin; dark mode = data-theme="dark" on an ancestor) + viewer + AI panel. */
+@import './ui/sdk-defaults.css';
+@import './ui/theme.css';
+@import './ui/viewer.css';
+@import './ai/ai.css';

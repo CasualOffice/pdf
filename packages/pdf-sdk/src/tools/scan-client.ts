@@ -133,7 +133,7 @@ export function ocrToPage(p: { width: number; height: number; lines: OcrPage['li
     pageIndex,
     width: layout.pageWidth,
     height: layout.pageHeight,
-    lines: p.lines.map((l) => ({ ...l, x: layout.box.x + l.x * sx, y: top + l.y * sy, w: l.w * sx, h: l.h * sy })),
+    lines: p.lines.map((l) => ({ ...l, x: layout.box.x + l.x * sx, y: top + l.y * sy, w: l.w * sx, h: l.h * sy, chars: l.chars?.map((c) => ({ ...c, x0: layout.box.x + c.x0 * sx, x1: layout.box.x + c.x1 * sx })) })),
   };
 }
 
@@ -160,7 +160,8 @@ export async function buildScanPdf(pages: ScanPageImage[], o: BuildScanOptions):
     if (o.signal?.aborted) throw abortErr();
     o.onProgress?.({ stage: 'write', done: 0, total: 1 });
     const mapped = results.map((r) => ocrToPage(r, layoutImage(pages[r.pageIndex].width, pages[r.pageIndex].height, layout), r.pageIndex));
-    ocrLines = mapped.reduce((n, p) => n + p.lines.length, 0);
+    const { MIN_LINE_SCORE } = await import('../ocr/index.ts');
+    ocrLines = mapped.reduce((n, p) => n + p.lines.filter((l) => l.score >= MIN_LINE_SCORE).length, 0);
     if (ocrLines) bytes = await addTextLayer(bytes, mapped);
   }
   return { bytes, pages: pages.length, ocrLines };

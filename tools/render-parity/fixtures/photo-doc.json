@@ -1,0 +1,61 @@
+{
+  "order": [
+    0,
+    2,
+    1
+  ],
+  "pages": [
+    {
+      "paragraphs": [
+        "Quarterly Field Report",
+        "Our survey teams visited twelve regional offices during the spring season and collected feedback from more than four hundred customers about delivery times, pricing and support. Most offices reported steady demand and fewer complaints.",
+        "Key findings",
+        "Delivery times improved by nine percent",
+        "Support tickets fell for the third quarter",
+        "Two offices need new storage space"
+      ],
+      "table": null
+    },
+    {
+      "paragraphs": [
+        "Regional Summary",
+        "The northern offices handled most of the winter orders and kept their stock levels high through careful planning and weekly reviews with suppliers.",
+        "The southern offices grew faster than expected thanks to new partners in the port cities and a better delivery schedule for small shops.",
+        "Region",
+        "Orders",
+        "Growth",
+        "North",
+        "1240",
+        "4%",
+        "South",
+        "1580",
+        "11%"
+      ],
+      "table": [
+        [
+          "Region",
+          "Orders",
+          "Growth"
+        ],
+        [
+          "North",
+          "1240",
+          "4%"
+        ],
+        [
+          "South",
+          "1580",
+          "11%"
+        ]
+      ]
+    },
+    {
+      "paragraphs": [
+        "Approval",
+        "The board approved the plan for the coming year and asked each office to report its progress every month.",
+        "Signed by Maria Lopez, Director"
+      ],
+      "table": null
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "sdk-consumer-webpack",
+  "private": true,
+  "scripts": {
+    "build": "webpack --mode production"
+  },
+  "dependencies": {
+    "@casualoffice/pdf": "file:__TARBALL__",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "yjs": "^13.6.21"
+  },
+  "devDependencies": {
+    "css-loader": "^7.1.2",
+    "esbuild-loader": "^4.3.0",
+    "html-webpack-plugin": "^5.6.3",
+    "mini-css-extract-plugin": "^2.9.2",
+    "webpack": "^5.99.0",
+    "webpack-cli": "^6.0.1"
+  }
+}

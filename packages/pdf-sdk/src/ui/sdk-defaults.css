@@ -1,0 +1,12 @@
+/* Copyright (c) 2026 Casual Office
+   SPDX-License-Identifier: Apache-2.0
+
+   The few design-system tokens the viewer reads that theme.css doesn't define
+   (inside the web app they come from @schnsrw/design-system tokens.css). Zero
+   specificity, so a host's own values always win. Only the published
+   stylesheet (src/style.css) includes this file. */
+:where(:root) {
+  --space-7: 20px;
+  --motion-fast: 90ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

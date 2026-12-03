@@ -28,3 +28,9 @@ crates/**/target/
 *.log
 .env
 .env.local
+
+# SDK publish: generated at build/pack time by packages/pdf-sdk/scripts/build-lib.mjs
+packages/pdf-sdk/LICENSE
+packages/pdf-sdk/NOTICE
+packages/pdf-sdk/THIRD_PARTY_LICENSES.md
+*.tgz

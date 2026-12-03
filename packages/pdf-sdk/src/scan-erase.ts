@@ -61,6 +61,12 @@ export interface EraseResult {
   serif: boolean;
   /** Pixels rewritten. */
   written: number;
+  /** Strong-ink mask of the crop (`box.w × box.h`, 1 = ink) — for word splits / slant. */
+  strong: Uint8Array;
+  /** Ink mask of the crop (hysteresis ink, or the strong ink when ink-only was refused). */
+  inkMask: Uint8Array;
+  /** Pixels rewritten, as a crop mask (1 = rewritten). */
+  writeMask: Uint8Array;
 }
 
 const MIN_INK_CONTRAST = 24;
@@ -313,5 +319,8 @@ export function eraseText(img: RgbaImage, box: PxBox, lineHeightPx: number): Era
     bold,
     serif,
     written,
+    strong,
+    inkMask: inkOnly ? ink : strong,
+    writeMask: write,
   };
 }

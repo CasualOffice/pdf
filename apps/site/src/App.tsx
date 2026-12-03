@@ -71,12 +71,13 @@ import {
 } from 'lucide-react';
 
 import { EDITOR_URL, FAQ, RELEASES_URL, REPO_URL, SISTERS } from './seo';
+import { TOOL_PAGES, toolHref } from './tool-pages';
 
-const BASE = import.meta.env.BASE_URL;
+export const BASE = import.meta.env.BASE_URL;
 
-type IconT = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number | string }>;
+export type IconT = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number | string }>;
 /** A Lucide icon (ISC) the way the family marks them up: class "i", decorative. */
-function I({ icon: C, size = 16, className = '' }: { icon: IconT; size?: number; className?: string }) {
+export function I({ icon: C, size = 16, className = '' }: { icon: IconT; size?: number; className?: string }) {
   return <C size={size} className={`i ${className}`.trim()} aria-hidden="true" focusable="false" />;
 }
 
@@ -116,16 +117,17 @@ function Window({ url = 'pdf.casualoffice.org/app', children }: { url?: string; 
   );
 }
 
+// Absolute (`/#features`), so the same header works on the tool pages.
 const NAV: [string, string][] = [
-  ['Features', '#features'],
-  ['Tools', '#tools'],
-  ['Sign', '#sign'],
-  ['Redact', '#redact'],
-  ['Desktop & SDK', '#run'],
-  ['FAQ', '#faq'],
+  ['Features', `${BASE}#features`],
+  ['Tools', `${BASE}tools/`],
+  ['Sign', `${BASE}sign-pdf/`],
+  ['Redact', `${BASE}redact-pdf/`],
+  ['Desktop & SDK', `${BASE}#run`],
+  ['FAQ', `${BASE}#faq`],
 ];
 
-function Header() {
+export function Header({ current }: { current?: string } = {}) {
   return (
     <header className="site-header">
       <div className="wrap header-row">
@@ -135,7 +137,7 @@ function Header() {
         </a>
         <nav className="nav-links" aria-label="Main">
           {NAV.map(([l, h]) => (
-            <a key={h} href={h}>
+            <a key={h} href={h} aria-current={current === h ? 'page' : undefined}>
               {l}
             </a>
           ))}
@@ -678,7 +680,7 @@ function Redact() {
 }
 
 /* Small theme-aware drawings for the tools bento (illus.css). */
-function IllusSplit() {
+export function IllusSplit() {
   return (
     <div className="il il-split" aria-hidden="true">
       <div className="il-stack">
@@ -703,7 +705,7 @@ function IllusSplit() {
     </div>
   );
 }
-function IllusCompress() {
+export function IllusCompress() {
   return (
     <div className="il il-compress" aria-hidden="true">
       <div className="il-size">
@@ -727,7 +729,7 @@ function IllusCompress() {
     </div>
   );
 }
-function IllusConvert() {
+export function IllusConvert() {
   return (
     <div className="il il-convert" aria-hidden="true">
       <span className="il-page il-page--lg">
@@ -750,7 +752,7 @@ function IllusConvert() {
     </div>
   );
 }
-function IllusCompare() {
+export function IllusCompare() {
   return (
     <div className="il il-compare" aria-hidden="true">
       <div className="il-cmp">
@@ -774,23 +776,24 @@ function IllusCompare() {
 }
 
 function Tools() {
-  const more: [IconT, string, string][] = [
-    [Combine, 'Merge PDFs', 'Insert another PDF’s pages into the one you have open.'],
-    [Camera, 'Scan to PDF', 'Photograph paper with your camera: edges found, pages straightened and cleaned up, optionally searchable.'],
-    [Image, 'Images to PDF', 'Turn JPG, PNG or WebP images into one PDF, or one per image.'],
-    [RotateCw, 'Rotate pages', 'All, odd, even or selected pages, without re-encoding.'],
-    [Crop, 'Crop pages', 'Trim margins or keep an area; non-destructive.'],
-    [Layers, 'Flatten', 'Lock form fields and annotations into the page.'],
-    [SlidersHorizontal, 'Properties & clean-up', 'Edit title and author; strip metadata, scripts and attachments.'],
-    [FileLock2, 'Protect with password', 'AES-256 encryption with an open password and permissions.'],
-    [LockOpen, 'Unlock PDF', 'Remove a password you know, or printing and copying restrictions.'],
-    [Hash, 'Page numbers', 'Any corner or edge, “Page 1 of 9” formats, skip a cover, mirror for facing pages.'],
-    [LayoutGrid, 'N-up & booklets', 'Print 2, 4, 6 or 9 pages per sheet, or impose a fold-and-staple booklet.'],
-    [ZoomIn, 'Resize pages', 'A4, Letter, A3 or custom; fit, fill or stretch, keeping links and comments.'],
-    [Files, 'Remove blank pages', 'Find empty scan backs with a preview and a sensitivity slider.'],
-    [Combine, 'Alternate & mix', 'Fix a double-sided scan’s page order, or interleave two PDFs.'],
-    [Bookmark, 'Attachments', 'See, save, add and delete files embedded in the PDF.'],
-    [Stamp, 'Watermark, header & Bates', 'Stamp text across pages, add headers, footers and Bates numbers.'],
+  const more: [IconT, string, string, string][] = [
+    [Layers, 'Batch processing', 'Run a tool, or an Action like OCR → Compress → Page numbers → Protect, on a whole folder of PDFs. Download one ZIP.', 'batch'],
+    [Combine, 'Merge PDFs', 'Insert another PDF’s pages into the one you have open, or merge a whole batch into one.', 'merge-pdf'],
+    [Camera, 'Scan to PDF', 'Photograph paper with your camera: edges found, pages straightened and cleaned up, optionally searchable.', 'scan-to-pdf'],
+    [Image, 'Images to PDF', 'Turn JPG, PNG or WebP images into one PDF, or one per image.', 'jpg-to-pdf'],
+    [RotateCw, 'Rotate pages', 'All, odd, even or selected pages, without re-encoding.', 'rotate-pdf'],
+    [Crop, 'Crop pages', 'Trim margins or keep an area; non-destructive.', 'crop-pdf'],
+    [Layers, 'Flatten', 'Lock form fields and annotations into the page.', 'flatten-pdf'],
+    [SlidersHorizontal, 'Properties & clean-up', 'Edit title and author; strip metadata, scripts and attachments.', 'remove-pdf-metadata'],
+    [FileLock2, 'Protect with password', 'AES-256 encryption with an open password and permissions.', 'protect-pdf'],
+    [LockOpen, 'Unlock PDF', 'Remove a password you know, or printing and copying restrictions.', 'unlock-pdf'],
+    [Hash, 'Page numbers', 'Any corner or edge, “Page 1 of 9” formats, skip a cover, mirror for facing pages.', 'add-page-numbers'],
+    [LayoutGrid, 'N-up & booklets', 'Print 2, 4, 6 or 9 pages per sheet, or impose a fold-and-staple booklet.', 'n-up-pdf'],
+    [ZoomIn, 'Resize pages', 'A4, Letter, A3 or custom; fit, fill or stretch, keeping links and comments.', 'resize-pdf'],
+    [Files, 'Remove blank pages', 'Find empty scan backs with a preview and a sensitivity slider.', 'remove-blank-pages'],
+    [Combine, 'Alternate & mix', 'Fix a double-sided scan’s page order, or interleave two PDFs.', 'alternate-mix-pdf'],
+    [Bookmark, 'Attachments', 'See, save, add and delete files embedded in the PDF.', 'pdf-attachments'],
+    [Stamp, 'Watermark, header & Bates', 'Stamp text across pages, add headers, footers and Bates numbers.', 'watermark-pdf'],
   ];
   return (
     <section className="section" id="tools" aria-labelledby="tools-h">
@@ -800,42 +803,61 @@ function Tools() {
           <h2 id="tools-h">Split, merge, compress, convert. Every PDF tool in one place.</h2>
           <p>
             Every tool sits in the All tools panel, grouped the way you think about the job. Each one runs on this device, shows its progress, can be
-            cancelled, and explains errors in plain words.
+            cancelled, and explains errors in plain words. Batch mode runs a tool, or a saved Action of up to five steps, on many files at once. Office and PDF/A conversion run in the desktop app or on a conversion server you host
+            yourself, and each tool tells you which one before it starts.
           </p>
         </div>
         <div className="bento">
           <article className="cell c-7 cell--pad reveal">
-            <h3>Split and merge PDFs</h3>
+            <h3>
+              <a href={toolHref('split-pdf', BASE)}>Split</a> and <a href={toolHref('merge-pdf', BASE)}>merge PDFs</a>
+            </h3>
             <p>Custom ranges, every N pages, one file per page, by bookmarks, by file size, or cut scanned spreads in half. Merge another PDF in.</p>
             <IllusSplit />
           </article>
           <article className="cell c-5 cell--pad reveal reveal-d1">
-            <h3>Compress PDF</h3>
+            <h3>
+              <a href={toolHref('compress-pdf', BASE)}>Compress PDF</a>
+            </h3>
             <p>Three levels, from extreme to light, keeping text and vector drawings sharp.</p>
             <IllusCompress />
           </article>
           <article className="cell c-5 cell--pad reveal">
-            <h3>PDF to JPG, and back</h3>
+            <h3>
+              <a href={toolHref('pdf-to-jpg', BASE)}>PDF to JPG</a>, and <a href={toolHref('jpg-to-pdf', BASE)}>back</a>
+            </h3>
             <p>Save pages as JPG or PNG at 150 or 300 DPI, extract the images inside, or turn images into a PDF.</p>
             <IllusConvert />
           </article>
           <article className="cell c-7 cell--pad reveal reveal-d1">
-            <h3>Compare two versions</h3>
+            <h3>
+              <a href={toolHref('compare-pdf', BASE)}>Compare two versions</a>
+            </h3>
             <p>A word-level list of what changed between two PDFs, and a visual overlay that boxes the areas that differ.</p>
             <IllusCompare />
           </article>
         </div>
         <ul className="services reveal">
-          {more.map(([icon, t, d]) => (
+          {more.map(([icon, t, d, slug]) => (
             <li key={t}>
               <I icon={icon} />
               <span>
-                <b>{t}</b>
+                <b>
+                  <a href={slug === 'batch' ? `${EDITOR_URL}?tool=batch` : toolHref(slug, BASE)}>{t}</a>
+                </b>
                 {d}
               </span>
             </li>
           ))}
         </ul>
+        <p className="cta-row cta-row--after reveal">
+          <a className="btn btn-secondary" href={`${BASE}tools/`}>
+            See all {TOOL_PAGES.length} PDF tools
+            <span className="btn-icon">
+              <I icon={ArrowRight} />
+            </span>
+          </a>
+        </p>
         <figure className="tools-shot reveal">
           <Window>
             <span className="shot">
@@ -857,14 +879,17 @@ function Ocr() {
       <div className="wrap feature">
         <div className="feature__copy reveal">
           <span className="eyebrow eyebrow--dot">OCR PDF</span>
-          <h2 id="ocr-h">Scanned pages become searchable text.</h2>
+          <h2 id="ocr-h">Scans and photos become real documents.</h2>
           <p>
-            Open a scan and the editor notices that its pages have no text. One click recognises it, on your device, and adds
-            an invisible text layer: the page looks exactly the same, but now you can search, select and copy.
+            Open a scan or a phone photo of a page and the editor notices that it has no text. Convert it, on your device, into
+            a clean digital PDF: pages straightened and turned upright, text re-typeset with proper wrapping, headings, lists
+            and tables rebuilt, signatures and logos kept as pictures. Or keep the scan's look and make its words editable,
+            or just add an invisible searchable layer.
           </p>
           <Points
             items={[
-              [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with a Make searchable offer.'],
+              [ScanText, 'Detected for you', 'Scanned documents are spotted on open, with Convert to editable and Make searchable offers.'],
+              [FileText, 'Recreate as digital', 'Perspective, rotation, skew and page order fixed; paragraphs re-flow; words the recogniser is unsure of are flagged for review.'],
               [Cpu, 'Runs on this device', 'PaddleOCR models run in a background worker; they download once, then stay cached.'],
               [Globe, 'Many scripts', 'A multilingual recogniser, with Latin and CJK fonts for the text layer.'],
               [Camera, 'Scan paper too', 'Scan to PDF uses your camera or photos, straightens each page and can make the result searchable in one step.'],
@@ -1175,10 +1200,10 @@ function Closing() {
   );
 }
 
-function Footer() {
+export function Footer() {
   const cols: [string, [string, string][]][] = [
-    ['Product', [['Open the editor', EDITOR_URL], ['Features', '#features'], ['Sign PDF', '#sign'], ['Redact PDF', '#redact'], ['OCR PDF', '#ocr'], ['FAQ', '#faq']]],
-    ['Tools', [['Split & merge', '#tools'], ['Compress PDF', '#tools'], ['PDF to JPG', '#tools'], ['Protect & unlock', '#tools'], ['Compare PDFs', '#tools']]],
+    ['Product', [['Open the editor', EDITOR_URL], ['Features', `${BASE}#features`], ['Edit PDF', toolHref('edit-pdf', BASE)], ['Sign PDF', toolHref('sign-pdf', BASE)], ['Redact PDF', toolHref('redact-pdf', BASE)], ['OCR PDF', toolHref('ocr-pdf', BASE)], ['FAQ', `${BASE}#faq`]]],
+    ['Tools', [['All PDF tools', `${BASE}tools/`], ['Batch processing', `${EDITOR_URL}?tool=batch`], ['Merge PDF', toolHref('merge-pdf', BASE)], ['Split PDF', toolHref('split-pdf', BASE)], ['Compress PDF', toolHref('compress-pdf', BASE)], ['PDF to JPG', toolHref('pdf-to-jpg', BASE)], ['Protect PDF', toolHref('protect-pdf', BASE)], ['Compare PDF', toolHref('compare-pdf', BASE)]]],
     ['Source', [['GitHub', REPO_URL], ['Licence (Apache-2.0)', `${REPO_URL}/blob/main/LICENSE`], ['Architecture', `${REPO_URL}/blob/main/docs/ARCHITECTURE.md`], ['Report an issue', `${REPO_URL}/issues`]]],
     ['CasualOffice', SISTERS.map((s) => [s.name, s.url] as [string, string])],
   ];
@@ -1214,7 +1239,7 @@ function Footer() {
   );
 }
 
-function SearchDialog() {
+export function SearchDialog() {
   return (
     <dialog className="search-dialog" aria-label="Search the site">
       <form className="search-form" role="search" method="dialog">
@@ -1226,6 +1251,14 @@ function SearchDialog() {
       </form>
       <p className="search-status" role="status" />
       <ul className="search-results" />
+      {/* Every tool page, so search finds them from any page (behaviour.ts). */}
+      <script
+        type="application/json"
+        className="search-pages"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(TOOL_PAGES.map((t) => ({ h: t.name, p: 'PDF tools', t: `${t.card} ${t.description}`, u: toolHref(t.slug, BASE) }))).replace(/</g, '\\u003c'),
+        }}
+      />
     </dialog>
   );
 }

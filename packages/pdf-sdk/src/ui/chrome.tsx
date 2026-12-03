@@ -4562,6 +4562,8 @@ export function Viewer({
   headerTitle,
   headerEnd,
   initialTask = 'read',
+  initialCommand,
+  onStarted,
   aiPanel,
   initialViewState,
 }: {
@@ -4588,6 +4590,8 @@ export function Viewer({
   headerTitle?: ReactNode;
   headerEnd?: ReactNode;
   initialTask?: TaskId;
+  initialCommand?: string;
+  onStarted?: () => void;
   /** Host-rendered "Ask AI" panel, shown as a tab of the right panel. */
   aiPanel?: ReactNode;
   /** View to restore on the first document (host remount carry-over). */
@@ -6419,7 +6423,7 @@ export function Viewer({
     | { phase: 'idle' }
     | { phase: 'offer' }
     | { phase: 'running'; label: string; pct: number }
-    | { phase: 'error'; message: string };
+    | { phase: 'error'; message: string; retry?: 'convert' };
   const [ocr, setOcr] = useState<OcrUi>({ phase: 'idle' });
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrDismissedRef = useRef(false);
@@ -6477,7 +6481,7 @@ export function Viewer({
       );
       setOcr({ phase: 'running', label: 'Adding the searchable text layer…', pct: 1 });
       const out = await addTextLayer(bytes, pages);
-      const lines = pages.reduce((a, p) => a + p.lines.length, 0);
+      const lines = pages.reduce((a, p) => a + p.lines.filter((l) => l.score >= 0.5).length, 0);
       // Apply in place (no remount): same page, the scan looks identical, but its
       // words are now searchable, selectable and readable by the AI + screen readers.
       await docCap.openDocumentBuffer({ buffer: out.slice().buffer as ArrayBuffer, name: 'ocr.pdf', autoActivate: true }).toPromise();
@@ -6497,15 +6501,64 @@ export function Viewer({
       ocrAbortRef.current = null;
     }
   };
+  // Convert scan → editable PDF. The host's tools hub owns the full flow
+  // (options, original-vs-recreated review); without one, recreate the document
+  // with the defaults and apply it in place.
+  const runConvertEditable = async () => {
+    const host = actions.find((a) => a.id === 'tool-scan-to-editable');
+    ocrDismissedRef.current = true;
+    if (ocr.phase === 'offer') setOcr({ phase: 'idle' });
+    if (host) { host.onSelect(); return; }
+    if (!exportCap || !docCap || ocr.phase === 'running') return;
+    closeInlineEditors();
+    const ac = new AbortController();
+    ocrAbortRef.current = ac;
+    const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
+    try {
+      setOcr({ phase: 'running', label: 'Preparing…', pct: 0 });
+      const ab = await exportCap.saveAsCopy().toPromise();
+      if (!ab) throw new Error('Could not read the document.');
+      const bytes = new Uint8Array(ab);
+      const { analyzeScan, buildDigitalPdf } = await import('../ocr/convert');
+      const a = await analyzeScan(bytes, {
+        signal: ac.signal,
+        onProgress: (p) => setOcr({
+          phase: 'running',
+          label: p.stage === 'download'
+            ? `Downloading the text-recognition model (first time only) — ${mb(p.done)}${p.total ? ` of ${mb(p.total)}` : ''}`
+            : `Recreating as a digital document — page ${Math.min(p.done + 1, p.total)} of ${p.total}`,
+          pct: p.total ? p.done / p.total : 0,
+        }),
+      });
+      if (!a.pages.length) throw new Error('No text or pictures were found to recreate.');
+      setOcr({ phase: 'running', label: 'Typesetting the document…', pct: 1 });
+      const { bytes: out, report } = await buildDigitalPdf(a.pages);
+      await docCap.openDocumentBuffer({ buffer: out.slice().buffer as ArrayBuffer, name: 'editable.pdf', autoActivate: true }).toPromise();
+      if (onDocumentUpdatedRef.current) onDocumentUpdatedRef.current(out, bytes);
+      else onDocumentReplacedRef.current?.(out, bytes);
+      onEdited?.();
+      setOcr({ phase: 'idle' });
+      notify(`Recreated ${report.pages} page${report.pages === 1 ? '' : 's'} as a digital document${report.flagged.length ? ` — ${report.flagged.length} word${report.flagged.length === 1 ? '' : 's'} to check (marked with notes)` : ''}.`, { testId: 'convert-done' });
+    } catch (e) {
+      if (ac.signal.aborted) setOcr({ phase: 'idle' });
+      else setOcr({ phase: 'error', message: e instanceof Error ? e.message : 'The conversion failed.', retry: 'convert' });
+    } finally {
+      ocrAbortRef.current = null;
+    }
+  };
+  const hasHostConvert = actions.some((a) => a.id === 'tool-scan-to-editable');
 
   const toggleRight = (p: Exclude<RightPanel, null>) => setRightPanel((cur) => (cur === p ? null : p));
   // Tool options live in the left tool panel (Acrobat) and the selected
   // object's bar — picking a tool never opens/closes a side panel, so the page
   // never jumps sideways under the pointer between two strokes.
-  // Welcome-screen shortcuts: run the chosen job once, when the document is ready.
+  // Welcome-screen shortcuts and deep links (`?tool=`): run the chosen job
+  // once, when the document is ready (pages known, render + export available).
   const startedRef = useRef(false);
+  const pagesReady = (docCap?.getDocument(documentId)?.pages?.length ?? 0) > 0;
   useEffect(() => {
-    if (startedRef.current || !annoApi || !exportCap || initialTask === 'read') return;
+    if (startedRef.current || !annoApi || !exportCap || !renderCap || !pagesReady) return;
+    if (initialTask === 'read' && !initialCommand) return;
     startedRef.current = true;
     if (initialTask === 'comment') { setRightPanel('comments'); annoApi.setActiveTool('highlight'); }
     else if (initialTask === 'draw') annoApi.setActiveTool('ink');
@@ -6513,8 +6566,13 @@ export function Viewer({
     else if (initialTask === 'redact') toggleRedact();
     else if (initialTask === 'pages') setOrganizing(true);
     else if (initialTask === 'sign') setSigning(true);
+    if (initialCommand) {
+      const c = commandsRef.current.find((x) => x.id === initialCommand);
+      if (c && !c.disabled) c.run();
+    }
+    onStarted?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [annoApi, exportCap, initialTask]);
+  }, [annoApi, exportCap, renderCap, pagesReady, initialTask, initialCommand]);
   // ⌘K / Ctrl+K: search every tool and command.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -6608,6 +6666,8 @@ export function Viewer({
     { id: 'rotate-pages', label: 'Rotate pages', group: 'Pages', icon: 'rotate', disabled: !canWrite, run: openOrganize },
     { id: 'extract-pages', label: 'Extract pages', group: 'Pages', icon: 'file-plus', disabled: !canWrite, run: openOrganize },
     { id: 'ocr', label: 'Recognize text (OCR)', group: 'Pages', icon: 'scan', disabled: !canWrite || ocr.phase === 'running', run: () => { ensureWrite(); void runOcr(); } },
+    // The host's tools hub lists its own "Convert scan to editable PDF…" command.
+    ...(hasHostConvert ? [] : [{ id: 'ocr-editable', label: 'Convert scan to editable PDF', group: 'Pages', icon: 'scan', disabled: !canWrite || ocr.phase === 'running', run: () => { ensureWrite(); void runConvertEditable(); } } as Command]),
     // Sign & protect
     { id: 'sign', label: 'Add my signature', group: 'Sign & protect', icon: 'sign', disabled: !canWrite, run: () => { ensureWrite(); closeInlineEditors(); setSigning(true); } },
     { id: 'request', label: 'Request signatures', group: 'Sign & protect', icon: 'send', run: () => setLeftPanel('signatures') },
@@ -6845,7 +6905,10 @@ export function Viewer({
     },
     {
       id: 'ocr', label: 'Scan & OCR', icon: 'scan', hue: 'var(--hue-ocr)',
-      sections: [{ heading: 'Recognize text', items: [{ id: 'ocr', label: 'Recognize text in this file', icon: 'scan', disabled: blocked || ocr.phase === 'running', onSelect: pickOcr }] }],
+      sections: [{ heading: 'Recognize text', items: [
+        { id: 'ocr', label: 'Recognize text in this file', icon: 'scan', disabled: blocked || ocr.phase === 'running', onSelect: pickOcr },
+        { id: 'ocr-editable', label: 'Convert to editable document…', icon: 'text-edit', disabled: blocked || ocr.phase === 'running', onSelect: () => { ensureWrite(); void runConvertEditable(); } },
+      ] }],
       guide: <Guide id="ocr" illustration="ocr" hint="Turns scanned pages into text you can search, select and copy. Runs on this device." />,
       actions: blocked ? undefined : (
         <button type="button" className="cpdf__btn cpdf__btn--primary" disabled={ocr.phase === 'running'} onClick={pickOcr}>{ocr.phase === 'running' ? 'Recognizing…' : 'Recognize text'}</button>
@@ -6950,6 +7013,7 @@ export function Viewer({
         { kind: 'item', id: 'redact', label: redacting ? 'Stop redacting' : 'Redact', icon: 'redact', disabled: blocked, onSelect: () => { ensureWrite(); toggleRedact(); } },
         { kind: 'item', id: 'organize', label: 'Organize pages', icon: 'organize', disabled: blocked, onSelect: openOrganize },
         { kind: 'item', id: 'ocr', label: 'Recognize text (OCR)', icon: 'scan', disabled: blocked || ocr.phase === 'running', onSelect: pickOcr },
+        { kind: 'item', id: 'ocr-editable', label: 'Convert scan to editable…', icon: 'text-edit', disabled: blocked || ocr.phase === 'running', onSelect: () => { ensureWrite(); void runConvertEditable(); } },
         { kind: 'sep', id: 's' },
         { kind: 'item', id: 'all', label: 'All tools', icon: 'tools', onSelect: () => setToolsPanel('all') },
       ] },
@@ -7392,8 +7456,9 @@ export function Viewer({
                   <Icon name="scan" size={20} />
                   {ocr.phase === 'offer' && (
                     <>
-                      <span className="cpdf__ocrbar-text"><b>This PDF looks scanned.</b> Its text can’t be searched, selected or read by AI yet.</span>
-                      <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={() => { ensureWrite(); void runOcr(); }}>Make searchable</button>
+                      <span className="cpdf__ocrbar-text"><b>This PDF looks scanned.</b> Its text can’t be searched, selected, edited or read by AI yet.</span>
+                      <button type="button" className="cpdf__btn cpdf__btn--primary" onClick={() => { ensureWrite(); void runConvertEditable(); }} title="Straighten the pages and rebuild them as a real, editable document">Convert to editable</button>
+                      <button type="button" className="cpdf__btn" onClick={() => { ensureWrite(); void runOcr(); }} title="Keep the scan as it is and add searchable text">Make searchable</button>
                       <button type="button" className="cpdf__btn" onClick={() => { ocrDismissedRef.current = true; setOcr({ phase: 'idle' }); }}>Not now</button>
                     </>
                   )}
@@ -7407,7 +7472,7 @@ export function Viewer({
                   {ocr.phase === 'error' && (
                     <>
                       <span className="cpdf__ocrbar-text">{ocr.message}</span>
-                      <button type="button" className="cpdf__btn" onClick={() => void runOcr()}>Try again</button>
+                      <button type="button" className="cpdf__btn" onClick={() => void (ocr.retry === 'convert' ? runConvertEditable() : runOcr())}>Try again</button>
                       <button type="button" className="cpdf__btn" onClick={() => setOcr({ phase: 'idle' })}>Dismiss</button>
                     </>
                   )}

@@ -692,6 +692,11 @@ function ScanPanel({ ctx, signal, setBusy }: ToolPanelProps) {
           ) : result ? (
             <>
               <button type="button" className="signdlg__btn" onClick={() => ctx.download(result.blob, result.fileName)}>Download</button>
+              {ctx.openTool && (
+                <button type="button" className="signdlg__btn" onClick={() => ctx.openTool?.('scan-to-editable', result.pdf)} title="Straighten the pages and rebuild them as a real, editable document">
+                  Recreate as digital document
+                </button>
+              )}
               <button type="button" className="signdlg__btn signdlg__btn--primary" onClick={openInEditor} autoFocus>Open in editor</button>
             </>
           ) : (

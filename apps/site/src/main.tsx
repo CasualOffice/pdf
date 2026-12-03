@@ -11,12 +11,14 @@ import './styles/family.css';
 import './styles/casual.css';
 import './styles/story.css';
 import './styles/illus.css';
+import './styles/tools.css';
 import { init } from './behaviour';
 
 async function boot() {
   if (import.meta.env.DEV && !document.querySelector('.site-header')) {
-    const [{ renderToStaticMarkup }, { App }] = await Promise.all([import('react-dom/server'), import('./App')]);
-    document.body.insertAdjacentHTML('afterbegin', renderToStaticMarkup(<App />));
+    const { render } = await import('./entry-server');
+    const route = location.pathname === '/' ? '/' : location.pathname.replace(/\/?$/, '/');
+    document.body.insertAdjacentHTML('afterbegin', render(route));
   }
   init();
 }

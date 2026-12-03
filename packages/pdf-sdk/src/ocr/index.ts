@@ -12,7 +12,20 @@
  */
 import type { PageText } from '../extract';
 
-export interface OcrLine { text: string; score: number; x: number; y: number; w: number; h: number }
+/** One recognised character: its horizontal extent on the page image (px) and probability. */
+export interface OcrChar { c: string; x0: number; x1: number; p: number }
+export interface OcrLine {
+  text: string;
+  score: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Per-character positions from the CTC alignment (absent on older callers). */
+  chars?: OcrChar[];
+}
+/** Lines below this score are too unsure to write into a text layer. */
+export const MIN_LINE_SCORE = 0.5;
 export interface OcrPage { pageIndex: number; width: number; height: number; lines: OcrLine[] }
 export interface OcrProgress {
   stage: 'download' | 'recognize';
@@ -100,9 +113,9 @@ export class OcrSession {
     };
   }
 
-  /** Recognise one rendered page image. */
-  async page(pageIndex: number, image: Blob): Promise<OcrPage> {
-    const bitmap = await createImageBitmap(image);
+  /** Recognise one rendered page image (a Blob, or a bitmap this call takes ownership of). */
+  async page(pageIndex: number, image: Blob | ImageBitmap): Promise<OcrPage> {
+    const bitmap = image instanceof Blob ? await createImageBitmap(image) : image;
     const id = this.nextId++;
     const res = await new Promise<Omit<OcrPage, 'pageIndex'>>((resolve, reject) => {
       this.waiters.set(id, { resolve, reject });
@@ -159,6 +172,7 @@ export async function addTextLayer(bytes: Uint8Array, pages: OcrPage[]): Promise
   const { fetchNotoFont } = await import('../textedit-fonts');
   const pdf = await PDFDocument.load(bytes);
   pdf.registerFontkit(fontkit);
+  pages = pages.map((p) => ({ ...p, lines: p.lines.filter((l) => l.score >= MIN_LINE_SCORE) }));
   const all = pages.flatMap((p) => p.lines.map((l) => l.text)).join('');
   const latin = await pdf.embedFont(await fetchNotoFont(false), { subset: true });
   const cjk = CJK.test(all) ? await pdf.embedFont(await fetchNotoFont(true), { subset: true }) : null;

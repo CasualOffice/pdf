@@ -6,6 +6,7 @@ import { tool as split } from './split';
 import { tool as pdfToImages } from './pdf-to-images';
 import { tool as imagesToPdf } from './images-to-pdf';
 import { tool as scanToPdf } from './scan-to-pdf';
+import { tool as scanToEditable } from './scan-to-editable';
 import { tool as rotate } from './rotate';
 import { tool as crop } from './crop';
 import { tool as flatten } from './flatten';
@@ -19,8 +20,14 @@ import { nupTool, bookletTool, resizeTool } from './layout';
 import { tool as removeBlank } from './remove-blank';
 import { tool as alternateMix } from './alternate-mix';
 import { tool as attachments } from './attachments';
+import { tool as batch } from './batch';
+import { tool as officeToPdf } from './office-to-pdf';
+import { tool as pdfToOffice } from './pdf-to-office';
+import { tool as pdfToPdfa } from './pdf-to-pdfa';
+import { tool as validatePdf } from './validate-pdf';
 
 export const TOOLS: ToolDef[] = [
+  batch,
   split,
   removeBlank,
   alternateMix,
@@ -30,6 +37,11 @@ export const TOOLS: ToolDef[] = [
   pdfToImages,
   imagesToPdf,
   scanToPdf,
+  scanToEditable,
+  officeToPdf,
+  pdfToOffice,
+  pdfToPdfa,
+  validatePdf,
   rotate,
   crop,
   pageNumbers,
