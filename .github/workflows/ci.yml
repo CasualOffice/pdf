@@ -271,6 +271,7 @@ jobs:
             verify-overlays \
             verify-feedback \
             verify-data-safety \
+            verify-reliability \
             verify-undo-safety \
             verify-undo-continuity \
             verify-search-after-textedit \
