@@ -20,8 +20,10 @@ import { nupTool, bookletTool, resizeTool } from './layout';
 import { tool as removeBlank } from './remove-blank';
 import { tool as alternateMix } from './alternate-mix';
 import { tool as attachments } from './attachments';
+import { tool as batch } from './batch';
 
 export const TOOLS: ToolDef[] = [
+  batch,
   split,
   removeBlank,
   alternateMix,

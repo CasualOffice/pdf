@@ -161,6 +161,18 @@
       "import": "./dist/tools-pageedit-util.js",
       "default": "./dist/tools-pageedit-util.js"
     },
+    "./tools/batch": {
+      "types": "./src/tools/batch.ts",
+      "import": "./src/tools/batch.ts"
+    },
+    "./tools/zip-store": {
+      "types": "./src/tools/zip-store.ts",
+      "import": "./src/tools/zip-store.ts"
+    },
+    "./tools/batch-steps": {
+      "types": "./src/tools/batch-steps.ts",
+      "import": "./src/tools/batch-steps.ts"
+    },
     "./tools/compress": {
       "@casualoffice/source": "./src/tools/compress.ts",
       "types": "./dist/types/tools/compress.d.ts",

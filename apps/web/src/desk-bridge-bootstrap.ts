@@ -74,8 +74,25 @@ export interface DeskApp {
   clearRecovery(): Promise<void>;
   /** Send a print-ready PDF to the OS print dialog via the shell's native
    *  `print_pdf` command. Resolves false when this shell build has no such
-   *  command (the app then prints from the webview, or saves a copy). */
-  printPdf(bytes: ArrayBuffer): Promise<boolean>;
+   *  command (the app then prints from the webview, or saves a copy); rejects
+   *  with the shell's message when native printing fails. The result's
+   *  `message` (e.g. "print it from your PDF viewer" when the shell could only
+   *  open the file) should be shown to the user. */
+  printPdf(bytes: ArrayBuffer, title?: string): Promise<DeskPrintResult | false>;
+  /** Batch: ask where to save the outputs. Uses the native save dialog with the
+   *  first output's name and returns the chosen FOLDER (null = cancelled). */
+  pickOutputFolder(suggestedName: string): Promise<string | null>;
+  /** Batch: write one output into `folder` (atomic, chunked; never binds the
+   *  window). Returns the written path. */
+  writeOutput(folder: string, fileName: string, bytes: ArrayBuffer): Promise<string>;
+}
+
+/** What the shell's `print_pdf` reports: `method` is `gtk-print-dialog`,
+ *  `macos-print-panel`, `shell-print-verb`, `opened-viewer` or `cancelled`. */
+export interface DeskPrintResult {
+  ok: boolean;
+  method: string;
+  message?: string;
 }
 
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -297,16 +314,32 @@ declare global {
         /* best-effort */
       }
     },
-    async printPdf(bytes: ArrayBuffer): Promise<boolean> {
+    async pickOutputFolder(suggestedName: string): Promise<string | null> {
+      const picked = (await inv('pick_save_path', { suggestedName })) as string | null;
+      if (!picked) return null;
+      const cut = Math.max(picked.lastIndexOf('/'), picked.lastIndexOf('\\'));
+      return cut > 0 ? picked.slice(0, cut) : null;
+    },
+    async writeOutput(folder: string, fileName: string, bytes: ArrayBuffer): Promise<string> {
+      const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
+      const safe = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_');
+      const path = `${folder.replace(/[\\/]+$/, '')}${sep}${safe}`;
+      await serializedWrite(path, bytes);
+      return path;
+    },
+    async printPdf(bytes: ArrayBuffer, title?: string): Promise<DeskPrintResult | false> {
       // Optional shell command: older shells don't register it (invoke rejects
       // with "command … not found") — report false so the app falls back.
+      let raw: unknown;
       try {
-        await inv('print_pdf', { bytes: Array.from(new Uint8Array(bytes)) });
-        return true;
+        raw = await inv('print_pdf', { bytes: Array.from(new Uint8Array(bytes)), title: title ?? null });
       } catch (e) {
         if (/not found|unknown command|not allowed/i.test(String(e))) return false;
         throw e;
       }
+      const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<DeskPrintResult>;
+      if (r.ok === false) throw new Error(r.message || 'Printing failed.');
+      return { ok: true, method: typeof r.method === 'string' ? r.method : 'native', message: r.message || undefined };
     },
   };
 

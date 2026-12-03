@@ -240,4 +240,16 @@ export const tool: ToolDef = {
   icon: 'file',
   category: 'edit',
   Panel: PageNumbersPanel,
+  batch: {
+    suffix: 'numbered',
+    defaults: { position: 'bottom-center', format: '{n}', firstNumber: 1, skipFirst: 0, fontSize: 11 },
+    fields: [
+      { key: 'position', label: 'Position', type: 'select', options: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'].map((v) => ({ value: v, label: v.replace('-', ' ').replace(/^./, (c) => c.toUpperCase()) })) },
+      { key: 'format', label: 'Format', type: 'select', options: [{ value: '{n}', label: '1, 2, 3' }, { value: 'Page {n}', label: 'Page 1' }, { value: 'Page {n} of {p}', label: 'Page 1 of 9' }, { value: '{n} / {p}', label: '1 / 9' }] },
+      { key: 'firstNumber', label: 'First number', type: 'number', min: 0, max: 99999 },
+      { key: 'skipFirst', label: 'Skip first pages', type: 'number', min: 0, max: 50, help: 'Leave a cover unnumbered.' },
+      { key: 'fontSize', label: 'Text size (pt)', type: 'number', min: 6, max: 48 },
+    ],
+    summary: (o) => `${String(o.format ?? '{n}').replace('{n}', '1').replace('{p}', '9')} · ${String(o.position ?? 'bottom-center').replace('-', ' ')}`,
+  },
 };

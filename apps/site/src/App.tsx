@@ -777,7 +777,8 @@ export function IllusCompare() {
 
 function Tools() {
   const more: [IconT, string, string, string][] = [
-    [Combine, 'Merge PDFs', 'Insert another PDF’s pages into the one you have open.', 'merge-pdf'],
+    [Layers, 'Batch processing', 'Run a tool, or an Action like OCR → Compress → Page numbers → Protect, on a whole folder of PDFs. Download one ZIP.', 'batch'],
+    [Combine, 'Merge PDFs', 'Insert another PDF’s pages into the one you have open, or merge a whole batch into one.', 'merge-pdf'],
     [Camera, 'Scan to PDF', 'Photograph paper with your camera: edges found, pages straightened and cleaned up, optionally searchable.', 'scan-to-pdf'],
     [Image, 'Images to PDF', 'Turn JPG, PNG or WebP images into one PDF, or one per image.', 'jpg-to-pdf'],
     [RotateCw, 'Rotate pages', 'All, odd, even or selected pages, without re-encoding.', 'rotate-pdf'],
@@ -802,7 +803,7 @@ function Tools() {
           <h2 id="tools-h">Split, merge, compress, convert. Every PDF tool in one place.</h2>
           <p>
             Every tool sits in the All tools panel, grouped the way you think about the job. Each one runs on this device, shows its progress, can be
-            cancelled, and explains errors in plain words.
+            cancelled, and explains errors in plain words. Batch mode runs a tool, or a saved Action of up to five steps, on many files at once.
           </p>
         </div>
         <div className="bento">
@@ -841,7 +842,7 @@ function Tools() {
               <I icon={icon} />
               <span>
                 <b>
-                  <a href={toolHref(slug, BASE)}>{t}</a>
+                  <a href={slug === 'batch' ? `${EDITOR_URL}?tool=batch` : toolHref(slug, BASE)}>{t}</a>
                 </b>
                 {d}
               </span>
@@ -1201,7 +1202,7 @@ function Closing() {
 export function Footer() {
   const cols: [string, [string, string][]][] = [
     ['Product', [['Open the editor', EDITOR_URL], ['Features', `${BASE}#features`], ['Edit PDF', toolHref('edit-pdf', BASE)], ['Sign PDF', toolHref('sign-pdf', BASE)], ['Redact PDF', toolHref('redact-pdf', BASE)], ['OCR PDF', toolHref('ocr-pdf', BASE)], ['FAQ', `${BASE}#faq`]]],
-    ['Tools', [['All PDF tools', `${BASE}tools/`], ['Merge PDF', toolHref('merge-pdf', BASE)], ['Split PDF', toolHref('split-pdf', BASE)], ['Compress PDF', toolHref('compress-pdf', BASE)], ['PDF to JPG', toolHref('pdf-to-jpg', BASE)], ['Protect PDF', toolHref('protect-pdf', BASE)], ['Compare PDF', toolHref('compare-pdf', BASE)]]],
+    ['Tools', [['All PDF tools', `${BASE}tools/`], ['Batch processing', `${EDITOR_URL}?tool=batch`], ['Merge PDF', toolHref('merge-pdf', BASE)], ['Split PDF', toolHref('split-pdf', BASE)], ['Compress PDF', toolHref('compress-pdf', BASE)], ['PDF to JPG', toolHref('pdf-to-jpg', BASE)], ['Protect PDF', toolHref('protect-pdf', BASE)], ['Compare PDF', toolHref('compare-pdf', BASE)]]],
     ['Source', [['GitHub', REPO_URL], ['Licence (Apache-2.0)', `${REPO_URL}/blob/main/LICENSE`], ['Architecture', `${REPO_URL}/blob/main/docs/ARCHITECTURE.md`], ['Report an issue', `${REPO_URL}/issues`]]],
     ['CasualOffice', SISTERS.map((s) => [s.name, s.url] as [string, string])],
   ];

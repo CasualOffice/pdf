@@ -97,7 +97,8 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = TOOLS.filter((t) => !q || `${t.title} ${t.description}`.toLowerCase().includes(q));
+    // Batch has its own banner above the grid; it shows as a card only in search results.
+    const list = TOOLS.filter((t) => (q ? `${t.title} ${t.description}`.toLowerCase().includes(q) : t.id !== 'batch'));
     return (Object.keys(CATEGORY_LABEL) as ToolDef['category'][]).map((c) => ({ c, tools: list.filter((t) => t.category === c) })).filter((g) => g.tools.length);
   }, [query]);
 
@@ -113,7 +114,7 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
 
   return (
     <div className="dialog__scrim" role="presentation" onClick={close}>
-      <div ref={dialogRef} className="dialog tools-hub" role="dialog" aria-modal="true" aria-labelledby="tools-hub-title" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className={`dialog tools-hub${active?.id === 'batch' ? ' tools-hub--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="tools-hub-title" onClick={(e) => e.stopPropagation()}>
         <div className="tools-hub__head">
           {active && !initialTool && (
             <button type="button" className="tools-hub__back" onClick={() => { if (!busy) { leave(); setActive(null); } }} disabled={busy} aria-label="All tools">
@@ -135,6 +136,13 @@ export function ToolsHub({ ctx, hasDocument, initialTool, onClose }: { ctx: Tool
           </div>
         ) : (
           <div className="tools-hub__body">
+            {!query && (
+              <button type="button" className="tools-hub__batch" onClick={() => setActive(TOOLS.find((t) => t.id === 'batch') ?? null)}>
+                <span className="tools-hub__icon"><Icon name="layers" size={20} /></span>
+                <span><strong>Batch: many files at once</strong> — run a tool or an Action (e.g. OCR → Compress → Page numbers) on a whole folder of PDFs.</span>
+                <Icon name="chevron-right" size={20} />
+              </button>
+            )}
             <input className="tools-hub__search" type="search" placeholder="Search tools" aria-label="Search tools" value={query} onChange={(e) => setQuery(e.target.value)} />
             {groups.length === 0 && (
               <EmptyState illustration="tools" testId="empty-tools" title={`No tool matches “${query}”`} hint="Try another word, like split, compress or sign." />

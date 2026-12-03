@@ -353,4 +353,17 @@ export const tool: ToolDef = {
   category: 'convert',
   noDocument: true,
   Panel: ImagesToPdfPanel,
+  batch: {
+    suffix: 'images',
+    kind: 'combine',
+    accepts: 'image',
+    defaults: { pageSize: 'fit', orientation: 'auto', margin: 'none', onePerImage: false },
+    fields: [
+      { key: 'pageSize', label: 'Page size', type: 'select', options: [{ value: 'fit', label: 'Same as image' }, { value: 'a4', label: 'A4' }, { value: 'letter', label: 'US Letter' }] },
+      { key: 'orientation', label: 'Orientation', type: 'select', options: [{ value: 'auto', label: 'Automatic' }, { value: 'portrait', label: 'Portrait' }, { value: 'landscape', label: 'Landscape' }] },
+      { key: 'margin', label: 'Margin', type: 'select', options: [{ value: 'none', label: 'None' }, { value: 'small', label: 'Small' }, { value: 'big', label: 'Big' }] },
+      { key: 'onePerImage', label: 'One PDF per image', type: 'checkbox' },
+    ],
+    summary: (o) => (o.onePerImage ? 'one PDF per image' : 'all images in one PDF'),
+  },
 };
