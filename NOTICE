@@ -43,7 +43,8 @@ assets per the 2026-07-04 extension of the project's dependency-license policy:
 In addition to the bundled faces above, text editing can resolve ~30 common
 Google Fonts (Roboto, Open Sans, Lato, Montserrat, Poppins, Inter, …) by fetching
 their TTF on demand from the google/fonts repository via the jsdelivr CDN, plus
-Noto Sans and Noto Sans SC as broad Unicode / CJK fallbacks. These are likewise
+Noto Sans and Noto Sans SC as broad Unicode / CJK fallbacks, and the Noto Sans
+Arabic / Hebrew / Devanagari / Bengali / Tamil / Thai faces for those scripts. These are likewise
 SIL Open Font License 1.1 (OFL-1.1) and are not redistributed in this repository —
 they are fetched at runtime only when a document actually uses one.
 
@@ -69,7 +70,8 @@ application), each covering just the glyphs its test uses:
     unmodified copies of the 4 Charter Type 1 fonts." BITSTREAM CHARTER is a
     registered trademark of Bitstream Inc.
 
-Font subsetting/embedding uses @pdf-lib/fontkit (MIT).
+Font subsetting/embedding uses @pdf-lib/fontkit (MIT); its complex-script shapers
+need regenerator-runtime (MIT, Copyright Meta Platforms, Inc. and affiliates).
 
 The npm package @casualoffice/pdf bundles third-party code into dist/; its
 THIRD_PARTY_LICENSES.md (generated at build time from the bundler metafile)

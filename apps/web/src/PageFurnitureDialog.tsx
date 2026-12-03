@@ -100,6 +100,8 @@ export function PageFurnitureDialog({
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to apply.');
+    } finally {
+      // Never leave Apply greyed out after a failure (FUN-29).
       setBusy(false);
     }
   };

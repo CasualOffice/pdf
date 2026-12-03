@@ -32,3 +32,22 @@ test('header/footer + Bates prefix accept any characters', async () => {
   const bates = await addBatesNumbers(src, { prefix: 'ÄBC-🟠-' });
   assert.match(textOf(bates), /ÄBC-/);
 });
+
+const fontsOf = (bytes: Uint8Array) => {
+  const f = join(mkdtempSync(join(tmpdir(), 'uni-')), 'o.pdf');
+  writeFileSync(f, bytes);
+  return execFileSync('python3', ['-c', 'import fitz,sys;print(" ".join(x[3] for x in fitz.open(sys.argv[1])[0].get_fonts()))', f]).toString();
+};
+
+test('Devanagari + Arabic watermark and header are shaped, not a regeneratorRuntime crash (FUN-29/30)', async () => {
+  const wm = await addWatermark(src, { text: 'गोपनीय سري' });
+  const f = fontsOf(wm);
+  assert.match(f, /NotoSansDevanagari/);
+  assert.match(f, /NotoSansArabic/);
+  const hf = await addHeaderFooter(src, { header: { left: 'سري للغاية' }, footer: { center: '{page} / {pages}' } });
+  assert.match(fontsOf(hf), /NotoSansArabic/, 'the Arabic header is drawn, not silently left out');
+});
+
+test('text no font can draw is refused with a plain message, nothing changed', async () => {
+  await assert.rejects(addWatermark(src, { text: 'ሰላም' }), /can’t be drawn.*Nothing was changed/);
+});

@@ -12,6 +12,10 @@
  * record to an even length (zero bytes after the glyph data are ignored by the
  * TrueType format) makes the offsets exact.
  */
+// fontkit's complex-script shapers (Indic, Arabic, Hangul…) are transpiled
+// generators that call a GLOBAL `regeneratorRuntime`; without it, laying out
+// Devanagari or Arabic throws "regeneratorRuntime is not defined" (FUN-29).
+import 'regenerator-runtime/runtime.js';
 import fontkitLib from '@pdf-lib/fontkit';
 
 type Subset = { glyf: Uint8Array[]; offset: number; _addGlyph(gid: number): number };

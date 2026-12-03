@@ -117,11 +117,32 @@ export function visualPlacer(page: PdfLibPage) {
   return { vw, vh, rot, toPage };
 }
 
+/** Load for a furniture edit; plain-language errors (never pdf-lib's developer text). */
+async function loadForFurniture(src: Uint8Array, what: string) {
+  const { PDFDocument } = await import('pdf-lib');
+  try {
+    return await PDFDocument.load(src);
+  } catch (e) {
+    if (/encrypt/i.test(String((e as Error)?.message))) {
+      throw new Error(`This PDF is password-protected or has restrictions, so ${what} can’t be added. Remove the protection first (All tools → Unlock PDF), then try again.`);
+    }
+    throw new Error('This file couldn’t be read as a PDF. It may be damaged.');
+  }
+}
+
+/** Refuse (before changing anything) when some characters can't be drawn. */
+function assertDrawable(missing: Set<string>): void {
+  if (!missing.size) return;
+  const chars = [...missing].slice(0, 6).map((c) => `“${c}”`).join(' ');
+  throw new Error(`These characters can’t be drawn with the available fonts: ${chars}. Nothing was changed — remove them or use other text.`);
+}
+
 /** Stamp a diagonal text watermark on every (or selected) page. */
 export async function addWatermark(src: Uint8Array, opts: WatermarkOptions): Promise<Uint8Array> {
-  const { PDFDocument, rgb } = await import('pdf-lib');
-  const doc = await PDFDocument.load(src);
+  const { rgb } = await import('pdf-lib');
+  const doc = await loadForFurniture(src, 'a watermark');
   const font = await textWriter(doc, [opts.text], { bold: true });
+  assertDrawable(font.missing);
   const { r, g, b } = hexToRgb(opts.color ?? '#808080');
   const opacity = opts.opacity ?? 0.3;
   const rotation = opts.rotation ?? 45;
@@ -155,14 +176,15 @@ export async function addWatermark(src: Uint8Array, opts: WatermarkOptions): Pro
 
 /** Add header and/or footer text to every page. Supports {page}, {pages}, {date}. */
 export async function addHeaderFooter(src: Uint8Array, opts: HeaderFooterOptions): Promise<Uint8Array> {
-  const { PDFDocument, rgb } = await import('pdf-lib');
-  const doc = await PDFDocument.load(src);
+  const { rgb } = await import('pdf-lib');
+  const doc = await loadForFurniture(src, 'a header or footer');
   const fontSize = opts.fontSize ?? 10;
   const margin = opts.margin ?? 36;
   const pages = doc.getPages();
   const total = pages.length;
   const templates = [opts.header, opts.footer].flatMap((b) => (b ? [b.left, b.center, b.right] : [])).filter(Boolean) as string[];
   const font = await textWriter(doc, templates.map((t) => resolveTemplate(t, total, total)));
+  assertDrawable(font.missing);
 
   for (let i = 0; i < pages.length; i++) {
     if (opts.skipFirstPage && i === 0) continue;
@@ -198,13 +220,14 @@ export async function addHeaderFooter(src: Uint8Array, opts: HeaderFooterOptions
 
 /** Stamp sequential Bates numbers on every (or selected) page. */
 export async function addBatesNumbers(src: Uint8Array, opts: BatesOptions): Promise<Uint8Array> {
-  const { PDFDocument, rgb } = await import('pdf-lib');
-  const doc = await PDFDocument.load(src);
+  const { rgb } = await import('pdf-lib');
+  const doc = await loadForFurniture(src, 'Bates numbers');
   const fontSize = opts.fontSize ?? 10;
   const margin = opts.margin ?? 36;
   const digits = opts.digits ?? 6;
   const prefix = opts.prefix ?? '';
   const font = await textWriter(doc, [prefix + '0123456789']);
+  assertDrawable(font.missing);
   const start = opts.startNumber ?? 1;
   const position = opts.position ?? 'bottom-right';
   const pageSet = opts.pages ? new Set(opts.pages.map((n) => n - 1)) : null;
