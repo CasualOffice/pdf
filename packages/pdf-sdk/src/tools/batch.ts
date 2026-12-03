@@ -231,7 +231,34 @@ export const taskWeight = (bytes: number): number => Math.max(1, bytes) * WEIGHT
 
 export type StepRunner = (input: BatchInput, step: ChainStep, ctx: StepContext) => Promise<BatchOutput[]>;
 
-export interface ChainResult { outputs: BatchOutput[]; notes: string[] }
+/** What one step of the chain did to a file (for the summary table). */
+export interface StepReport { id: string; notes: string[]; bytesIn: number; bytesOut: number }
+
+export interface ChainResult {
+  outputs: BatchOutput[];
+  /** File-level remarks (e.g. "opened with its password"). */
+  notes: string[];
+  /** One entry per step, in order (set by `processFile`). */
+  steps?: StepReport[];
+}
+
+/**
+ * One short line per file: every step's outcome, and — when the file got
+ * bigger — which step added the bytes, so "1.1 KB → 1.7 KB" next to
+ * "Compress: already optimised" never reads as a contradiction.
+ */
+export function summarizeSteps(steps: StepReport[], title: (id: string) => string, fmt: (bytes: number) => string): string {
+  const parts = steps.map((s) => `${title(s.id)}: ${s.notes.join(', ') || 'done'}`);
+  const first = steps[0], last = steps[steps.length - 1];
+  if (first && last && last.bytesOut > first.bytesIn) {
+    const growers = steps.filter((s) => s.bytesOut > s.bytesIn).sort((a, b) => (b.bytesOut - b.bytesIn) - (a.bytesOut - a.bytesIn));
+    if (growers.length) {
+      const names = growers.slice(0, 2).map((s) => title(s.id).toLowerCase()).join(' and ');
+      parts.push(`+${fmt(last.bytesOut - first.bytesIn)} from ${names}`);
+    }
+  }
+  return parts.join(' · ');
+}
 
 const isPdfOut = (o: BatchOutput) => o.ext.toLowerCase() === 'pdf';
 

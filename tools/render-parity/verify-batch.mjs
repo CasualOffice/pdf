@@ -161,6 +161,10 @@ try {
   const reason = (await errRows.first().textContent()) || '';
   assert(/broken\.pdf/.test(reason) && /damaged|couldn’t|could not/i.test(reason) && !/undefined|TypeError/.test(reason), `plain-language reason: "${reason.trim()}"`);
   assert(await page.locator('[data-testid="batch-summary-row"][data-status="done"]').count() === 4, '4 files processed');
+  const results = await page.locator('[data-testid="batch-result"]').allTextContents();
+  assert(results.length === 4 && results.every((t) => /Compress PDF: (already optimised|saved \d+%)/.test(t) && /Page numbers: added to \d+ pages?/.test(t)), `each result names every step (${results[0]})`);
+  const grew = await page.locator('[data-testid="batch-summary-row"][data-status="done"]').evaluateAll((rows) => rows.map((r) => r.textContent));
+  assert(grew.every((t) => { const m = t.match(/([\d.]+) (B|KB|MB) → ([\d.]+) (B|KB|MB)/); if (!m) return false; const v = (n, u) => Number(n) * (u === 'MB' ? 1048576 : u === 'KB' ? 1024 : 1); return v(m[3], m[4]) <= v(m[1], m[2]) || /\+[\d.]+ (B|KB|MB) from /.test(t); }), 'a file that grew says which step added the bytes');
   await checkNumberedZip(zip1, 'chain');
 
   // ── 2. Save the Action, reload, re-run it ──────────────────────────────

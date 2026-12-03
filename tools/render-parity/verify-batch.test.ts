@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
 import {
   runPool, runChain, applyNamePattern, defaultPattern, parseSavedActions, stripSecrets, validateChain,
-  defaultConcurrency, defaultMemoryBudget, plainReason, stripExt, type PoolTask,
+  defaultConcurrency, defaultMemoryBudget, plainReason, stripExt, summarizeSteps, type PoolTask,
 } from '../../packages/pdf-sdk/src/tools/batch.ts';
 import { processFile, looksEncrypted, runCombineStep } from '../../packages/pdf-sdk/src/tools/batch-steps.ts';
 
@@ -174,6 +174,21 @@ test('engines: rotate → page numbers → split on a real PDF (no browser)', as
     assert.equal(d.getPage(0).getRotation().angle, 90);
     assert.equal(o.pages, 1);
   }
+  assert.deepEqual(r.steps!.map((s) => s.id), ['rotate', 'page-numbers', 'split']);
+  assert.deepEqual(r.steps![1]!.notes, ['added to 3 pages']);
+  assert.deepEqual(r.steps![2]!.notes, ['3 files']);
+});
+
+test('per-file summary names every step and explains growth', () => {
+  const title = (id: string) => ({ compress: 'Compress PDF', 'page-numbers': 'Page numbers' }[id] ?? id);
+  const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+  const line = summarizeSteps([
+    { id: 'compress', notes: ['already optimised'], bytesIn: 1126, bytesOut: 1126 },
+    { id: 'page-numbers', notes: ['added to 2 pages'], bytesIn: 1126, bytesOut: 1741 },
+  ], title, kb);
+  assert.equal(line, 'Compress PDF: already optimised · Page numbers: added to 2 pages · +0.6 KB from page numbers');
+  const shrink = summarizeSteps([{ id: 'compress', notes: ['saved 40%'], bytesIn: 1000, bytesOut: 600 }], title, kb);
+  assert.equal(shrink, 'Compress PDF: saved 40%', 'no growth note when the file got smaller');
 });
 
 test('engines: a damaged file fails with a plain reason; merge skips it', async () => {

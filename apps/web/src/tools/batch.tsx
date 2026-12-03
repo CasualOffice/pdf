@@ -37,6 +37,8 @@ interface Row {
   label?: string;
   error?: string;
   notes: string[];
+  /** Per-step outcome line (set when the run finishes). */
+  summary?: string;
   outputs: (BatchOutput & { fileName: string })[];
   ms?: number;
 }
@@ -319,7 +321,7 @@ function BatchPanel({ ctx, signal, setBusy }: ToolPanelProps) {
         setRows((rs) => rs.map((r) => {
           const x = results.find((y) => y.id === r.id);
           if (!x) return r;
-          return { ...r, status: x.status, error: x.error, ms: x.ms, progress: x.status === 'done' ? 1 : r.progress, label: undefined, notes: x.value?.notes ?? [], outputs: x.value?.outputs ?? [] };
+          return { ...r, status: x.status, error: x.error, ms: x.ms, progress: x.status === 'done' ? 1 : r.progress, label: undefined, notes: x.value?.notes ?? [], summary: x.value?.steps ? eng.summarizeSteps(x.value.steps, (id) => defOf(id)?.title ?? id, formatBytes) : undefined, outputs: x.value?.outputs ?? [] };
         }));
       }
       setPhase('done');
@@ -606,7 +608,7 @@ function BatchPanel({ ctx, signal, setBusy }: ToolPanelProps) {
                           <td className="batch__num-col">{r.status === 'done' ? `${formatBytes(r.file.size)} → ${formatBytes(out)}` : formatBytes(r.file.size)}</td>
                           <td className="batch__num-col">{r.status === 'done' && pages ? pages : r.pages ?? '—'}</td>
                           <td className="batch__num-col">{r.ms != null && r.status !== 'cancelled' ? `${(r.ms / 1000).toFixed(1)} s` : '—'}</td>
-                          <td>{r.status === 'done' ? <span className="batch__ok">{plural(r.outputs.length, 'file')}{r.notes.length ? ` · ${r.notes.join(' ')}` : ''}</span> : r.status === 'error' ? <span className="batch__err" data-testid="batch-error">{r.error}</span> : 'Cancelled'}</td>
+                          <td>{r.status === 'done' ? <span className="batch__done" data-testid="batch-result"><span className="batch__ok">{plural(r.outputs.length, 'file')}</span>{r.summary ? ` · ${r.summary}` : ''}{r.notes.length ? ` · ${r.notes.join(' ')}` : ''}</span> : r.status === 'error' ? <span className="batch__err" data-testid="batch-error">{r.error}</span> : 'Cancelled'}</td>
                         </tr>
                       );
                     })}

@@ -11,7 +11,7 @@
  * decoding and run on the calling thread — they already off-load their heavy
  * work (OCR has its own worker).
  */
-import { BatchError, abortError, runChain, type BatchInput, type BatchOptions, type BatchOutput, type ChainResult, type ChainStep, type StepContext } from './batch.ts';
+import { BatchError, abortError, runChain, type StepReport, type BatchInput, type BatchOptions, type BatchOutput, type ChainResult, type ChainStep, type StepContext } from './batch.ts';
 
 /** Steps that can run inside the batch worker. */
 export const WORKER_STEPS = new Set(['compress', 'rotate', 'page-numbers', 'watermark', 'flatten', 'protect', 'unlock', 'properties', 'split']);
@@ -46,12 +46,14 @@ export function looksEncrypted(bytes: Uint8Array): boolean {
   return /\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/.test(new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 4 * 1024 * 1024))));
 }
 
+const pagesWord = (n: number) => `${n} page${n === 1 ? '' : 's'}`;
 const pdfOut = (name: string, bytes: Uint8Array): BatchOutput => ({ name, ext: 'pdf', bytes });
 
 export interface StepEnv {
   /** Running inside the batch worker (call engines directly, not their own workers). */
   inWorker: boolean;
-  /** Non-fatal remarks for the summary ("already optimised"). */
+  /** What the step did, in a few words, for the per-file summary
+   *  ("already optimised", "added to 2 pages"). */
   notes: string[];
 }
 
@@ -68,13 +70,13 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
       const r = env.inWorker
         ? await mod.compressPdf(input.bytes, { level, signal, onProgress })
         : await mod.compressPdfInWorker(input.bytes, { level, signal, onProgress });
-      if (!r.improved) env.notes.push('Already well optimised — kept the original size.');
+      env.notes.push(r.improved ? `saved ${Math.max(1, Math.round((1 - r.size / r.originalSize) * 100))}%` : 'already optimised');
       return [pdfOut(input.name, r.bytes)];
     }
     case 'rotate': {
       const { rotatePages } = await import('./rotate.ts');
       const r = await rotatePages(input.bytes, { delta: num(o, 'angle', 90), filter: str(o, 'filter', 'all') as never });
-      if (r.rotated.length === 0) env.notes.push('No pages matched the rotation filter.');
+      env.notes.push(r.rotated.length ? `rotated ${pagesWord(r.rotated.length)}` : 'no pages matched');
       return [pdfOut(input.name, r.bytes)];
     }
     case 'page-numbers': {
@@ -86,6 +88,7 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
         skipFirst: num(o, 'skipFirst', 0),
         fontSize: num(o, 'fontSize', 11),
       });
+      env.notes.push(`added to ${pagesWord(r.numbered)}`);
       return [pdfOut(input.name, r.bytes)];
     }
     case 'watermark': {
@@ -101,11 +104,13 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
         rotation: num(o, 'rotation', 45),
         color: str(o, 'color', '#808080'),
       });
+      env.notes.push('added');
       return [pdfOut(input.name, bytes)];
     }
     case 'flatten': {
       const { flattenPdf } = await import('./flatten.ts');
       const r = await flattenPdf(input.bytes, { forms: bool(o, 'forms', true), annotations: bool(o, 'annotations', true) });
+      env.notes.push(r.fields + r.annotations ? `${r.fields + r.annotations} items flattened` : 'nothing to flatten');
       return [pdfOut(input.name, r.bytes)];
     }
     case 'protect': {
@@ -116,11 +121,13 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
         openPassword: password,
         allow: { print: bool(o, 'allowPrint', true), copy: bool(o, 'allowCopy', true), modify: bool(o, 'allowModify', true), annotate: bool(o, 'allowModify', true) },
       });
+      env.notes.push('password added');
       return [pdfOut(input.name, bytes)];
     }
     case 'unlock': {
       // Inputs are decrypted before the chain starts (see `prepareInput`); a file
       // reaching here unencrypted passes through unchanged.
+      env.notes.push('output has no password');
       if (!looksEncrypted(input.bytes)) return [pdfOut(input.name, input.bytes)];
       const { unlockPdf } = await import('./security.ts');
       return [pdfOut(input.name, await unlockPdf(input.bytes, str(o, 'password', '')))];
@@ -136,6 +143,8 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
           comments: bool(o, 'comments', false),
         },
       });
+      const removed = Object.values(r.removed).reduce((a, n) => a + n, 0);
+      env.notes.push(removed ? `${removed} hidden items removed` : 'nothing hidden found');
       return [pdfOut(input.name, r.bytes)];
     }
     case 'split': {
@@ -147,6 +156,7 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
       const plan = planSplit(mode === 'every' ? { kind: 'every', n } : { kind: 'each' }, pages, input.name);
       const ranges = mode === 'every' ? everyNPages(pages, n) : everyNPages(pages, 1);
       const outs = await splitPdf(input.bytes, plan, { signal, onProgress: (p) => ctx.onProgress(p.done / Math.max(1, p.total)) });
+      env.notes.push(`${outs.length} files`);
       return outs.map((f, i) => {
         const r = ranges[i];
         const part = r ? (r.from === r.to ? `p${r.from}` : `p${r.from}-${r.to}`) : `part${i + 1}`;
@@ -170,6 +180,7 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
         },
         { signal, onProgress: (p) => ctx.onProgress(p.done / Math.max(1, p.total)) },
       );
+      env.notes.push(`${out.length} images`);
       return out;
     }
     case 'ocr': {
@@ -186,7 +197,7 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
         if (text.replace(/\s+/g, '').length < 20) todo.push(i);
       }
       if (todo.length === 0) {
-        env.notes.push('Already searchable — no scanned pages found.');
+        env.notes.push('already searchable');
         return [pdfOut(input.name, input.bytes)];
       }
       const { recognizePages, addTextLayer } = await import('../ocr/index.ts');
@@ -195,6 +206,7 @@ export async function runBatchStep(input: BatchInput, step: ChainStep, ctx: Step
         signal,
         onProgress: (p) => { if (p.stage === 'recognize') ctx.onProgress(p.total ? p.done / p.total : 0, 'Recognizing text'); else ctx.onProgress(0, 'Downloading the text-recognition model (first time only)'); },
       });
+      env.notes.push(`text added to ${pagesWord(todo.length)}`);
       return [pdfOut(input.name, await addTextLayer(input.bytes, results))];
     }
     default:
@@ -295,8 +307,22 @@ export async function processFile(
   const unlockPw = steps.find((s) => s.id === 'unlock')?.options.password;
   const prep = await prepareInput(input.bytes, input.password || (typeof unlockPw === 'string' ? unlockPw : ''));
   if (prep.note && !steps.some((s) => s.id === 'unlock' || s.id === 'protect')) notes.push(prep.note);
-  const env: StepEnv = { inWorker, notes };
-  const r = await runChain({ name: input.name, bytes: prep.bytes }, steps, (i, s, c) => runBatchStep(i, s, c, env), { ...ctx, notes });
+  // Per-step report: what each step did + how it changed the size (summed over
+  // every PDF it processed, e.g. each part after a Split).
+  const report: StepReport[] = steps.map((s) => ({ id: s.id, notes: [], bytesIn: 0, bytesOut: 0 }));
+  const r = await runChain({ name: input.name, bytes: prep.bytes }, steps, async (i, s, c) => {
+    const k = steps.indexOf(s);
+    const env: StepEnv = { inWorker, notes: [] };
+    const out = await runBatchStep(i, s, c, env);
+    const rep = report[k];
+    if (rep) {
+      rep.bytesIn += i.bytes.length;
+      rep.bytesOut += out.reduce((a, o) => a + o.bytes.length, 0);
+      for (const n of env.notes) if (!rep.notes.includes(n)) rep.notes.push(n);
+    }
+    return out;
+  }, { ...ctx, notes });
+  r.steps = report;
   for (const o of r.outputs) if (o.ext === 'pdf' && o.pages === undefined) o.pages = await countPdfPages(o.bytes);
   return r;
 }
