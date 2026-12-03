@@ -629,6 +629,9 @@ async function flattenPageWithOverlay(
     bg: string; // CSS cover-box color (fallback when sampling fails)
     /** The run's matrix (rotation / skew / Tz), applied about the origin. */
     matrix?: [number, number, number, number, number, number];
+    /** The run's extent in its own frame (points, from the pen origin): the
+     *  cover box is drawn there, under the matrix, instead of axis-aligned. */
+    frame?: { u0: number; u1: number; v0: number; v1: number; pad: number };
   },
 ): Promise<Uint8Array> {
   const img = await createImageBitmap(blob);
@@ -648,7 +651,7 @@ async function flattenPageWithOverlay(
   // caller's `bg`). Sample BEFORE painting the box.
   const sampled = sampleBg(ctx, edit, W, H);
   ctx.fillStyle = sampled ? `rgb(${sampled[0]}, ${sampled[1]}, ${sampled[2]})` : edit.bg;
-  ctx.fillRect(edit.x * W, edit.y * H, edit.w * W, edit.h * H);
+  if (!edit.frame) ctx.fillRect(edit.x * W, edit.y * H, edit.w * W, edit.h * H);
   // Each span in its own face (the same one the inline editor showed).
   const k = H / edit.pageHeightPt;
   ctx.save();
@@ -657,6 +660,14 @@ async function flattenPageWithOverlay(
     const [a, b, c, d] = edit.matrix;
     const vs = Math.hypot(c, d) || 1;
     ctx.transform(a / vs, -b / vs, -c / vs, d / vs, 0, 0);
+  }
+  if (edit.frame) {
+    // Cover in the run's frame (rotated / skewed with it), in page points × k.
+    const [a, b] = edit.matrix ?? [1, 0];
+    const vs = edit.matrix ? Math.hypot(edit.matrix[2], edit.matrix[3]) || 1 : 1;
+    const hsr = (Math.hypot(a, b) || 1) / vs;
+    const { u0, u1, v0, v1, pad } = edit.frame;
+    ctx.fillRect((u0 / hsr - pad) * k, (-v1 - pad) * k, ((u1 - u0) / hsr + 2 * pad) * k, (v1 - v0 + 2 * pad) * k);
   }
   let x = 0;
   for (const s of edit.spans) {
@@ -866,12 +877,18 @@ function RunEditor({
   const place = useCallback(() => {
     const probe = probeRef.current;
     if (!probe) return;
+    if (run.vertical) {
+      // Vertical writing: the column's top (the pen origin) is the line's top.
+      setProbeTop(0);
+      setTop((page.height - run.matrix[5]) * scale);
+      return;
+    }
     // Upright: the run's baseline; rotated / skewed: its pen origin (the line is
     // then turned about that point by the run's matrix).
     const baselinePx = (page.height - (run.upright === false ? run.matrix[5] : run.baseline)) * scale;
     setProbeTop(probe.offsetTop);
     setTop(baselinePx - probe.offsetTop);
-  }, [page.height, run.baseline, run.upright, run.matrix, scale]);
+  }, [page.height, run.baseline, run.upright, run.vertical, run.matrix, scale]);
 
   // Zoom changed: re-size the spans in place (keeps what's been typed + the caret).
   const firstScaleRef = useRef(scale);
@@ -1044,7 +1061,7 @@ function RunEditor({
       }}
     />
   );
-  const x0 = run.upright === false ? run.matrix[4] : (run.spans[0]?.left ?? run.left);
+  const x0 = run.vertical ? run.matrix[4] - run.fontSizePt / 2 : run.upright === false ? run.matrix[4] : (run.spans[0]?.left ?? run.left);
   const xf = run.matrix ? editorTransform(run.matrix) : null;
   return (
     <>
@@ -1061,6 +1078,8 @@ function RunEditor({
           visibility: top == null ? 'hidden' : undefined,
           // Rotation / skew / horizontal scaling of the run, about its baseline origin.
           ...(xf ? { transform: xf, transformOrigin: `0px ${probeTop}px` } : {}),
+          // Vertical writing: type down the column, CJK upright.
+          ...(run.vertical ? { writingMode: 'vertical-rl' as const, textOrientation: 'upright' as const } : {}),
         }}
       >
         <span ref={probeRef} className="cpdf__textedit-probe" aria-hidden="true" />
@@ -5701,6 +5720,7 @@ export function Viewer({
           originX: (run.upright === false ? run.matrix[4] : (run.spans[0]?.left ?? run.left)) / size.width,
           baselineY: (size.height - (run.upright === false ? run.matrix[5] : run.baseline)) / size.height,
           matrix: run.matrix,
+          frame: run.upright === false ? { u0: run.u0, u1: run.u1, v0: run.v0, v1: run.v1, pad } : undefined,
           pageHeightPt: size.height,
           spans,
           bg: analysis ? `rgb(${analysis.bg.join(',')})` : 'white',
