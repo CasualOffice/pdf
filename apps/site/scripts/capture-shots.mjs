@@ -4,7 +4,7 @@
 //
 // Prereqs (from the repo root):
 //   pnpm build:web
-//   node apps/site/scripts/make-showcase-pdf.mjs apps/web/dist/rental-agreement.pdf
+//   cp apps/web/dist/sample.pdf apps/web/dist/rental-agreement.pdf   (the editor's sample, under a nicer name)
 //   cp tools/render-parity/fixtures/scanned.pdf apps/web/dist/
 //   (cd tools/render-parity && npm install)   # playwright-core + sharp
 //
@@ -16,6 +16,7 @@ import { join, normalize, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { appMenuItem } from '../../../tools/render-parity/ui-helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -123,9 +124,9 @@ const shots = {
     await page.getByRole('radio', { name: 'Edit mode' }).click();
     await lastPage(page);
     await page.waitForTimeout(800);
-    await page.getByRole('button', { name: 'Sign options' }).click();
-    await page.getByRole('menuitem', { name: /Certify with digital ID/ }).click();
+    await appMenuItem(page, /Certify with digital ID/); // ☰ Menu ▸ … (tools/render-parity/ui-helpers.mjs)
     await page.waitForTimeout(400);
+    await page.getByLabel('Your name').fill('Mara Ellison');
     const [dl] = await Promise.all([
       page.waitForEvent('download', { timeout: 30000 }),
       page.getByRole('button', { name: /Sign and download/ }).click(),

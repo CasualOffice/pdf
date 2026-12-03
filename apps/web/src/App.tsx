@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
-import { boundVersions } from './versions';
+import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, Toaster, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { boundVersions, serialQueue } from './versions';
+import { decideCollabServer, type CollabDecision } from './collab-allow';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
 // (node-forge) are large and used ON DEMAND — load them lazily so they stay out of
 // the initial bundle. `signPdf` is dynamically imported at its call site.
@@ -20,7 +21,7 @@ import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { RestrictDialog, type RestrictPermissions } from './RestrictDialog';
 import { PrintDialog, type PrintChoice } from './PrintDialog';
 import { ShareDialog } from './ShareDialog';
-import { saveSnapshot, loadSnapshot, clearSnapshot, relativeTime, type RecoverySnapshot } from './recovery';
+import { saveSnapshot, listSnapshots, clearSnapshot, claimTabId, pickRecovery, snapshotKey, fileDocKey, relativeTime, type RecoverySnapshot } from './recovery';
 import { isDesktop } from './desk-bridge-bootstrap';
 
 // "Try sample": our own fictional agreement (text to redact, a table, a fillable
@@ -255,29 +256,48 @@ export function App() {
   // Collab is STATE (not a fixed memo) so a session can be started in-place from the
   // Share button without a page reload (which would risk unsaved edits). Initialised
   // from the URL: enabled when a collab server is configured AND there's a `?room=`.
+  // `?collab=` is attacker-controllable (a shared link): it connects silently
+  // only to the deploy's own server, an allow-listed origin or a loopback one;
+  // any other server needs the user to confirm, with its host named (SEC-5).
+  const collabDecision = useMemo<CollabDecision>(
+    () => decideCollabServer(new URLSearchParams(window.location.search).get('collab'), COLLAB_WS_URL, (import.meta.env.VITE_COLLAB_ALLOWED_ORIGINS as string | undefined) ?? ''),
+    [],
+  );
+  const [collabHostOk, setCollabHostOk] = useState(collabDecision.kind === 'allow');
+  const collabServer = collabDecision.kind === 'allow' || (collabDecision.kind === 'confirm' && collabHostOk) ? collabDecision.url : null;
   const [collab, setCollab] = useState<{ url: string; room: string; token?: string } | undefined>(() => {
     const p = new URLSearchParams(window.location.search);
-    // `?collab=` overrides the build-time env (used by the co-editing E2E + demos).
-    const server = p.get('collab') || COLLAB_WS_URL;
     const room = p.get('room');
-    if (!server || !room) return undefined;
-    const base = server.replace(/\/+$/, '');
-    return { url: base.endsWith('/yjs') ? base : `${base}/yjs`, room, token: p.get('share') ?? undefined };
+    if (collabDecision.kind !== 'allow' || !room) return undefined;
+    return { url: collabDecision.url, room, token: p.get('share') ?? undefined };
   });
+  // A link to an unknown server waits here until the user says yes.
+  const pendingRoom = collabDecision.kind === 'confirm' && !collabHostOk ? new URLSearchParams(window.location.search).get('room') : null;
+  const confirmCollabHost = () => {
+    if (collabDecision.kind !== 'confirm') return;
+    setCollabHostOk(true);
+    const p = new URLSearchParams(window.location.search);
+    const room = p.get('room');
+    if (room) setCollab({ url: collabDecision.url, room, token: p.get('share') ?? undefined });
+  };
+  const refuseCollabHost = () => {
+    const u = new URL(window.location.href);
+    for (const k of ['collab', 'room', 'share']) u.searchParams.delete(k);
+    window.history.replaceState(null, '', u.toString());
+    setCollabRefused(true);
+  };
+  const [collabRefused, setCollabRefused] = useState(false);
   const [sharing, setSharing] = useState(false);
   // A collab server is available (so co-editing can be offered) when the deploy sets
   // VITE_COLLAB_WS_URL, or the URL carries an explicit `?collab=` override.
-  const collabAvailable = !!(COLLAB_WS_URL || new URLSearchParams(window.location.search).get('collab'));
+  const collabAvailable = !!collabServer;
   // Start a co-editing session in place: mint a room, connect, and reflect it in the
   // URL (history.replaceState — no reload) so the link is shareable + refresh-safe.
   const startSharing = () => {
     if (collab) return; // already in a session
-    const p = new URLSearchParams(window.location.search);
-    const server = p.get('collab') || COLLAB_WS_URL;
-    if (!server) return;
+    if (!collabServer) return;
     const room = 'r-' + (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
-    const base = server.replace(/\/+$/, '');
-    setCollab({ url: base.endsWith('/yjs') ? base : `${base}/yjs`, room, token: undefined });
+    setCollab({ url: collabServer, room, token: undefined });
     const u = new URL(window.location.href);
     u.searchParams.set('room', room);
     window.history.replaceState(null, '', u.toString());
@@ -285,6 +305,7 @@ export function App() {
   // Leave the session in place: disconnect (setCollab undefined tears down useCollab)
   // and drop the room/share params from the URL. Back to solo; what's on screen stays.
   const stopSharing = () => {
+    if (!collab) { setSharing(false); return; }
     setCollab(undefined);
     const u = new URL(window.location.href);
     u.searchParams.delete('room');
@@ -333,6 +354,26 @@ export function App() {
   toolSession.openPassword = lockedPassword;
   const dismissPasswordBar = () => setOpenedWithPassword((o) => (o ? { ...o, dismissed: true } : o));
   const snapshotTimer = useRef<number | null>(null);
+  // Which document this is (for per-document recovery) and the editing session
+  // (solo comments survive version remounts within it). Both change only when a
+  // different file is opened.
+  const newSession = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const [sessionId, setSessionId] = useState(newSession);
+  const docKeyRef = useRef<string>(initialSrc() ? `url:${initialSrc()}` : '');
+  // This tab's recovery identity (sessionStorage id + a Web Lock held while open).
+  const tabRef = useRef<{ tabId: string; liveTabIds: Set<string> } | null>(null);
+  const autosaveWarned = useRef(false);
+  const beginDocument = (docKey: string) => {
+    cancelSnapshot(); // a pending timer must never snapshot the NEW file as "unsaved"
+    docKeyRef.current = docKey;
+    setSessionId(newSession());
+    autosaveWarned.current = false;
+    // A different file never joins the previous co-editing room (SEC-5).
+    if (collab) {
+      stopSharing();
+      notify('You left the co-editing session — the file you opened stays on this device.', { kind: 'info' });
+    }
+  };
   // Version undo/redo stack: blob URLs for doc-rebuild ops (redaction, organize,
   // text-edit). Annotation-level undo/redo is handled by EmbedPDF's history plugin.
   const undoStack = useRef<string[]>([]);
@@ -359,7 +400,12 @@ export function App() {
   // wiring the web bytes-snapshot to __deskApp__ recovery is a follow-up.
   useEffect(() => {
     if (desktop) return;
-    void loadSnapshot().then((s) => { if (s) setRecovery(s); });
+    void (async () => {
+      const tab = await claimTabId();
+      tabRef.current = tab;
+      const s = pickRecovery(await listSnapshots(), tab);
+      if (s) setRecovery(s);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -376,6 +422,7 @@ export function App() {
         if (cancelled) return;
         const url = objectUrlFor(new Blob([buf], { type: 'application/pdf' }));
         objectUrl.current = url;
+        docKeyRef.current = `desk:${bridge.filePath}`;
         setSrc(url);
         setTitle(bridge.filePath!.split(/[/\\]/).pop()!.replace(/\.pdf$/i, ''));
         setMode('view');
@@ -415,12 +462,24 @@ export function App() {
   const scheduleSnapshot = () => {
     if (desktop) return; // desktop recovery uses the native sidecar (follow-up), not IndexedDB
     cancelSnapshot();
+    const docKey = docKeyRef.current;
     snapshotTimer.current = window.setTimeout(async () => {
       snapshotTimer.current = null;
-      const bytes = await api.current?.getBytes();
-      if (bytes && bytes.byteLength) {
+      try {
+        // Comments go into the snapshot as PDF comments, so a crash keeps them too.
+        const bytes = await api.current?.getBytes({ comments: true });
+        // The document changed while exporting → this snapshot isn't for it.
+        if (!bytes?.byteLength || docKey !== docKeyRef.current || !docKey) return;
+        const tab = tabRef.current ?? (tabRef.current = await claimTabId());
         const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        await saveSnapshot({ title: titleRef.current, bytes: ab, savedAt: Date.now(), mode: modeRef.current });
+        const ok = await saveSnapshot({ title: titleRef.current, bytes: ab, savedAt: Date.now(), mode: modeRef.current, docKey, tabId: tab.tabId });
+        if (!ok) throw new Error('storage');
+      } catch {
+        // Say it once per document: autosave is off, so Download matters.
+        if (!autosaveWarned.current) {
+          autosaveWarned.current = true;
+          notify('Autosave isn’t working here (browser storage is full or blocked). Download to keep your changes.', { kind: 'error', testId: 'autosave-failed' });
+        }
       }
     }, 2500);
   };
@@ -470,7 +529,11 @@ export function App() {
     if (!unbakedRef.current || !api.current) return null;
     try { return await api.current.getBytes(); } catch { return null; }
   };
-  const onDocumentReplaced = async (bytes: Uint8Array, previous?: Uint8Array) => {
+  // `earlier`: states before `previous`, oldest first (the annotation steps a
+  // reload would drop — UXD-7) → each becomes its own undo step.
+  const pushEarlier = (earlier?: Uint8Array[]) => { for (const e of earlier ?? []) if (e.byteLength) pushVersion(undoStack, pdfBlobUrl(e)); };
+  const onDocumentReplaced = (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => versionSerial(async () => {
+    pushEarlier(earlier);
     pushLeaving(undoStack, previous ?? (await bakeLive()));
     unbakedRef.current = false;
     clearStack(redoStack);
@@ -479,13 +542,16 @@ export function App() {
     const url = objectUrlFor(blob);
     objectUrl.current = url;
     keepViewFor(url);
+    srcRef.current = url;
     setSrc(url);
     markEdited();
-  };
+    return url;
+  });
 
-  const onDocumentUpdated = (bytes: Uint8Array, previous?: Uint8Array) => {
+  const onDocumentUpdated = (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => {
     // The viewer already shows `bytes` — only the editor can say what came
     // before (it passes `previous`, edits baked).
+    pushEarlier(earlier);
     pushLeaving(undoStack, previous);
     unbakedRef.current = false;
     clearStack(redoStack);
@@ -493,11 +559,15 @@ export function App() {
     const url = objectUrlFor(new Blob([buffer], { type: 'application/pdf' }));
     objectUrl.current = url;
     inPlaceRef.current = true;
+    srcRef.current = url;
     setSrc(url);
     markEdited();
   };
 
-  const versionUndo = async () => {
+  // Version steps run one at a time (key-repeat ⌘Z used to interleave two of
+  // them: both popped, one version was orphaned — BUG-9).
+  const versionSerial = useRef(serialQueue()).current;
+  const versionUndo = () => versionSerial(async () => {
     if (!undoStack.current.length) return;
     const live = await bakeLive(); // keep form values typed since → redo restores them
     const prev = undoStack.current.pop();
@@ -506,11 +576,12 @@ export function App() {
     unbakedRef.current = false;
     objectUrl.current = prev.startsWith('blob:') ? prev : null;
     keepViewFor(prev);
+    srcRef.current = prev; // the next queued step must see this version
     setSrc(prev);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
-  };
+  });
 
-  const versionRedo = async () => {
+  const versionRedo = () => versionSerial(async () => {
     if (!redoStack.current.length) return;
     const live = await bakeLive();
     const next = redoStack.current.pop();
@@ -519,13 +590,17 @@ export function App() {
     unbakedRef.current = false;
     objectUrl.current = next.startsWith('blob:') ? next : null;
     keepViewFor(next);
+    srcRef.current = next;
     setSrc(next);
     markEdited(); // marks dirty, propagates to the desktop shell, and snapshots (web)
-  };
+  });
 
   useEffect(() => cancelSnapshot, []);
 
   const restoreRecovery = (snap: RecoverySnapshot) => {
+    beginDocument(snap.docKey ?? `recovered:${snap.savedAt}`);
+    // Re-own it: from now on this tab's snapshots of it replace the old one.
+    if (snap.key && snap.tabId !== tabRef.current?.tabId) void clearSnapshot(snap.key);
     revokeObjectUrl();
     clearStack(undoStack);
     clearStack(redoStack);
@@ -539,8 +614,13 @@ export function App() {
     setRecovery(null); // keep the snapshot itself until a clean Download
   };
   const discardRecovery = () => {
+    if (recovery?.key) void clearSnapshot(recovery.key);
     setRecovery(null);
-    void clearSnapshot();
+  };
+  /** Clear THIS tab's snapshot of THIS document (after it was saved). */
+  const clearOwnSnapshot = () => {
+    const tab = tabRef.current;
+    if (tab && docKeyRef.current) void clearSnapshot(snapshotKey(tab.tabId, docKeyRef.current));
   };
 
   useEffect(() => {
@@ -589,6 +669,7 @@ export function App() {
   };
 
   const openFromFile = (file: File) => {
+    beginDocument(fileDocKey(file));
     revokeObjectUrl();
     unbakedRef.current = false;
     setSignedEditOk(false);
@@ -611,7 +692,8 @@ export function App() {
   const [printError, setPrintError] = useState<string | null>(null);
   const openPrint = () => { if (!src) return; setPrintError(null); setPrinting(true); };
   const buildPrint = async (c: PrintChoice): Promise<Uint8Array> => {
-    let bytes = api.current ? await api.current.getBytes() : null;
+    // Pending (unaccepted) suggestions don't print as if accepted (BUG-14).
+    let bytes = api.current ? await api.current.getBytes({ dropSuggestions: true }) : null;
     if (!bytes?.byteLength && src) bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
     if (!bytes?.byteLength) throw new Error('Couldn’t read the document to print.');
     const { buildPrintPdf } = await import('@casualoffice/pdf/tools/print');
@@ -699,6 +781,8 @@ export function App() {
   };
   const download = async () => {
     if (!src) return;
+    // ⌘S on the "couldn't open" / password screen: nothing loaded to download.
+    if (document.querySelector('.cpdf--error')) return;
     // Desktop: Save writes the current bytes back to the bound file path (atomic,
     // chunked) via the native bridge — never a browser download.
     if (desktop && window.__deskApp__) {
@@ -713,13 +797,29 @@ export function App() {
       }
       return;
     }
-    // A clean save to disk supersedes the recovery snapshot.
-    cancelSnapshot();
-    void clearSnapshot();
     if (api.current) {
-      api.current.download(downloadName());
-      notify(dirty ? 'Downloaded — the file includes your changes.' : 'Downloaded.');
-      setDirty(false);
+      // Clear the unsaved state and the recovery snapshot only AFTER the file
+      // was exported and handed over — a failed export keeps both (BUG-1).
+      const wasDirty = dirty;
+      const docKey = docKeyRef.current;
+      try {
+        await api.current.download(downloadName());
+      } catch (e) {
+        console.error('Download failed', e);
+        notify('Couldn’t create the PDF to download — your changes are still here.', {
+          kind: 'error',
+          testId: 'download-failed',
+          duration: 0,
+          action: { label: 'Retry', onClick: () => void download() },
+        });
+        return;
+      }
+      if (docKey === docKeyRef.current) {
+        cancelSnapshot();
+        clearOwnSnapshot();
+        setDirty(false);
+      }
+      notify(wasDirty ? 'Downloaded — the file includes your changes.' : 'Downloaded.');
       return;
     }
     try {
@@ -768,7 +868,7 @@ export function App() {
         ? await signMod.signPdfWithP12(bytes, ownCert.p12, ownCert.passphrase, opts)
         : await signMod.signPdf({ pdf: bytes, ...opts });
       cancelSnapshot();
-      void clearSnapshot();
+      clearOwnSnapshot();
       const buffer = signed.buffer.slice(signed.byteOffset, signed.byteOffset + signed.byteLength) as ArrayBuffer;
       revokeObjectUrl();
       const blob = new Blob([buffer], { type: 'application/pdf' });
@@ -912,11 +1012,11 @@ export function App() {
       const added = (await countPages(merged)) - before;
       // primaryBytes IS the live document (annotations + form values baked) →
       // version undo returns to exactly what the user had.
-      await onDocumentReplaced(merged, primaryBytes);
+      const stepUrl = await onDocumentReplaced(merged, primaryBytes);
       // Land on the first inserted page (not wherever the user was reading).
       if (carryView.current) carryView.current.view = { ...carryView.current.view, page: before + 1, pageX: 0, pageY: 0, viewportX: 0, viewportY: 0 };
       notify(`Inserted ${added} page${added === 1 ? '' : 's'} from “${file.name}” — now showing page ${before + 1}.${notes.length ? ` ${notes.join(' ')}` : ''}`, {
-        action: { label: 'Undo', onClick: () => void versionUndo() },
+        action: versionUndoAction(stepUrl),
       });
     } catch {
       alert('Could not merge the PDF files. The inserted file may be corrupt or encrypted.');
@@ -1003,7 +1103,7 @@ export function App() {
   const aiAvailable = desktop || !!COLLAB_WS_URL || !!(window as { __casualPdfAiTransport__?: unknown }).__casualPdfAiTransport__;
   // App-owned commands. Each is ONE definition used by the menu bar AND the
   // editor's ⌘K palette (passed in as host actions), so the two never drift.
-  const openSample = () => guardDiscard(() => { revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); setDirty(false); setMode('view'); });
+  const openSample = () => guardDiscard(() => { beginDocument(`url:${DEFAULT_PDF}`); revokeObjectUrl(); clearStack(undoStack); clearStack(redoStack); unbakedRef.current = false; setSignedEditOk(false); setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); setDirty(false); setMode('view'); });
   const hostCmd = {
     open: { id: 'open', label: 'Open…', group: 'File', keys: '⌘O', icon: 'open', onSelect: openDocument },
     download: { id: 'download', label: desktop ? 'Save' : dirty ? 'Download changes' : 'Download', group: 'File', keys: '⌘S', icon: 'download', disabled: !src, onSelect: () => void download() },
@@ -1029,11 +1129,8 @@ export function App() {
     if (command === 'undo' || command === 'redo') {
       // The native menu consumes ⌘Z, so text fields get their own undo here.
       if (typing) { document.execCommand(command); return; }
-      if (command === 'undo') {
-        if (api.current?.canUndo()) api.current.undo();
-        else if (undoStack.current.length > 0) void versionUndo();
-      } else if (api.current?.canRedo()) api.current.redo();
-      else if (redoStack.current.length > 0) void versionRedo();
+      if (command === 'undo') undoAny();
+      else redoAny();
       return;
     }
     if (command === 'find') { api.current?.openSearch(); return; }
@@ -1077,8 +1174,28 @@ export function App() {
 
   // A real menu bar: every command has a menu home (Apple HIG: every toolbar
   // item is also in the menu bar; LibreOffice/Office "everything reachable").
-  const undoAny = () => { if (api.current?.canUndo()) api.current.undo(); else void versionUndo(); };
-  const redoAny = () => { if (api.current?.canRedo()) api.current.redo(); else void versionRedo(); };
+  /** Undo: the viewer's own step first; a whole-document version step only when
+   *  no tool session owns undo — falling through then would remount the viewer
+   *  and silently throw the session's unsaved state away (BUG-7). */
+  const undoAny = () => {
+    if (api.current?.canUndo()) { api.current.undo(); return; }
+    const owner = api.current?.undoOwner?.();
+    if (owner) { notify(`Nothing more to undo in ${owner}.`, { kind: 'info', testId: 'undo-blocked' }); return; }
+    if (undoStack.current.length > 0) void versionUndo();
+  };
+  const redoAny = () => {
+    if (api.current?.canRedo()) { api.current.redo(); return; }
+    const owner = api.current?.undoOwner?.();
+    if (owner) { notify(`Nothing more to redo in ${owner}.`, { kind: 'info', testId: 'undo-blocked' }); return; }
+    if (redoStack.current.length > 0) void versionRedo();
+  };
+  /** A toast "Undo" for one host version step: undoes exactly it, and is
+   *  disabled once anything else has happened since (BUG-8). */
+  const versionUndoAction = (stepUrl: string) => ({
+    label: 'Undo',
+    valid: () => srcRef.current === stepUrl && undoStack.current.length > 0 && !unbakedRef.current && !api.current?.canUndo() && !api.current?.undoOwner?.(),
+    onClick: () => void versionUndo(),
+  });
   const canUndoAny = viewerHist.canUndo || undoStack.current.length > 0;
   const canRedoAny = viewerHist.canRedo || redoStack.current.length > 0;
   const menus: MenuDef[] = [
@@ -1172,18 +1289,12 @@ export function App() {
       else if (k === 'z' && !isTyping) {
         // Two-level undo: annotation history first, then document-version undo.
         e.preventDefault();
-        if (e.shiftKey) {
-          if (api.current?.canRedo()) api.current.redo();
-          else if (redoStack.current.length > 0) void versionRedo();
-        } else {
-          if (api.current?.canUndo()) api.current.undo();
-          else if (undoStack.current.length > 0) void versionUndo();
-        }
+        if (e.shiftKey) redoAny();
+        else undoAny();
       }
       else if (k === 'y' && !isTyping) {
         e.preventDefault();
-        if (api.current?.canRedo()) api.current.redo();
-        else if (redoStack.current.length > 0) void versionRedo();
+        redoAny();
       }
       else if ((e.key === '?' || e.key === '/') && !isTyping) {
         e.preventDefault();
@@ -1277,7 +1388,7 @@ export function App() {
       <button type="button" className="appbar__icon appbar__theme" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-pressed={dark} onClick={toggleTheme}>
         <Icon name={dark ? 'sun' : 'moon'} size={20} />
       </button>
-      <div className="appbar__avatar" aria-hidden="true">S</div>
+      {/* No account avatar: there is no account (UXD-40) — collaborators show in the presence stack. */}
     </>
   );
 
@@ -1313,11 +1424,33 @@ export function App() {
           </button>
         </div>
       )}
+      {pendingRoom && !collabRefused && collabDecision.kind === 'confirm' && (
+        <div className="recoverybar" role="alertdialog" aria-label="Join co-editing session?" data-testid="collab-confirm">
+          <Icon name="share" size={16} />
+          <span className="recoverybar__text">
+            This link wants to connect to the co-editing server <b data-testid="collab-host">{collabDecision.host}</b>. Everyone there can see the
+            annotations, comments and form values of the document you open. Only join servers you trust.
+          </span>
+          <button type="button" className="recoverybar__btn recoverybar__btn--primary" onClick={confirmCollabHost}>
+            Join
+          </button>
+          <button type="button" className="recoverybar__btn" onClick={refuseCollabHost}>
+            Don’t join
+          </button>
+        </div>
+      )}
+      {collabDecision.kind === 'reject' && new URLSearchParams(window.location.search).get('collab') && !collabRefused && (
+        <div className="recoverybar" role="status">
+          <Icon name="warning" size={16} />
+          <span className="recoverybar__text">{collabDecision.reason} You’re working on your own.</span>
+          <button type="button" className="recoverybar__btn" onClick={refuseCollabHost}>OK</button>
+        </div>
+      )}
       {recovery && (
         <div className="recoverybar" role="status">
           <Icon name="refresh" size={16} />
           <span className="recoverybar__text">
-            Unsaved changes from a previous session{recovery.title ? ` (“${recovery.title}”)` : ''} —{' '}
+            Unsaved changes to <b data-testid="recovery-file">“{recovery.title || 'Untitled document'}”</b> from a previous session —{' '}
             {relativeTime(recovery.savedAt, Date.now())}.
           </span>
           <button type="button" className="recoverybar__btn recoverybar__btn--primary" onClick={() => restoreRecovery(recovery)}>
@@ -1400,8 +1533,21 @@ export function App() {
             (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'),
           );
           if (file) guardDiscard(() => openFromFile(file));
+          else if (e.dataTransfer.files.length) {
+            // Say why nothing happened, and where such a file CAN go (UXD-32).
+            const f = e.dataTransfer.files[0];
+            const isImage = /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic|avif)$/i.test(f.name);
+            notify(
+              isImage
+                ? `“${f.name}” is an image. Only PDF files open here — turn images into a PDF with Images to PDF.`
+                : `“${f.name}” isn’t a PDF. Only PDF files open here — Office files can be converted with Office to PDF.`,
+              { kind: 'info', action: { label: isImage ? 'Images to PDF' : 'Office to PDF', onClick: () => setToolsHub(isImage ? 'images-to-pdf' : 'office-to-pdf') } },
+            );
+          }
         }}
       >
+        {/* The viewer mounts its own toaster; the welcome screen needs one too. */}
+        {!src && <Toaster />}
         {src ? (
           <>
             {dragOver && (
@@ -1415,12 +1561,13 @@ export function App() {
             <CasualPdf
               key={viewerSrc ?? src}
               src={viewerSrc ?? src}
+              sessionId={sessionId}
               initialViewState={carryView.current?.src === (viewerSrc ?? src) ? carryView.current.view : undefined}
               mode={mode}
               onModeChange={changeMode}
               apiRef={api}
               onEdited={onViewerEdited}
-              onDocumentReplaced={(b, prev) => { void onDocumentReplaced(b, prev); }}
+              onDocumentReplaced={(b, prev, earlier) => { void onDocumentReplaced(b, prev, earlier); }}
               onDocumentUpdated={onDocumentUpdated}
               onUndo={undoAny}
               onRedo={redoAny}
@@ -1488,7 +1635,7 @@ export function App() {
               <button type="button" className="welcome__btn welcome__btn--primary" onClick={() => fileRef.current?.click()}>
                 Open PDF
               </button>
-              <button type="button" className="welcome__btn" onClick={() => { setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); }}>
+              <button type="button" className="welcome__btn" onClick={() => { beginDocument(`url:${DEFAULT_PDF}`); setSrc(DEFAULT_PDF); setTitle(SAMPLE_TITLE); }}>
                 Try sample
               </button>
               <button type="button" className="welcome__btn" onClick={() => setToolsHub('scan-to-pdf')}>
@@ -1591,9 +1738,10 @@ export function App() {
         <PageFurnitureDialog
           api={api.current}
           onDocumentReplaced={(bytes, previous, kind) => {
-            void onDocumentReplaced(bytes, previous);
-            notify(kind === 'bates' ? 'Bates numbers added.' : kind === 'headerfooter' ? 'Header and footer added.' : 'Watermark added to every page.', {
-              action: { label: 'Undo', onClick: () => void versionUndo() },
+            void onDocumentReplaced(bytes, previous).then((stepUrl) => {
+              notify(kind === 'bates' ? 'Bates numbers added.' : kind === 'headerfooter' ? 'Header and footer added.' : 'Watermark added to every page.', {
+                action: versionUndoAction(stepUrl),
+              });
             });
           }}
           onClose={() => setPageFurniture(false)}

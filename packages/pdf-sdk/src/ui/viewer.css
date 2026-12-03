@@ -2811,8 +2811,25 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 .cpdf__qt-chev:disabled { color: var(--color-text-disabled, #b1b1b1); cursor: not-allowed; }
 .cpdf__qt:not(:has(.cpdf__qt-chev)) .cpdf__qt-main { margin-right: 0.5rem; }
 .cpdf__qt-sep { flex: none; height: 1px; margin: 0.25rem 0.25rem; background: var(--color-border, #e1e1e1); }
-/* Pages clear the floating toolbar on the left. */
+/* Pages clear the toolbar on the left: on desktop the quick-tools card is
+   DOCKED in its own column beside the scroller (Acrobat), so a zoomed-in or
+   narrow page scrolls beside it and is never covered (UXD-14). */
 .cpdf__viewport { padding-left: 0; }
+/* ZoomGestureWrapper writes an inline `display:inline-block`; the canvas row
+   must stay a flex row so the docked tool column and the scroller sit side by side. */
+.cpdf__stage > .cpdf__zoomwrap { display: flex !important; flex-direction: row; }
+.cpdf__qtools:not(.cpdf__qtools--phone) {
+  position: relative;
+  top: auto;
+  left: auto;
+  flex: none;
+  align-self: flex-start;
+  margin: var(--space-3, 0.75rem) 0 0 var(--space-3, 0.75rem);
+  max-height: calc(100% - 1.5rem);
+}
+@container cpdf (max-width: 30rem) {
+  .cpdf__qtools:not(.cpdf__qtools--phone) { margin: var(--space-2, 0.5rem) 0 0 var(--space-2, 0.5rem); }
+}
 
 .cpdf__pop { position: relative; display: inline-flex; flex: none; }
 .cpdf__popmenu { position: fixed; z-index: 130; margin: 0; max-height: calc(100vh - 1rem); overflow-y: auto; min-width: 13rem; }
@@ -2912,6 +2929,7 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
    live in a bottom toolbar (44 px targets, safe-area aware); panels and All
    tools open as bottom sheets; a small "1 / 3" pill shows the page. */
 .cpdf__pagepill,
+.cpdf__phonezoom,
 .cpdf__sheet-handle,
 .cpdf__sheet-scrim { display: none; }
 .cpdf[data-phone='true'] .cpdf__rrail,
@@ -2941,7 +2959,8 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   display: block;
   position: absolute;
   left: 50%;
-  bottom: 0.75rem;
+  /* Top centre: the bottom corners hold the tool chip and the zoom control. */
+  top: 0.5rem;
   transform: translateX(-50%);
   z-index: 20;
   padding: 0.25rem 0.75rem;
@@ -2951,6 +2970,42 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
   font: 600 0.8125rem/1.3 var(--font-sans, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+/* Phone zoom: − · % · + at the bottom right (pinch works too). 44 px targets. */
+.cpdf[data-phone='true'] .cpdf__phonezoom {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  right: calc(0.5rem + env(safe-area-inset-right, 0px));
+  bottom: 0.5rem;
+  z-index: 20;
+  height: 2.75rem;
+  border-radius: var(--radius-pill, 999px);
+  background: rgba(34, 34, 34, 0.82);
+  color: #fff;
+  overflow: hidden;
+}
+.cpdf__phonezoom-btn,
+.cpdf__phonezoom-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 600 0.8125rem/1 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cpdf__phonezoom-pct { min-width: 3rem; }
+.cpdf__phonezoom-btn:active,
+.cpdf__phonezoom-pct:active { background: rgba(255, 255, 255, 0.18); }
+.cpdf__phonezoom :focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+@media (forced-colors: active) {
+  .cpdf[data-phone='true'] .cpdf__phonezoom { border: 1px solid CanvasText; }
 }
 /* Bottom sheets: All tools / tool panels and every side panel. */
 .cpdf[data-phone='true'] .cpdf__sheet-scrim {
@@ -2990,8 +3045,23 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 .cpdf[data-phone='true'] .cpdf__tp-row { min-height: 2.75rem; }
 .cpdf[data-phone='true'] .cpdf__rightpanel-head .cpdf-iconbtn,
 .cpdf[data-phone='true'] .cpdf__tp-head .cpdf-iconbtn { width: 2.75rem; height: 2.75rem; }
-/* The floating find bar sits under the top bar, full width. */
-.cpdf[data-phone='true'] .cpdf__search { left: 0.5rem; right: 0.5rem; transform: none; }
+/* Find docks in its own row above the pages (never over the header / title). */
+.cpdf__findrow {
+  display: flex;
+  justify-content: center;
+  padding: 0.375rem var(--space-3, 0.75rem);
+  background: var(--color-surface, #fff);
+  border-bottom: 1px solid var(--color-border, #e2e5ea);
+}
+.cpdf__findrow > .cpdf__search {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  max-width: 100%;
+}
+.cpdf[data-phone='true'] .cpdf__findrow { padding: 0.25rem 0.5rem; }
+.cpdf[data-phone='true'] .cpdf__findrow > .cpdf__search { flex: 1; }
 /* Host top bar on a phone: ☰ · name · search · mode · Download only. */
 .cpdf[data-phone='true'] .cpdf__head { gap: 0.25rem; padding: 0 0.375rem; }
 .cpdf[data-phone='true'] .cpdf__head-end { gap: 0.125rem; }
@@ -3939,3 +4009,41 @@ span.cpdf__opt:not(.cpdf__sep) { display: contents; }
 /* Phone: while a bottom sheet is open, toasts drop from the top so they never
    cover the sheet's action footer. */
 body:has(.cpdf[data-phone='true'] :is(.cpdf__toolpanel, .cpdf__rightpanel, .cpdf__panel)) .cpdf-toaster { top: 4rem; bottom: auto; }
+
+/* AI form fill — the field → value list the user approves (audit SEC-7). */
+.cpdf__fill-diff {
+  width: 100%;
+  margin-top: var(--space-4, 0.5rem);
+  border-collapse: collapse;
+  font: 400 0.8125rem/1.4 var(--font-sans, system-ui, sans-serif);
+  color: var(--color-text, #1f2430);
+}
+.cpdf__fill-diff th,
+.cpdf__fill-diff td {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--color-border, #d9dde3);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.cpdf__fill-diff thead th { font-weight: 600; color: var(--color-text-secondary, #555); }
+.cpdf__fill-diff tbody th { font-weight: 600; }
+.cpdf__fill-diff tr:not([data-known]) td { color: var(--color-text-secondary, #555); }
+.cpdf__fill-warn {
+  margin: var(--space-4, 0.5rem) 0 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-md, 6px);
+  background: var(--color-warning-soft, #fff4e0);
+  color: var(--color-text, #1f2430);
+}
+
+/* A part of the editor that crashed (the rest keeps working; the document is safe). */
+.cpdf__crash { text-align: center; }
+.cpdf__crash--panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 0.5rem);
+  align-items: center;
+  padding: var(--space-8, 1.5rem) var(--space-6, 1rem);
+  color: var(--color-text, #1f2430);
+}

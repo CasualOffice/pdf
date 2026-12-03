@@ -116,13 +116,25 @@ function uriOf(t: LinkTarget | undefined): string | undefined {
   return t?.type === 'action' && t.action.type === ACTION_URI ? t.action.uri : undefined;
 }
 
+/** `decodeURIComponent` that never throws: a link inside a PDF is untrusted
+ *  input, and a malformed escape (`mailto:%E0%A4%A`) must not take down the
+ *  editor — it is shown as written instead. */
+export function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 /** Read a target back into dialog fields (for Edit link). */
 export function specFromTarget(t: LinkTarget | undefined): LinkSpec {
   const uri = uriOf(t);
   if (uri && /^mailto:/i.test(uri)) {
     const [addr, query = ''] = uri.slice(7).split('?');
-    const subject = new URLSearchParams(query).get('subject') ?? '';
-    return { kind: 'email', email: decodeURIComponent(addr), subject };
+    let subject = '';
+    try { subject = new URLSearchParams(query).get('subject') ?? ''; } catch { /* malformed query — no subject */ }
+    return { kind: 'email', email: safeDecode(addr), subject };
   }
   if (uri) return { kind: 'web', url: uri };
   const d = destOf(t);
@@ -136,7 +148,7 @@ export function specFromTarget(t: LinkTarget | undefined): LinkSpec {
 /** One-line description for hover tooltips and menus. */
 export function describeTarget(t: LinkTarget | undefined): string {
   const uri = uriOf(t);
-  if (uri) return /^mailto:/i.test(uri) ? `Email ${decodeURIComponent(uri.slice(7).split('?')[0])}` : uri;
+  if (uri) return /^mailto:/i.test(uri) ? `Email ${safeDecode(uri.slice(7).split('?')[0])}` : uri;
   const d = destOf(t);
   if (d) return `Go to page ${d.pageIndex + 1}`;
   return 'No destination set';
@@ -155,7 +167,7 @@ export function isSafeUri(uri: string): boolean {
 export function uriLabel(uri: string): string {
   try {
     const u = new URL(uri);
-    if (u.protocol === 'mailto:') return decodeURIComponent(u.pathname);
+    if (u.protocol === 'mailto:') return safeDecode(u.pathname);
     return u.host + (u.pathname !== '/' ? u.pathname : '');
   } catch {
     return uri;

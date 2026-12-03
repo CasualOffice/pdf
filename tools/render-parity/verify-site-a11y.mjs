@@ -34,7 +34,7 @@ const shots = process.env.SHOTS;
 
 let failed = false;
 const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}: ${m}`); if (!c) failed = true; };
-const ROUTES = ['/', '/tools/', '/split-pdf/', '/sign-pdf/', '/redact-pdf/'];
+const ROUTES = ['/', '/tools/', '/split-pdf/', '/sign-pdf/', '/redact-pdf/', '/compress-pdf/', '/pdf-to-excel/', '/pdf-to-word/', '/batch-pdf/', '/404.html'];
 const browser = await chromium.launch({ headless: true });
 try {
   for (const route of ROUTES) {
@@ -50,6 +50,10 @@ try {
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(300);
         const tag = `${route} @${width} ${scheme}`;
+        // Check (and screenshot) every section: below-the-fold sections use
+        // content-visibility:auto, which would leave them unrendered for axe.
+        await page.addStyleTag({ content: 'main > section { content-visibility: visible !important; }' });
+        await page.waitForTimeout(100);
         await page.addScriptTag({ content: axeSource });
         const res = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } })).violations.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(' | ')}`));
         assert(res.length === 0, `${tag}: axe 0 violations${res.length ? `\n  ${res.join('\n  ')}` : ''}`);
@@ -61,6 +65,7 @@ try {
           const eagerBelow = await page.evaluate(() => [...document.images].filter((i) => i.loading !== 'lazy' && i.getBoundingClientRect().top > innerHeight).map((i) => i.src));
           assert(eagerBelow.length === 0, `${tag}: images below the fold are lazy${eagerBelow.length ? ` (${eagerBelow.join(', ')})` : ''}`);
         }
+        if (shots) await page.evaluate(async () => { for (const i of document.images) i.loading = 'eager'; await Promise.all([...document.images].map((i) => i.decode().catch(() => {}))); });
         if (shots) await page.screenshot({ path: join(shots, `${route.replace(/\//g, '_') || 'home'}-${width}-${scheme}.png`), fullPage: true });
         await ctx.close();
       }

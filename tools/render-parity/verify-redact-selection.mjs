@@ -49,6 +49,7 @@ async function open(src) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 1100 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.text().includes('[redact]')) console.log('CONSOLE', m.text()); });
   await page.goto(`http://127.0.0.1:${PORT}/?src=${encodeURIComponent('/' + src)}`, { waitUntil: 'networkidle', timeout: 60000 });
   await page.locator('.cpdf__viewport img').first().waitFor({ state: 'visible', timeout: 60000 });
   await page.waitForTimeout(800);
