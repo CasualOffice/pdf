@@ -110,3 +110,33 @@ test('pagesToMarkdown: headings, paragraphs, lists and tables in reading order; 
   const md = pagesToMarkdown([{ blocks: blocks as any }]);
   assert.equal(md, '# Invoice 2291\n\nThank you.\n\n- First\n- Second\n\n| Item | Qty |\n| --- | ---: |\n| Pen | 2 |\n');
 });
+
+test('ruled invoice: vertical column lines win over a narrow whitespace gap (FUN-5)', () => {
+  // ReportLab invoice grid: Item | Description | Qty | Unit | Total with column
+  // lines at 58/118/348/388/458/538. "SKU-4400" ends 14 pt before the
+  // description — less than the whitespace gutter threshold for 13-pt runs.
+  const items: TItem[] = [];
+  const row = (y: number, cells: [number, number, string][]) => cells.forEach(([x0, x1, text]) => items.push({ text, x0, x1, y0: y, y1: y + 13 }));
+  row(134, [[64, 83, 'Item'], [124, 174, 'Description'], [354, 369, 'Qty'], [394, 411, 'Unit'], [464, 486, 'Total']]);
+  for (let i = 0; i < 6; i++) row(152 + i * 18, [[64, 110, `SKU-440${i}`], [124, 300, `Widget model ${'ABCDEF'[i]} with extended warranty`], [354, 359, `${i + 2}`], [394, 424, `$${30 + i}.00`], [464, 500, `$${(30 + i) * (i + 2)}.00`]]);
+  const vrules = [58, 118, 348, 388, 458, 538].map((x) => ({ x, y0: 130, y1: 260 }));
+  const hrules = [130, 148, 260].map((y) => ({ x0: 58, x1: 538, y }));
+  const unit = 13;
+  const without = detectTables(groupRows(items), unit, hrules);
+  assert.equal(without.length, 1);
+  assert.equal(without[0]!.xs.length - 1, 4, 'whitespace alone merges Item + Description (the bug this guards)');
+  const [t] = detectTables(groupRows(items), unit, hrules, vrules);
+  const rows = tableRows(t!);
+  assert.deepEqual(rows[0], ['Item', 'Description', 'Qty', 'Unit', 'Total']);
+  assert.deepEqual(rows[1], ['SKU-4400', 'Widget model A with extended warranty', '2', '$30.00', '$60.00']);
+  assert.equal(rows.length, 7);
+  // Text extraction often joins "SKU-4400 Widget model …" into ONE run across
+  // the column line: it is split at the word break nearest the line.
+  const joined: TItem[] = items.filter((it) => !/^(SKU|Widget)/.test(it.text));
+  for (let i = 0; i < 6; i++) joined.push({ text: `SKU-440${i} Widget model ${'ABCDEF'[i]} with extended warranty`, x0: 64, x1: 300, y0: 152 + i * 18, y1: 165 + i * 18 });
+  const [tj] = detectTables(groupRows(joined), unit, hrules, vrules);
+  assert.deepEqual(tableRows(tj!)[1], ['SKU-4400', 'Widget model A with extended warranty', '2', '$30.00', '$60.00']);
+  // A decorative line that doesn't run down the table is ignored.
+  const [t2] = detectTables(groupRows(items), unit, hrules, [{ x: 200, y0: 130, y1: 140 }]);
+  assert.equal(t2!.xs.length - 1, 4);
+});

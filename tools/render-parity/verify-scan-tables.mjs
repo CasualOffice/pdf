@@ -152,6 +152,22 @@ print(json.dumps(dict(text=p.get_text(), drawings=len(p.get_drawings()), a480=x1
   assert(Object.keys(dzip).length === 2, 'digital: Download all gives a ZIP of two CSV files');
   const dmd = await readFile(await download(hub().getByRole('button', { name: 'Download Markdown' }), 'digital.md'), 'utf8');
   assert(/## Page 1, table 1/.test(dmd) && /\| Laser printer \| 2 \| 240\.00 \| 480\.00 \|/.test(dmd), 'digital: Download Markdown has the tables');
+
+  // ── C. Fully ruled invoice (FUN-5): the column lines decide the columns, so
+  // the narrow "Item" column isn't merged into "Description".
+  await page.goto(`${origin}/?src=${encodeURIComponent('/fixtures/ruled-invoice.pdf')}`, { waitUntil: 'networkidle', timeout: 60000 });
+  await page.locator('.cpdf__viewport img').first().waitFor({ timeout: 60000 });
+  await openTool('Extract tables');
+  await page.getByTestId('xtables-start').click();
+  await page.getByTestId('xtables-summary').waitFor({ timeout: 60000 });
+  const rxt = page.getByTestId('xtable');
+  assert((await rxt.count()) === 1, `ruled invoice: one table (${await rxt.count()})`);
+  await rxt.nth(0).getByRole('button', { name: 'Copy as CSV' }).click();
+  const rinv = csvRows(await clip());
+  console.log('ruled invoice:', JSON.stringify(rinv.slice(0, 2)));
+  assert(same(rinv[0], ['Item', 'Description', 'Qty', 'Unit', 'Total']), 'ruled invoice: 5 columns in the header');
+  assert(same(rinv[1], ['SKU-4400', 'Widget model A with extended warranty', '1', '$20.00', '$20.00']), 'ruled invoice: SKU and description in separate cells');
+  assert(rinv.length === 11, `ruled invoice: 11 rows (${rinv.length})`);
   assert(errors.length === 0, `no page errors (${errors.join(' | ')})`);
 } catch (err) {
   console.log('DRIVER ERROR:', err.stack || err.message);
