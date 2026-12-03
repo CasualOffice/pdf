@@ -864,7 +864,15 @@ export function App() {
       const signMod = await import('@casualoffice/pdf/sign'); // lazy: node-forge
       // The signer is the person (typed name) or the certificate's CN — never the
       // document title (BUG-16). signPdfWithP12 reads the CN when no name is given.
-      const opts = { signerName: ownCert ? undefined : signerName?.trim() || undefined, reason: 'Signed in Casual PDF' };
+      // Fail closed (audit FUN-22/23): besides the SDK's structural + signature
+      // re-check, PDFium (the viewer's engine) must open the signed file and read
+      // the same pages as before — otherwise nothing is downloaded.
+      const source = bytes;
+      const extraCheck = async (out: Uint8Array) => {
+        const { assertSameDocument } = await import('@casualoffice/pdf/tools/render');
+        await assertSameDocument(source, out, { maxPages: 50 });
+      };
+      const opts = { signerName: ownCert ? undefined : signerName?.trim() || undefined, reason: 'Signed in Casual PDF', extraCheck };
       if (!ownCert && !opts.signerName) throw new Error('Enter your name to sign.');
       const signed = ownCert
         ? await signMod.signPdfWithP12(bytes, ownCert.p12, ownCert.passphrase, opts)
@@ -938,14 +946,19 @@ export function App() {
     }
     setBusyMsg(`Merging ${pdfs.length} PDFs…`);
     try {
-      const { mergePdfs, countPages } = await import('@casualoffice/pdf/merge');
+      const { mergePdfsWithNotes, countPages } = await import('@casualoffice/pdf/merge');
       let out: Uint8Array = new Uint8Array(await pdfs[0].arrayBuffer());
-      for (const f of pdfs.slice(1)) out = await mergePdfs(out, new Uint8Array(await f.arrayBuffer()));
+      const notes = new Set<string>();
+      for (const f of pdfs.slice(1)) {
+        const r = await mergePdfsWithNotes(out, new Uint8Array(await f.arrayBuffer()));
+        out = r.bytes;
+        r.notes.forEach((n) => notes.add(n));
+      }
       const pages = await countPages(out);
       const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
       openFromFile(new File([buffer], 'merged.pdf', { type: 'application/pdf' }));
       setDirty(true); // not saved anywhere yet
-      notify(`Merged ${pdfs.length} PDFs into one ${pages}-page document. Download to save it.`, { testId: 'merge-done' });
+      notify(`Merged ${pdfs.length} PDFs into one ${pages}-page document. Download to save it.${notes.size ? ` ${[...notes].join(' ')}` : ''}`, { testId: 'merge-done' });
     } catch {
       alert('Could not merge these PDFs. One of them may be damaged or password-protected — unlock it first.');
     } finally {
@@ -1002,16 +1015,17 @@ export function App() {
     }
     setBusyMsg('Inserting PDF…');
     try {
-      const { mergePdfs, countPages } = await import('@casualoffice/pdf/merge');
+      const { mergePdfsWithNotes, countPages } = await import('@casualoffice/pdf/merge');
       const before = api.current?.pageCount() || (await countPages(primaryBytes));
-      const merged = await mergePdfs(primaryBytes, secondaryBytes);
+      // Both files' forms, bookmarks, links, attachments… are kept (preserve.ts).
+      const { bytes: merged, notes } = await mergePdfsWithNotes(primaryBytes, secondaryBytes);
       const added = (await countPages(merged)) - before;
       // primaryBytes IS the live document (annotations + form values baked) →
       // version undo returns to exactly what the user had.
       const stepUrl = await onDocumentReplaced(merged, primaryBytes);
       // Land on the first inserted page (not wherever the user was reading).
       if (carryView.current) carryView.current.view = { ...carryView.current.view, page: before + 1, pageX: 0, pageY: 0, viewportX: 0, viewportY: 0 };
-      notify(`Inserted ${added} page${added === 1 ? '' : 's'} from “${file.name}” — now showing page ${before + 1}.`, {
+      notify(`Inserted ${added} page${added === 1 ? '' : 's'} from “${file.name}” — now showing page ${before + 1}.${notes.length ? ` ${notes.join(' ')}` : ''}`, {
         action: versionUndoAction(stepUrl),
       });
     } catch {
@@ -1241,7 +1255,8 @@ export function App() {
       label: 'Pages',
       items: () => [
         editorItem('organize', 'Organize pages'),
-        editorItem('rotate-pages', 'Rotate pages'),
+        // The one Rotate pages: the tool (all / odd / even / range), shown rotated in the editor.
+        { label: 'Rotate pages…', disabled: !src, onSelect: () => setToolsHub('rotate') },
         editorItem('extract-pages', 'Extract pages'),
         editorItem('ocr', 'Recognize text (OCR)'),
         { divider: true },

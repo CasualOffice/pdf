@@ -121,6 +121,7 @@ dependencies = [
  "getrandom 0.3.4",
  "image",
  "lopdf",
+ "md-5",
  "p256",
  "pdfium-render",
  "sha2",

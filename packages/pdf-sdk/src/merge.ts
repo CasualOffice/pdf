@@ -21,38 +21,43 @@ export interface MergeOptions {
  * Merge `secondary` pages into `primary`, returning new PDF bytes.
  *
  * The merged document contains all of `primary`'s pages with `secondary`'s
- * selected pages either prepended or appended. Both documents' annotations,
- * forms, and embedded resources are preserved by pdf-lib's page-copy logic.
+ * selected pages either prepended or appended. Built with `assemblePdf`
+ * (tools/preserve.ts): BOTH documents' form fields stay live in one /AcroForm
+ * (clashing names renamed), both outlines are kept and remapped, the inserted
+ * pages' links point at their new page numbers, and the primary's metadata,
+ * tags, labels, attachments and layers are kept.
  */
 export async function mergePdfs(
   primary: Uint8Array,
   secondary: Uint8Array,
   options: MergeOptions = {},
 ): Promise<Uint8Array> {
+  return (await mergePdfsWithNotes(primary, secondary, options)).bytes;
+}
+
+/** `mergePdfs` plus plain-language notes on anything that couldn't be kept. */
+export async function mergePdfsWithNotes(
+  primary: Uint8Array,
+  secondary: Uint8Array,
+  options: MergeOptions = {},
+): Promise<{ bytes: Uint8Array; notes: string[] }> {
   const { PDFDocument } = await import('pdf-lib');
+  const { assembleBytes } = await import('./tools/preserve.ts');
   const { position = 'append', pages: pageFilter } = options;
 
   const [primaryDoc, secondaryDoc] = await Promise.all([
-    PDFDocument.load(primary, { ignoreEncryption: true }),
-    PDFDocument.load(secondary, { ignoreEncryption: true }),
+    PDFDocument.load(primary, { ignoreEncryption: true, updateMetadata: false }),
+    PDFDocument.load(secondary, { ignoreEncryption: true, updateMetadata: false }),
   ]);
 
   const secondaryPageCount = secondaryDoc.getPageCount();
-  const indices =
-    pageFilter ??
-    Array.from({ length: secondaryPageCount }, (_, i) => i);
+  const indices = pageFilter ?? Array.from({ length: secondaryPageCount }, (_, i) => i);
   const validIndices = indices.filter((i) => i >= 0 && i < secondaryPageCount);
-
-  const copiedPages = await primaryDoc.copyPages(secondaryDoc, validIndices);
-
-  if (position === 'prepend') {
-    copiedPages.forEach((page, i) => primaryDoc.insertPage(i, page));
-  } else {
-    copiedPages.forEach((page) => primaryDoc.addPage(page));
-  }
-
-  const merged = await primaryDoc.save({ useObjectStreams: false });
-  return new Uint8Array(merged);
+  const own = primaryDoc.getPageIndices().map((page) => ({ source: 0, page }));
+  const added = validIndices.map((page) => ({ source: 1, page }));
+  const picks = position === 'prepend' ? [...added, ...own] : [...own, ...added];
+  const r = await assembleBytes([primaryDoc, secondaryDoc], picks, { metadataFrom: 0 });
+  return { bytes: r.bytes, notes: r.notes };
 }
 
 /** Number of pages in a PDF (lazy pdf-lib, same chunk as the merge). */

@@ -110,6 +110,17 @@ export function ResultBox({ ctx, bytes, fileName, children, onReset }: {
   );
 }
 
+/** What a page tool couldn't carry over (PDF/A claim, tags, signatures…),
+ *  in plain language — never silently. */
+export function StructureNotes({ notes }: { notes?: string[] }) {
+  if (!notes?.length) return null;
+  return (
+    <ul className="pe-hint" data-testid="structure-notes" style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
+      {notes.map((n) => <li key={n}>{n}</li>)}
+    </ul>
+  );
+}
+
 export function SignatureNote({ count }: { count: number }) {
   if (!count) return null;
   return (

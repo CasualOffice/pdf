@@ -75,8 +75,8 @@ GitHub Pages can't send headers, so the policy is a `<meta>` tag in
 
 ```text
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:;
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-img-src 'self' data: blob:; font-src 'self' data: blob: https://cdn.jsdelivr.net https://fonts.gstatic.com;
+style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self' data: blob: https://cdn.jsdelivr.net;
 connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co wss: ws://localhost:* ws://127.0.0.1:*;
 media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'
 ```
@@ -87,8 +87,9 @@ worker. `https://static.cloudflareinsights.com` is the Cloudflare Web Analytics 
 that Cloudflare (which proxies pdf.casualoffice.org) injects at the edge; without it every
 editor load logged a CSP violation. It counts page views without cookies and adds no new
 party, since Cloudflare already serves the page. The network hosts are jsdelivr (fonts), Hugging Face and its CDN
-redirects (OCR models), Google Fonts (design-system CSS), and the collab
-WebSocket. `'unsafe-inline'` styles remain because libraries inject `<style>`
+redirects (OCR models), and the collab WebSocket. Google Fonts is not
+used: the design-system font `@import` blocked first paint when that origin
+hung (REL-1), and the app uses none of those families. `'unsafe-inline'` styles remain because libraries inject `<style>`
 tags.
 
 **Trusted Types** are not enforced yet: EmbedPDF and onnxruntime build blob
@@ -133,6 +134,56 @@ is never the document title (BUG-16). Gates:
 self-signed, real chain with and without an anchor, same-name fake root, key
 usage, expiry, a fake `/ByteRange`, appended bytes, wrapping, signer name),
 `verify-signature-tamper.test.ts`, and `verify-signature-{details,owncert,openssl}.mjs`.
+
+### Writing signatures (audit FUN-22 / FUN-23, fixed 2026-12-03)
+
+The old placeholder writer (`@signpdf/placeholder-plain`) spliced text into the
+raw dictionary of the catalog / page / AcroForm. In the browser bundle it wrote
+`/AcroForm` after LibreOffice / ReportLab / PDF/A catalogs had already closed,
+and `/Fields [EO 0 R …]` over an existing form or signature. No other reader
+saw a signature (pdfsig, pyHanko), forms broke, the first signature of a
+countersigned file was detached — and our own badge said "Certified". It has
+been removed.
+
+`packages/pdf-sdk/src/sign-placeholder.ts` now writes a real incremental
+update: pdf-lib parses the file (classic xref, xref streams, object streams),
+and every changed object (page 1 or its `/Annots` array, the AcroForm or its
+`/Fields` array, the catalog when the AcroForm is new or inline) is written out
+whole as a new revision by pdf-lib's object serializer, with the new field
+APPENDED to the existing `/Fields`. The cross-reference section matches the
+file's kind (table or stream) and chains `/Prev` to the previous one. The
+original bytes are never modified. Encrypted files are refused in plain words
+(new objects would need the file key). Only an unsigned file whose own xref
+chain is damaged is normalised first; an already-signed file never is.
+
+**Fail closed.** `checkSignedOutput` re-reads every signed file before it is
+returned, and throws (nothing is downloaded) unless: the original bytes are an
+exact prefix; pdf-lib parses it with no invalid objects; every earlier form
+field and page-1 annotation is still referenced, plus exactly one new field;
+our verifier finds exactly one more signature, intact and covering the whole
+file; every signature that was intact before still is. The web app also has
+PDFium (the viewer's engine) open the result and compare page count + text.
+Gates: `verify-signing-realworld.test.ts` (LibreOffice, LibreOffice PDF/A,
+ReportLab, a ReportLab form, pyHanko-signed files over a classic xref and an
+xref stream, signing twice, a 1 MB file, broken outputs refused) and the browser
+E2E `verify-signature-realworld.mjs`; both check the output with qpdf (pikepdf),
+pyHanko, PyMuPDF and pdfsig (`validate-signed.py`). Fixtures:
+`make-sigsec-fixtures.py`. Also fixed on the way: the verifier overflowed the
+call stack hashing files over ~150 KB (forge's `binary.raw.encode`).
+
+### Removing passwords (audit FUN-1 / FUN-2, fixed 2026-12-03)
+
+- **Owner password on RC4 / AES-128 files.** lopdf 0.36 authenticates the owner
+  password and then derives the file key from it as if it were the user
+  password, so R2–R4 files were "decrypted" with the wrong key: RC4 output was
+  still-encrypted streams marked unencrypted (blank pages), AES-128 failed as
+  "damaged". `restrict.rs` `unlock_pdf` now recovers the user password from
+  `/O` (ISO 32000 Algorithm 7) and decrypts with it, then refuses to return a
+  file whose page content streams don't decode (`DECRYPT_FAILED`). The JS
+  wrapper (`tools/security.ts` `unlockPdf`) additionally has PDFium compare page
+  count + text of the locked and unlocked files. Gate: Rust
+  `owner_password_unlocks_rc4_and_aes128` (RC4-40, RC4-128, AES-128, AES-256
+  fixtures: owner unlock == user unlock).
 
 ## 5. Redaction (what "removed" means)
 
@@ -201,7 +252,8 @@ core (report only).
 
 Fixed at introduction:
 
-- Critical: `crypto-js` < 4.2 (via `@signpdf/placeholder-plain` → pdfkit),
+- Critical: `crypto-js` < 4.2 (via `@signpdf/placeholder-plain` → pdfkit — the
+  package itself was removed on 2026-12-03, see §4),
   `cross-spawn` < 7.1 and `proxy-addr` < 2.0.8 (both via
   `@modelcontextprotocol/sdk`), all pinned up with pnpm overrides.
 - High: `node-forge` → ^1.4.4 (shipped: signing and verification),

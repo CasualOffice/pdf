@@ -14,7 +14,7 @@
  *    from each in turn. Leftover pages from the longer side go at the end.
  */
 import type { PDFDocument } from 'pdf-lib';
-import { loadPdf, savePdf } from './pageedit-util.ts';
+import { loadPdf } from './pageedit-util.ts';
 
 export class PagesAbortedError extends Error {
   constructor() { super('Cancelled.'); this.name = 'AbortError'; }
@@ -100,15 +100,19 @@ function annotatedPages(doc: PDFDocument, lib: typeof import('pdf-lib')): number
   return out;
 }
 
-/** Remove 1-based pages. Refuses to remove every page. */
-export async function removePages(src: Uint8Array, pages: number[]): Promise<{ bytes: Uint8Array; removed: number; pageCount: number }> {
+/** Remove 1-based pages. Refuses to remove every page. Bookmarks, links and
+ *  tags that pointed at a removed page are removed with it; the form, labels,
+ *  attachments etc. stay (preserve.ts). */
+export async function removePages(src: Uint8Array, pages: number[]): Promise<{ bytes: Uint8Array; removed: number; pageCount: number; notes: string[] }> {
   const doc = await loadPdf(src);
   const n = doc.getPageCount();
-  const set = [...new Set(pages)].filter((p) => p >= 1 && p <= n).sort((a, b) => b - a);
-  if (!set.length) throw new Error('No pages were selected to remove.');
-  if (set.length >= n) throw new Error('Every page would be removed. Keep at least one page.');
-  for (const p of set) doc.removePage(p - 1);
-  return { bytes: await savePdf(doc), removed: set.length, pageCount: doc.getPageCount() };
+  const set = new Set([...new Set(pages)].filter((p) => p >= 1 && p <= n));
+  if (!set.size) throw new Error('No pages were selected to remove.');
+  if (set.size >= n) throw new Error('Every page would be removed. Keep at least one page.');
+  const { assembleBytes } = await import('./preserve.ts');
+  const picks = doc.getPageIndices().filter((i) => !set.has(i + 1)).map((page) => ({ source: 0, page }));
+  const r = await assembleBytes([doc], picks);
+  return { bytes: r.bytes, removed: set.size, pageCount: r.pageCount, notes: r.notes };
 }
 
 // ─── Alternate & mix ────────────────────────────────────────────────────────
@@ -146,9 +150,9 @@ export function duplexSides(n: number): { fronts: number[]; backs: number[] } {
   return { fronts: Array.from({ length: half }, (_, i) => i), backs: Array.from({ length: n - half }, (_, i) => half + i) };
 }
 
-/** Interleave two PDFs (or, with `b` omitted, the fronts/backs halves of `a`). */
-export async function alternateMix(a: Uint8Array, b: Uint8Array | null, o: MixOptions = {}): Promise<{ bytes: Uint8Array; pageCount: number; fromA: number; fromB: number }> {
-  const { PDFDocument } = await import('pdf-lib');
+/** Interleave two PDFs (or, with `b` omitted, the fronts/backs halves of `a`).
+ *  Both documents' forms, bookmarks, attachments, tags… are kept (preserve.ts). */
+export async function alternateMix(a: Uint8Array, b: Uint8Array | null, o: MixOptions = {}): Promise<{ bytes: Uint8Array; pageCount: number; fromA: number; fromB: number; notes: string[] }> {
   const docA = await loadPdf(a);
   let docB: PDFDocument;
   try {
@@ -167,12 +171,9 @@ export async function alternateMix(a: Uint8Array, b: Uint8Array | null, o: MixOp
     sideB = s.backs;
   }
   const order = mixOrder(sideA.length, sideB.length, o);
-  const out = await PDFDocument.create({ updateMetadata: false });
-  const pa = await out.copyPages(docA, sideA);
-  const pb = b ? await out.copyPages(docB, sideB) : await out.copyPages(docA, sideB);
-  for (const [side, i] of order) out.addPage(side === 'a' ? pa[i]! : pb[i]!);
-  const title = docA.getTitle();
-  if (title) out.setTitle(title);
-  out.setProducer('Casual PDF');
-  return { bytes: await savePdf(out), pageCount: order.length, fromA: sideA.length, fromB: sideB.length };
+  const { assembleBytes } = await import('./preserve.ts');
+  const sources = b ? [docA, docB] : [docA];
+  const picks = order.map(([side, i]) => (side === 'a' ? { source: 0, page: sideA[i]! } : { source: b ? 1 : 0, page: sideB[i]! }));
+  const r = await assembleBytes(sources, picks);
+  return { bytes: r.bytes, pageCount: r.pageCount, fromA: sideA.length, fromB: sideB.length, notes: r.notes };
 }

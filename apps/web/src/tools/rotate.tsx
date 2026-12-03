@@ -77,7 +77,7 @@ function RotatePanel({ ctx, signal, setBusy }: ToolPanelProps) {
       <div className="tool-panel">
         <ResultBox ctx={ctx} bytes={result.bytes} fileName={`${ctx.baseName}-rotated.pdf`} onReset={() => { setPhase('idle'); setResult(null); }}>
           Rotated {fmtPages(result.rotated)} {dir.label.toLowerCase()}. Text, links and annotations are unchanged.
-          <span className="pe-hint">The editor shows pages in their original orientation; the new rotation appears when the file is opened in any PDF reader.</span>
+          <span className="pe-hint">Choose Replace in editor to see the rotated pages here, or Download the rotated copy.</span>
         </ResultBox>
       </div>
     );

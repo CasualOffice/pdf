@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import type { NupCount, NupOrder, ResizeMode } from '@casualoffice/pdf/tools/layout';
 import { parsePageRange, loadPdf, countSignatures } from '@casualoffice/pdf/tools/pageedit-util';
 import type { ToolDef, ToolPanelProps } from './types';
-import { ErrorBox, ResultBox, SignatureNote, plainError, useDocumentBytes } from './pageedit-ui';
+import { ErrorBox, ResultBox, SignatureNote, StructureNotes, plainError, useDocumentBytes } from './pageedit-ui';
 import { CancellableProgress, plural, useToolRun } from './run-ui';
 
 /**
@@ -69,7 +69,7 @@ function NupPanel({ ctx, signal, setBusy }: ToolPanelProps) {
   const [marginMm, setMarginMm] = useState('6');
   const [gapMm, setGapMm] = useState('3');
   const [border, setBorder] = useState(false);
-  const run = useToolRun<{ bytes: Uint8Array; sheets: number; pages: number }>(signal, setBusy, 'The pages couldn’t be arranged.');
+  const run = useToolRun<{ bytes: Uint8Array; sheets: number; pages: number; notes?: string[] }>(signal, setBusy, 'The pages couldn’t be arranged.');
   const mm = (s: string) => (/^\d+(\.\d+)?$/.test(s.trim()) ? Number(s) : null);
   const m = mm(marginMm), g = mm(gapMm);
   const fieldError = m == null || g == null ? 'Margins must be numbers (millimetres), 0 or more.' : m > 60 || g > 60 ? 'Margins can be at most 60 mm.' : null;
@@ -94,6 +94,7 @@ function NupPanel({ ctx, signal, setBusy }: ToolPanelProps) {
         <ResultBox ctx={ctx} bytes={r.bytes} fileName={`${ctx.baseName}-${count}up.pdf`} onReset={run.reset}>
           <span data-testid="nup-result">Put {plural(r.pages, 'page')} on {plural(r.sheets, 'sheet')}, {count} per sheet.</span>
           <span className="pe-hint">Comments and filled form fields were drawn onto the pages. Text stays sharp and selectable.</span>
+          <StructureNotes notes={r.notes} />
         </ResultBox>
       </div>
     );
@@ -152,7 +153,7 @@ function BookletPanel({ ctx, signal, setBusy }: ToolPanelProps) {
   const signatures = useSignatures(bytes);
   const [rtl, setRtl] = useState(false);
   const [paper, setPaper] = useState('');
-  const run = useToolRun<{ bytes: Uint8Array; sides: number; blanks: number }>(signal, setBusy, 'The booklet couldn’t be made.');
+  const run = useToolRun<{ bytes: Uint8Array; sides: number; blanks: number; notes?: string[] }>(signal, setBusy, 'The booklet couldn’t be made.');
   const apply = () => {
     if (!bytes) return;
     void run.start('Making booklet…', async (sig, report) => {
@@ -168,6 +169,7 @@ function BookletPanel({ ctx, signal, setBusy }: ToolPanelProps) {
         <ResultBox ctx={ctx} bytes={r.bytes} fileName={`${ctx.baseName}-booklet.pdf`} onReset={run.reset}>
           <span data-testid="booklet-result">Booklet ready: {plural(r.sides / 2, 'sheet')} of paper ({plural(r.sides, 'printed side')}){r.blanks ? `, with ${plural(r.blanks, 'blank page')} added at the end` : ''}.</span>
           <span className="pe-hint">Print double-sided, flipping on the SHORT edge. Fold the stack in half and staple along the fold.</span>
+          <StructureNotes notes={r.notes} />
         </ResultBox>
       </div>
     );
