@@ -34,6 +34,7 @@ import {
   KeyRound,
   LayoutGrid,
   Layers,
+  Link2,
   Lock,
   LockOpen,
   Menu,
@@ -494,6 +495,7 @@ function Features() {
               [TextCursorInput, 'Prepare a form', 'Turn a flat PDF into a fillable form: auto-detect blank lines, boxes and checkboxes, or place text, checkbox, radio, dropdown, date and signature fields yourself.'],
               [Type, 'Quick text edits', 'Fix a typo or a value in place. Bold, italic and colour stay where they were, in a matching typeface.'],
               [Files, 'Pages', 'Reorder, rotate, delete and extract pages; insert another PDF; add a watermark, header and footer or Bates numbers.'],
+              [Link2, 'Links and bookmarks', 'Turn text or any area into a link to a website, a page or an email address. Build a nested bookmark outline by dragging. Both are saved in the file.'],
             ]}
           />
         </div>

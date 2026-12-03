@@ -100,7 +100,9 @@ export type IconName =
   | 'compress'
   | 'layers'
   | 'select-rect'
-  | 'file';
+  | 'file'
+  | 'link'
+  | 'bookmark-add';
 
 interface IconProps {
   name: IconName;

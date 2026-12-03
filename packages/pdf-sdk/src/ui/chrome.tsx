@@ -71,7 +71,12 @@ import type { RunAnalysis } from '../textedit-analyze';
 import { isBold, normalizeSpans, sameStyle, spansText, toEditSpans, type EditSpan, type SpanStyle } from '../textedit-spans';
 import { cssFace, faceAvailable } from '../textedit-fontface';
 import { useScrollState, useViewStateContinuity } from './view-state';
-import { notify } from './toast';
+import { notify, dismissToast } from './toast';
+import { LinkDialog } from './LinkDialog';
+import { BookmarksPanel } from './BookmarksPanel';
+import { describeTarget, isSafeUri, specFromTarget, uriLabel, type LinkSpec, type LinkTarget } from '../tools/links';
+import { writeOutline, type OutlineDest, type OutlineItem } from '../tools/outline';
+import { loadPdf, countSignatures } from '../tools/pageedit-util';
 import { useFormAuthor, useFormAuthorKeys, FormAuthorLayer, FormAuthorPanel, fieldTypeItems, pageGray, newFormFieldId, type Proposal } from './form-author-ui';
 import { uniqueName, defaultName, type FieldKind } from '../tools/form-fields.ts';
 import './viewer.css';
@@ -1300,7 +1305,7 @@ function AnnotationObjectBar({
 }
 
 /* ── Menu entries (flyouts, rail menus, palette) ─────────────────────────── */
-type MenuEntry =
+export type MenuEntry =
   | { kind: 'item'; id: string; label: string; icon?: IconName; swatch?: string; keys?: string; checked?: boolean; disabled?: boolean; onSelect: () => void }
   | { kind: 'sep'; id: string }
   | { kind: 'heading'; id: string; label: string };
@@ -2608,74 +2613,6 @@ function ThumbnailSidebar({ documentId, onClose, onPageMenu }: { documentId: str
             </button>
           )}
         </ThumbnailsPane>
-      </div>
-    </aside>
-  );
-}
-
-function OutlineSidebar({ documentId, onClose }: { documentId: string; onClose: () => void }) {
-  const { provides } = useBookmarkCapability();
-  const { provides: scrollApi } = useScroll(documentId);
-  const [items, setItems] = useState<Bookmark[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    const scope = provides?.forDocument(documentId);
-    if (!scope) {
-      // No bookmark capability yet — don't spin forever; show the empty state.
-      setLoaded(true);
-      return;
-    }
-    scope
-      .getBookmarks()
-      .toPromise()
-      .then((res) => {
-        if (!cancelled) {
-          setItems((res?.bookmarks ?? []) as Bookmark[]);
-          setLoaded(true);
-        }
-      })
-      .catch(() => !cancelled && setLoaded(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [provides, documentId]);
-  const go = (bm: Bookmark) => {
-    const t = bm.target;
-    if (t?.type === 'destination' && t.destination) scrollApi?.scrollToPage({ pageNumber: t.destination.pageIndex + 1 });
-  };
-  const tree = (nodes: Bookmark[], depth = 0): ReactNode =>
-    nodes.map((bm, i) => (
-      <Fragment key={`${depth}-${i}-${bm.title}`}>
-        <button type="button" className="cpdf__outline-item" style={{ paddingLeft: `${0.5 + depth * 0.875}rem` }} onClick={() => go(bm)}>
-          {bm.title}
-        </button>
-        {bm.children?.length ? tree(bm.children, depth + 1) : null}
-      </Fragment>
-    ));
-  return (
-    <aside className="cpdf__panel" aria-label="Document outline">
-      <div className="cpdf__panel-head">
-        <span>Outline</span>
-        <IconButton icon="close" label="Close outline" onClick={onClose} />
-      </div>
-      <div className="cpdf__panel-body">
-        {!loaded ? (
-          <div className="cpdf__empty">
-            <span className="cpdf__spinner" aria-hidden="true" />
-            <span className="cpdf__empty-title">Loading outline…</span>
-          </div>
-        ) : items.length ? (
-          tree(items)
-        ) : (
-          <div className="cpdf__empty">
-            <span className="cpdf__empty-icon">
-              <Icon name="outline" size={28} />
-            </span>
-            <span className="cpdf__empty-title">No outline</span>
-            <span className="cpdf__empty-hint">This document has no bookmarks or table of contents.</span>
-          </div>
-        )}
       </div>
     </aside>
   );
@@ -5458,6 +5395,193 @@ export function Viewer({
     if (fa.fields.length) setConfirmFormDiscard(true);
     else fa.reset();
   };
+
+  // ── Links (Acrobat "Add/Edit link") ──────────────────────────────────────
+  // LINK annotations via the EmbedPDF annotation plugin: drawn with its `link`
+  // tool (or made from a text selection / the context menu), selectable with
+  // move/resize handles in Edit, followed on click in View. The target is
+  // written by PDFium (/A /URI or /A /GoTo) and round-trips on Download.
+  type LinkDlg =
+    | { kind: 'drawn'; pageIndex: number; id: string }
+    | { kind: 'rects'; rects: { pageIndex: number; rect: AnnoRect }[] }
+    | { kind: 'edit'; pageIndex: number; id: string; spec: LinkSpec };
+  const [linkDlg, setLinkDlg] = useState<LinkDlg | null>(null);
+  const linkHintRef = useRef(0);
+  const pageTopOf = useCallback(
+    (pi: number) => (docCapRef.current?.getDocument(documentId)?.pages?.[pi]?.size as { height: number } | undefined)?.height ?? 792,
+    [documentId],
+  );
+  /** Ask before leaving the app; only http(s) / mailto ever open. */
+  const openExternal = useCallback((uri: string) => {
+    if (!isSafeUri(uri)) {
+      notify('This link can’t be opened — it isn’t a web or email address.', { kind: 'error' });
+      return;
+    }
+    const mail = /^mailto:/i.test(uri);
+    notify(mail ? `Send an email to ${uriLabel(uri)}?` : `Open ${uriLabel(uri)}? It opens in a new tab.`, {
+      kind: 'info',
+      testId: 'link-confirm',
+      action: { label: mail ? 'Write email' : 'Open', onClick: () => window.open(uri, '_blank', 'noopener,noreferrer') },
+    });
+  }, []);
+  useEffect(() => {
+    if (!annoCap) return;
+    return annoCap.onNavigate((ev) => {
+      if (ev.documentId !== documentId) return;
+      if (ev.result.outcome === 'uri') openExternal(ev.result.uri);
+      else if (ev.result.outcome === 'destination') scrollProvidesRef.current?.scrollToPage({ pageNumber: ev.result.destination.pageIndex + 1 });
+      else if (ev.result.outcome === 'unsupported') notify('This link points somewhere Casual PDF can’t open (another file or an app).', { kind: 'info' });
+    });
+  }, [annoCap, documentId, openExternal]);
+  // A link drawn with the tool has no destination yet → ask where it goes.
+  useEffect(() => {
+    if (!annoApi) return;
+    return annoApi.onAnnotationEvent((ev) => {
+      if (ev.type !== 'create') return;
+      const a = ev.annotation as { type?: number; id: string; pageIndex: number; target?: unknown };
+      if (a.type !== 2 || a.target || annoApi.getActiveTool()?.id !== 'link') return;
+      annoApi.setActiveTool(null);
+      if (linkHintRef.current) dismissToast(linkHintRef.current);
+      setLinkDlg({ kind: 'drawn', pageIndex: a.pageIndex, id: a.id });
+    });
+  }, [annoApi]);
+  const linkDefaults = () => {
+    const d = (annoCap?.getTool('link')?.defaults ?? {}) as Record<string, unknown>;
+    return { strokeColor: '#1a5fd6', strokeWidth: 1, strokeStyle: 4 /* UNDERLINE */, flags: ['print'], ...d };
+  };
+  const linkTargetOf = (id: string): LinkTarget | undefined =>
+    (annoApi?.getAnnotationById(id)?.object as { target?: LinkTarget } | undefined)?.target;
+  const editLink = (pageIndex: number, id: string) => {
+    ensureWrite();
+    setLinkDlg({ kind: 'edit', pageIndex, id, spec: specFromTarget(linkTargetOf(id)) });
+  };
+  const removeLink = (pageIndex: number, id: string) => {
+    ensureWrite();
+    deleteWithUndo(annoApi, [{ pageIndex, id }], history ? () => history.undo() : undefined);
+  };
+  const followLink = (id: string) => {
+    const t = linkTargetOf(id);
+    if (t) void annoApi?.navigateTarget(t as never);
+    else notify('This link has no destination yet.', { kind: 'info' });
+  };
+  const linkFromSelection = () => {
+    const sel = selectionCap?.getFormattedSelection(documentId) ?? [];
+    if (!sel.length) return;
+    ensureWrite();
+    setLinkDlg({ kind: 'rects', rects: sel.map((s) => ({ pageIndex: s.pageIndex, rect: s.rect as AnnoRect })) });
+    selectionCap?.clear(documentId);
+  };
+  const linkAt = (pageIndex: number, x: number, y: number) => {
+    ensureWrite();
+    const size = docCap?.getDocument(documentId)?.pages?.[pageIndex]?.size as { width: number; height: number } | undefined;
+    const w = 120;
+    const h = 20;
+    const ox = Math.max(0, Math.min(x, (size?.width ?? x + w) - w));
+    const oy = Math.max(0, Math.min(y, (size?.height ?? y + h) - h));
+    setLinkDlg({ kind: 'rects', rects: [{ pageIndex, rect: { origin: { x: ox, y: oy }, size: { width: w, height: h } } }] });
+  };
+  const submitLink = (target: LinkTarget) => {
+    const dlg = linkDlg;
+    setLinkDlg(null);
+    if (!dlg || !annoApi) return;
+    if (dlg.kind === 'rects') {
+      const ids: string[] = [];
+      for (const r of dlg.rects) {
+        const id = genId();
+        ids.push(id);
+        annoApi.createAnnotation(r.pageIndex, { ...linkDefaults(), type: 2, id, pageIndex: r.pageIndex, rect: r.rect, target } as Parameters<NonNullable<typeof annoApi>['createAnnotation']>[1]);
+      }
+      const last = dlg.rects[dlg.rects.length - 1];
+      if (last && mode !== 'view') setTimeout(() => annoApi.selectAnnotation(last.pageIndex, ids[ids.length - 1]), 0);
+    } else {
+      annoApi.updateAnnotations([{ pageIndex: dlg.pageIndex, id: dlg.id, patch: { target } as never }]);
+      setTimeout(() => annoApi.selectAnnotation(dlg.pageIndex, dlg.id), 0);
+    }
+    notify(dlg.kind === 'edit' ? `Link updated — ${describeTarget(target)}.` : `Link added — ${describeTarget(target)}.`, { testId: 'link-saved' });
+  };
+  const cancelLink = () => {
+    const dlg = linkDlg;
+    setLinkDlg(null);
+    // A drawn area without a destination isn't a link — take it back out.
+    if (dlg?.kind === 'drawn') annoApi?.deleteAnnotations([{ pageIndex: dlg.pageIndex, id: dlg.id }]);
+  };
+  const removeFromDialog = () => {
+    const dlg = linkDlg;
+    setLinkDlg(null);
+    if (dlg && dlg.kind !== 'rects') removeLink(dlg.pageIndex, dlg.id);
+  };
+  // Hover: show where a link goes (imperative tooltip — no re-render per move).
+  const linkTipRef = useRef<HTMLDivElement>(null);
+  const linkTipRaf = useRef(0);
+  const hideLinkTip = () => {
+    cancelAnimationFrame(linkTipRaf.current);
+    const el = linkTipRef.current;
+    if (el && !el.hidden) el.hidden = true;
+  };
+  const hoverLink = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch' || e.buttons) { hideLinkTip(); return; }
+    const x = e.clientX;
+    const y = e.clientY;
+    cancelAnimationFrame(linkTipRaf.current);
+    linkTipRaf.current = requestAnimationFrame(() => {
+      const el = linkTipRef.current;
+      if (!el || !annoApi) return;
+      const links = (annoApi.getAnnotations() ?? []).filter((a) => (a.object as { type?: number }).type === 2);
+      const hit = links.length ? pageAt(x, y) : null;
+      const pt = hit?.pt;
+      const top = pt ? [...links].reverse().find((a) => a.object.pageIndex === hit!.pageIndex && ptInRect(pt, a.object.rect as AnnoRect)) : undefined;
+      if (!top) { if (!el.hidden) el.hidden = true; return; }
+      const text = describeTarget((top.object as { target?: LinkTarget }).target) + (mode === 'view' ? '' : ' · right-click to edit');
+      if (el.textContent !== text) el.textContent = text;
+      el.hidden = false;
+      const w = el.offsetWidth;
+      el.style.left = `${Math.max(8, Math.min(x + 14, window.innerWidth - w - 8))}px`;
+      el.style.top = `${Math.min(y + 18, window.innerHeight - 40)}px`;
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(linkTipRaf.current), []);
+
+  // ── Bookmarks: write /Outlines (pdf-lib) and swap the document in place ──
+  const bookmarkCurrentDest = (): OutlineDest => {
+    const m = scrollProvidesRef.current?.getMetrics();
+    const cur = m?.currentPage ?? currentPage ?? 1;
+    const vis = m?.pageVisibilityMetrics?.find((p) => p.pageNumber === cur);
+    const fromTop = vis && vis.original.pageY > 1 ? Math.round(vis.original.pageY) : 0;
+    return { pageIndex: cur - 1, fit: 'xyz', fromTop, zoom: null };
+  };
+  const goToBookmark = (it: OutlineItem) => {
+    if (it.uri) { openExternal(it.uri); return; }
+    const d = it.dest;
+    if (!d) { notify('This bookmark has no destination. Right-click it → Set destination to current view.', { kind: 'info' }); return; }
+    const h = pageTopOf(d.pageIndex);
+    const fromTop = d.fromTop ?? (d.fit !== 'page' && d.top != null ? Math.max(0, h - d.top) : 0);
+    document.dispatchEvent(new Event('cpdf:navigate'));
+    scrollProvidesRef.current?.scrollToPage({ pageNumber: d.pageIndex + 1, pageCoordinates: fromTop > 1 ? { x: 0, y: fromTop } : undefined });
+  };
+  const commitOutline = async (items: OutlineItem[]): Promise<boolean> => {
+    if (!exportCap || !docCap) return false;
+    try {
+      const ab = await exportCap.saveAsCopy().toPromise();
+      if (!ab) throw new Error('Could not read the document.');
+      const srcBytes = new Uint8Array(ab);
+      const out = await writeOutline(srcBytes, items);
+      const buffer = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+      if (onDocumentUpdatedRef.current || !onDocumentReplacedRef.current) {
+        await docCap.openDocumentBuffer({ buffer, name: 'bookmarks.pdf', autoActivate: true }).toPromise();
+        onDocumentUpdatedRef.current?.(out, srcBytes);
+      } else {
+        onDocumentReplacedRef.current(out, srcBytes);
+      }
+      onEdited?.();
+      const signed = await countSignatures(await loadPdf(srcBytes)).catch(() => 0);
+      if (signed) notify('Bookmarks saved. This file’s digital signature doesn’t cover the change.', { kind: 'info', action: onUndo ? { label: 'Undo', onClick: onUndo } : undefined });
+      return true;
+    } catch (e) {
+      notify(`Couldn’t save the bookmarks: ${e instanceof Error ? e.message : 'unknown error'}`, { kind: 'error' });
+      return false;
+    }
+  };
+  const openPanelMenu = (x: number, y: number, label: string, entries: MenuEntry[], returnFocus: HTMLElement | null) => setCtxMenu({ x, y, label, entries, returnFocus });
   // ── OCR (PaddleOCR PP-OCRv5 in a worker) ──────────────────────────────────
   type OcrUi =
     | { phase: 'idle' }
@@ -5612,7 +5736,7 @@ export function Viewer({
       },
     },
     { id: 'thumbs', label: 'Page thumbnails', group: 'View', icon: 'thumbnails', checked: leftPanel === 'thumbs', run: () => toggleLeft('thumbs') },
-    { id: 'outline', label: 'Outline', group: 'View', icon: 'outline', checked: leftPanel === 'outline', run: () => toggleLeft('outline') },
+    { id: 'outline', label: 'Bookmarks', group: 'View', icon: 'outline', checked: leftPanel === 'outline', run: () => toggleLeft('outline') },
     { id: 'comments', label: 'Comments panel', group: 'View', icon: 'comments', checked: rightPanel === 'comments', run: () => toggleRight('comments') },
     { id: 'props', label: 'Properties panel', group: 'View', icon: 'properties', checked: rightPanel === 'props', run: () => toggleRight('props') },
     ...(aiPanel ? [{ id: 'ai', label: 'Ask AI about this PDF', group: 'View', icon: 'sparkles' as IconName, checked: rightPanel === 'ai', run: () => toggleRight('ai') }] : []),
@@ -5626,6 +5750,7 @@ export function Viewer({
     ...['ink', 'square', 'circle', 'lineArrow'].map((id) => tool(id, 'Draw')),
     { id: 'image', label: 'Insert image', group: 'Draw', icon: 'image', disabled: !canWrite, run: () => { ensureWrite(); imageInputRef.current?.click(); } },
     { id: 'edittext', label: 'Edit text', group: 'Edit', icon: 'text-edit', disabled: !canWrite, run: () => { ensureWrite(); if (!textEditing) void toggleTextEdit(); } },
+    { id: 'tool-link', label: 'Add link', group: 'Edit', icon: 'link', disabled: !canWrite, run: () => { if (activeToolId !== 'link') pickLink(); } },
     // Pages (rotate / extract / delete live in the Organize grid)
     { id: 'organize', label: 'Organize pages', group: 'Pages', icon: 'organize', disabled: !canWrite, run: openOrganize },
     { id: 'rotate-pages', label: 'Rotate pages', group: 'Pages', icon: 'rotate', disabled: !canWrite, run: openOrganize },
@@ -5661,6 +5786,11 @@ export function Viewer({
     id, label, icon: toolDef(id).icon, keys: toolDef(id).key.toUpperCase(), active: activeToolId === id, disabled: blocked, onSelect: () => pickTool(id),
   });
   const pickSign = () => { ensureWrite(); closeInlineEditors(); setSigning(true); };
+  const pickLink = () => {
+    const on = activeToolId !== 'link';
+    pickTool('link');
+    if (on) linkHintRef.current = notify('Drag across the text or area that should become a link.', { kind: 'info', testId: 'link-hint' });
+  };
   const pickTextEdit = () => { ensureWrite(); void toggleTextEdit(); };
   const pickImage = () => { ensureWrite(); imageInputRef.current?.click(); };
   const pickOcr = () => { ensureWrite(); void runOcr(); };
@@ -5689,6 +5819,7 @@ export function Viewer({
           { id: 'edittext', label: textEditing ? 'Stop editing text' : 'Edit text', icon: 'text-edit', title: 'Quick text edits — fix typos & short values', active: textEditing, disabled: blocked, onSelect: pickTextEdit },
           toolItem('freeText', 'Add text box'),
           { id: 'image', label: 'Add image', icon: 'image', keys: 'I', disabled: blocked, onSelect: pickImage },
+          { id: 'link', label: 'Add or edit link', icon: 'link', title: 'Drag over the area that should be a link — or select text and right-click → Add link', active: activeToolId === 'link', disabled: blocked, onSelect: pickLink },
         ] },
         { heading: 'Page design', items: hostIn('edit') },
       ],
@@ -5813,6 +5944,7 @@ export function Viewer({
       flyout: { label: 'More tools', entries: [
         { kind: 'item', id: 'edittext', label: textEditing ? 'Stop editing text' : 'Edit text', icon: 'text-edit', disabled: blocked, onSelect: pickTextEdit },
         { kind: 'item', id: 'image', label: 'Add image', icon: 'image', disabled: blocked, onSelect: pickImage },
+        { kind: 'item', id: 'link', label: 'Add link', icon: 'link', checked: activeToolId === 'link', disabled: blocked, onSelect: pickLink },
         { kind: 'item', id: 'redact', label: redacting ? 'Stop redacting' : 'Redact', icon: 'redact', disabled: blocked, onSelect: () => { ensureWrite(); toggleRedact(); } },
         { kind: 'item', id: 'organize', label: 'Organize pages', icon: 'organize', disabled: blocked, onSelect: openOrganize },
         { kind: 'item', id: 'ocr', label: 'Recognize text (OCR)', icon: 'scan', disabled: blocked || ocr.phase === 'running', onSelect: pickOcr },
@@ -5878,15 +6010,32 @@ export function Viewer({
         { kind: 'item', id: 'st', label: 'Strikethrough', icon: 'strikeout', disabled: writeMode === null, onSelect: () => applyMarkup('strikeout') },
         { kind: 'sep', id: 's1' },
         { kind: 'item', id: 'comment', label: 'Add comment', icon: 'comments', disabled: writeMode === null, onSelect: commentSelection },
+        { kind: 'item', id: 'link', label: 'Add link…', icon: 'link', disabled: writeMode === null, onSelect: linkFromSelection },
         { kind: 'item', id: 'redact', label: 'Redact', icon: 'redact', disabled: writeMode === null, onSelect: redactSelection },
         ...(q ? [{ kind: 'sep', id: 's2' } as MenuEntry, { kind: 'item', id: 'search', label: `Search for “${q}”`, icon: 'search', onSelect: () => { selectionCap?.clear(documentId); setSearchSeed({ q: short.slice(0, 200), n: Date.now() }); openFind(); } } as MenuEntry] : []),
       ],
     };
   };
   const annoMenu = (x: number, y: number, a: { object: { pageIndex: number; id: string } }, returnFocus: HTMLElement | null): CtxMenuState => {
-    const obj = a.object as { pageIndex: number; id: string; type?: number };
+    const obj = a.object as { pageIndex: number; id: string; type?: number; target?: LinkTarget };
     const isImage = obj.type === 13;
     const canEdit = editing;
+    if (obj.type === 2) {
+      const uri = obj.target?.type === 'action' ? obj.target.action.uri : undefined;
+      const where = describeTarget(obj.target);
+      const host = uri ? uriLabel(uri) : '';
+      const short = host.length > 40 ? `${host.slice(0, 39)}…` : host;
+      return {
+        x, y, returnFocus, label: 'Link',
+        entries: [
+          { kind: 'item', id: 'open', label: uri ? `${/^mailto:/i.test(uri) ? 'Write email to' : 'Open link'} — ${short}` : obj.target ? where : 'No destination set', icon: uri ? 'open' : 'outline', disabled: !obj.target, onSelect: () => followLink(obj.id) },
+          ...(uri ? [{ kind: 'item', id: 'copy', label: /^mailto:/i.test(uri) ? 'Copy email address' : 'Copy link address', icon: 'copy', onSelect: () => { void navigator.clipboard?.writeText(uri.replace(/^mailto:/i, '').split('?')[0]).then(() => notify('Copied.')).catch(() => notify('Couldn’t copy — your browser blocked the clipboard.', { kind: 'error' })); } } as MenuEntry] : []),
+          { kind: 'sep', id: 's1' },
+          writeItem('edit', 'Edit link…', 'pencil', () => editLink(obj.pageIndex, obj.id)),
+          writeItem('remove', 'Remove link', 'trash', () => removeLink(obj.pageIndex, obj.id)),
+        ],
+      };
+    }
     return {
       x, y, returnFocus, label: 'Annotation',
       entries: [
@@ -5928,6 +6077,7 @@ export function Viewer({
         { kind: 'sep', id: 's1' },
         writeItem('note', 'Add comment here', 'note', () => placeAt('textComment'), { disabled: blocked || !here }),
         writeItem('text', 'Add text here', 'text-tool', () => placeAt('freeText'), { disabled: blocked || !here }),
+        writeItem('link', 'Add link here…', 'link', () => { if (here) linkAt(here.pageIndex, here.x, here.y); }, { disabled: blocked || !here }),
         { kind: 'item', id: 'paste', label: 'Paste', icon: 'copy', keys: '⌘V', disabled: !clipboardRef.current.length || blocked, onSelect: () => { ensureWrite(); const clones = clipboardRef.current.map((o) => cloneAnn(o, 16, 16)); clones.forEach((c) => annoApi?.createAnnotation(c.pageIndex, c)); clipboardRef.current = clones; } },
         { kind: 'sep', id: 's2' },
         { kind: 'item', id: 'zin', label: 'Zoom in', icon: 'zoom-in', keys: '⌘+', onSelect: () => zoomApi?.zoomIn() },
@@ -6008,6 +6158,7 @@ export function Viewer({
     setCtxMenu(pageMenu(x, y, hit, returnFocus));
   };
   const onViewportContextMenu = (e: React.MouseEvent) => {
+    hideLinkTip();
     if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return; // native menu for typing
     e.preventDefault();
     void openContextAt(e.clientX, e.clientY, e.currentTarget as HTMLElement);
@@ -6260,7 +6411,7 @@ export function Viewer({
             {/* Floats over the canvas beside the page, below any task bar. */}
             {!presenting && !phone && <QuickTools tools={quickTools} after={historyTools} />}
             {!presenting && phone && <PagePill documentId={documentId} />}
-            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll. Shift+F10 opens the context menu" onContextMenu={onViewportContextMenu} onKeyDown={onViewportKeyDown} {...longPress} onPointerDownCapture={(e: React.PointerEvent) => { if (e.button === 2) e.stopPropagation(); }} onMouseDownCapture={(e: React.MouseEvent) => { if (e.button === 2) e.stopPropagation(); }}>
+            <Viewport documentId={documentId} className="cpdf__viewport" data-view-rotation={viewRotation} data-scroll-dir={scrollDir} tabIndex={0} role="region" aria-label="Document pages — use arrow keys or Page Up / Page Down to scroll. Shift+F10 opens the context menu" onContextMenu={onViewportContextMenu} onKeyDown={onViewportKeyDown} {...longPress} onPointerMove={(e: React.PointerEvent) => { longPress.onPointerMove(e); hoverLink(e); }} onPointerLeave={hideLinkTip} onPointerDownCapture={(e: React.PointerEvent) => { hideLinkTip(); if (e.button === 2) e.stopPropagation(); }} onMouseDownCapture={(e: React.MouseEvent) => { if (e.button === 2) e.stopPropagation(); }}>
               <Scroller
                 documentId={documentId}
                 renderPage={({ width, height, pageIndex }) => (
@@ -6314,6 +6465,7 @@ export function Viewer({
                               {writeMode !== null && (
                                 <>
                                   <IconButton icon="comments" label="Comment on selection" onClick={commentSelection} />
+                                  <IconButton icon="link" label="Add link to selection" onClick={linkFromSelection} />
                                   <IconButton icon="redact" label="Redact selected text" onClick={redactSelection} />
                                 </>
                               )}
@@ -6348,6 +6500,17 @@ export function Viewer({
                             <div ref={menuWrapperProps.ref} style={{ ...menuWrapperProps.style, zIndex: 50 }}>
                               <StickyComment note={obj} />
                             </div>
+                          );
+                        }
+                        // A link: what it does, not how it looks.
+                        if ((obj as { type?: number }).type === 2) {
+                          return (
+                            <AnnotationObjectBar wrapperProps={menuWrapperProps} label="Link actions">
+                              <IconButton icon="pencil" label="Edit link" onClick={() => editLink(obj.pageIndex, obj.id)} />
+                              <IconButton icon="open" label={`Follow link — ${describeTarget((obj as { target?: LinkTarget }).target)}`} onClick={() => followLink(obj.id)} />
+                              <span className="cpdf__tools-sep" aria-hidden="true" />
+                              <IconButton icon="trash" label="Remove link" onClick={() => removeLink(obj.pageIndex, obj.id)} />
+                            </AnnotationObjectBar>
                           );
                         }
                         // Edit / Suggest: ONE small bar for the selected object (Acrobat /
@@ -6413,7 +6576,18 @@ export function Viewer({
                 {dock === 'comments' && <CommentsSidebar documentId={documentId} comments={comments} currentPage={currentPage ?? 1} canEdit={mode !== 'view'} anchor={commentAnchor} onAnchorUsed={() => setCommentAnchor(null)} focusThreadId={commentFocus} onFocusHandled={() => setCommentFocus(null)} onClose={closeDock} />}
                 {dock === 'ai' && aiPanel}
                 {dock === 'thumbs' && <ThumbnailSidebar documentId={documentId} onClose={closeDock} onPageMenu={onThumbContextMenu} />}
-                {dock === 'outline' && <OutlineSidebar documentId={documentId} onClose={closeDock} />}
+                {dock === 'outline' && (
+                  <BookmarksPanel
+                    documentId={documentId}
+                    canWrite={!blocked && !presenting}
+                    beforeEdit={ensureWrite}
+                    onCommit={commitOutline}
+                    currentDest={bookmarkCurrentDest}
+                    defaultTitle={() => `Page ${(scrollProvidesRef.current?.getMetrics()?.currentPage ?? currentPage ?? 1)}`}
+                    onGo={goToBookmark}
+                    openMenu={openPanelMenu}
+                  />
+                )}
                 {dock === 'signatures' && <SigningSidebar signing={signingFlow} canEdit={mode !== 'view'} onClose={closeDock} onSwitchToEdit={switchToWrite} editLabel={writeLabel} />}
               </div>
             </aside>
@@ -6459,6 +6633,19 @@ export function Viewer({
           >
             {fa.fields.length} field{fa.fields.length === 1 ? '' : 's'} you placed will be removed. Fields already in the document are kept.
           </ConfirmDialog>
+        )}
+        <div ref={linkTipRef} className="cpdf__linktip" role="tooltip" data-testid="link-tip" hidden />
+        {linkDlg && (
+          <LinkDialog
+            editing={linkDlg.kind === 'edit'}
+            initial={linkDlg.kind === 'edit' ? linkDlg.spec : undefined}
+            pageCount={totalPages || 1}
+            currentPage={currentPage ?? 1}
+            pageTop={pageTopOf}
+            onSubmit={submitLink}
+            onCancel={cancelLink}
+            onRemove={linkDlg.kind === 'edit' ? removeFromDialog : undefined}
+          />
         )}
         {confirmRedact && (
           <RedactConfirm
