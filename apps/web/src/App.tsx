@@ -529,7 +529,11 @@ export function App() {
     if (!unbakedRef.current || !api.current) return null;
     try { return await api.current.getBytes(); } catch { return null; }
   };
-  const onDocumentReplaced = (bytes: Uint8Array, previous?: Uint8Array) => versionSerial(async () => {
+  // `earlier`: states before `previous`, oldest first (the annotation steps a
+  // reload would drop — UXD-7) → each becomes its own undo step.
+  const pushEarlier = (earlier?: Uint8Array[]) => { for (const e of earlier ?? []) if (e.byteLength) pushVersion(undoStack, pdfBlobUrl(e)); };
+  const onDocumentReplaced = (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => versionSerial(async () => {
+    pushEarlier(earlier);
     pushLeaving(undoStack, previous ?? (await bakeLive()));
     unbakedRef.current = false;
     clearStack(redoStack);
@@ -544,9 +548,10 @@ export function App() {
     return url;
   });
 
-  const onDocumentUpdated = (bytes: Uint8Array, previous?: Uint8Array) => {
+  const onDocumentUpdated = (bytes: Uint8Array, previous?: Uint8Array, earlier?: Uint8Array[]) => {
     // The viewer already shows `bytes` — only the editor can say what came
     // before (it passes `previous`, edits baked).
+    pushEarlier(earlier);
     pushLeaving(undoStack, previous);
     unbakedRef.current = false;
     clearStack(redoStack);
@@ -1541,7 +1546,7 @@ export function App() {
               onModeChange={changeMode}
               apiRef={api}
               onEdited={onViewerEdited}
-              onDocumentReplaced={(b, prev) => { void onDocumentReplaced(b, prev); }}
+              onDocumentReplaced={(b, prev, earlier) => { void onDocumentReplaced(b, prev, earlier); }}
               onDocumentUpdated={onDocumentUpdated}
               onUndo={undoAny}
               onRedo={redoAny}
