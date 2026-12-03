@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, Toaster, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
+import { CasualPdf, Icon, Illustration, allowedModes, useModalDialog, notify, Toaster, keyLabel, type Mode, type Role, type CasualPdfApi, type TaskAction, type TaskId, type ViewState } from '@casualoffice/pdf';
 import { boundVersions, serialQueue } from './versions';
 import { decideCollabServer, type CollabDecision } from './collab-allow';
 // The AI panel (agent loop, RAG, 50-type PII, transport) and the signing stack
@@ -1828,7 +1828,7 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <h3 className="kbd-group__title">{g.title}</h3>
               <dl className="dialog__shortcuts">
                 {g.items.map(([what, keys]) => (
-                  <div key={what}><dt>{what}</dt><dd>{keys}</dd></div>
+                  <div key={what}><dt>{keyLabel(what)}</dt><dd>{keyLabel(keys)}</dd></div>
                 ))}
               </dl>
             </section>

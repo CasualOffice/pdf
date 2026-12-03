@@ -88,7 +88,9 @@ try {
     return sub;
   };
   const view = await inGroup('View', ['Zoom in', 'Zoom out', 'Actual size', 'Fit width', 'Fit page', 'Rotate view clockwise', 'Two-page spread', 'Horizontal scrolling', 'Page thumbnails', 'Comments panel', 'Full screen', 'Dark theme']);
-  assert(/⌘\+/.test(await view.textContent()), 'View ▸ shows the zoom shortcut');
+  assert(/(⌘|Ctrl\+)\+/.test(await view.textContent()), 'View ▸ shows the zoom shortcut');
+  // UXD-25: off Apple, shortcuts read Ctrl+… not ⌘ (headless Linux here).
+  if (process.platform !== 'darwin') assert(!/⌘/.test(await view.textContent()) && /Ctrl\+/.test(await view.textContent()), 'View ▸ shortcuts use Ctrl+ off Apple');
   await page.keyboard.press('ArrowLeft'); // keyboard steps back out of a submenu
   await inGroup('Pages', ['Organize pages', 'Rotate pages', 'Extract pages', 'Recognize text (OCR)', 'All tools…']);
   await inGroup('Protect', ['Redact areas', 'Certify with digital ID…', 'Restrict permissions…']);

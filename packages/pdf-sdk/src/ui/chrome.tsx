@@ -55,6 +55,7 @@ import { useRenderCapability } from '@embedpdf/plugin-render/react';
 import { useReadAloud, ReadAloudBar, ReadAloudHighlight } from './read-aloud';
 import { IconButton } from './IconButton';
 import { loadSavedSignature, saveSignature, forgetSignature } from './saved-signature';
+import { keyLabel } from './platform';
 import { Icon, type IconName } from './icons';
 import type { Mode, CasualPdfApi, OutlineNode, CollabConfig, Identity, TaskId, TaskAction, ViewState, EditorCommand } from '../modes';
 import { useModalDialog, setFocusReturn, isModalOpen } from './use-dialog';
@@ -1565,7 +1566,7 @@ function MenuEntries({ entries, onPicked }: { entries: MenuEntry[]; onPicked: ()
           >
             <span className="cpdf__menu-icon">{en.swatch ? <span className="cpdf__menu-swatch" style={{ background: en.swatch }} /> : en.icon && <Icon name={en.icon} size={16} />}{en.checked && !en.icon && !en.swatch && <Icon name="check" size={16} />}</span>
             <span className="cpdf__menu-label">{en.label}</span>
-            {en.keys && <kbd className="cpdf__menu-keys">{en.keys}</kbd>}
+            {en.keys && <kbd className="cpdf__menu-keys">{keyLabel(en.keys)}</kbd>}
           </button>
         ),
       )}
@@ -1808,7 +1809,7 @@ function CommandPalette({ commands, onClose, onFindText }: { commands: Command[]
                   <span className="cpdf__menu-icon">{c.icon && <Icon name={c.icon} size={16} />}</span>
                   <span className="cpdf__menu-label">{c.label}</span>
                   {c.checked && <span className="cpdf__palette-on" aria-label="(on)"><Icon name="check" size={16} /></span>}
-                  {c.keys && <kbd className="cpdf__menu-keys">{c.keys}</kbd>}
+                  {c.keys && <kbd className="cpdf__menu-keys">{keyLabel(c.keys)}</kbd>}
                 </div>
               </Fragment>
             );
@@ -1954,6 +1955,9 @@ function QuickTools({ tools, after, phone, phoneMore }: { tools: QuickTool[]; af
     if (!list.length) return;
     rovingRef.current = Math.min(rovingRef.current, list.length - 1);
     list.forEach((b, i) => { b.tabIndex = i === rovingRef.current ? 0 : -1; });
+    // Flyout triggers are reached with → (or Alt+↓) from their tool — not extra
+    // Tab stops (UXD-26).
+    barRef.current?.querySelectorAll<HTMLElement>('.cpdf__qt-chev').forEach((c) => { c.tabIndex = -1; });
   });
   // Vertical bar: ↑/↓ between tools, → to a tool's flyout. Phone bar: ←/→.
   const next = phone ? 'ArrowRight' : 'ArrowDown';
@@ -1967,9 +1971,9 @@ function QuickTools({ tools, after, phone, phoneMore }: { tools: QuickTool[]; af
       if (!phone && e.key === 'ArrowLeft') (e.target as HTMLElement).closest('.cpdf__qt')?.querySelector<HTMLElement>('.cpdf__qt-main')?.focus();
       return;
     }
-    if (!phone && e.key === 'ArrowRight') {
+    if (!phone && (e.key === 'ArrowRight' || (e.altKey && e.key === 'ArrowDown'))) {
       const chev = list[i].closest('.cpdf__qt')?.querySelector<HTMLElement>('.cpdf__qt-chev');
-      if (chev) { e.preventDefault(); chev.focus(); }
+      if (chev) { e.preventDefault(); chev.focus(); if (e.altKey) chev.click(); }
       return;
     }
     const to = e.key === next ? (i + 1) % list.length : e.key === prev ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1;
@@ -2213,7 +2217,7 @@ function AllToolsPanel({
                       >
                         <span className="cpdf__tp-icon"><Icon name={it.icon} size={20} /></span>
                         <span className="cpdf__tp-label">{it.label}</span>
-                        {it.keys && <kbd className="cpdf__menu-keys">{it.keys}</kbd>}
+                        {it.keys && <kbd className="cpdf__menu-keys">{keyLabel(it.keys)}</kbd>}
                       </button>
                     </li>
                   ))}
@@ -2364,7 +2368,7 @@ function deleteWithUndo(
           action: {
             label: 'Undo',
             valid: () => gen.n === after,
-            invalidReason: 'Other changes were made since — use Undo (⌘Z) to step back',
+            invalidReason: keyLabel('Other changes were made since — use Undo (⌘Z) to step back'),
             onClick: () => { for (let i = 0; i < steps; i++) history.undo(); },
           },
         }
@@ -3413,7 +3417,7 @@ function CommentsSidebar({
             }}
           />
           <div className="cpdf__comment-new-actions">
-            <span className="cpdf__comment-new-hint">⌘⏎ to post</span>
+            <span className="cpdf__comment-new-hint">{keyLabel("⌘⏎")} to post</span>
             <button type="button" className="cpdf__reply-send" data-testid="comment-submit" disabled={!draft.trim()} onClick={postComment}>
               Comment
             </button>
@@ -3909,7 +3913,7 @@ function RedactConfirm({
               is no longer selectable; other pages keep their text. Use this for images or drawings.
             </>
           )}{' '}
-          You can undo (⌘Z) while the document is open; once you download, the removed content isn’t in the saved file.
+          You can undo ({keyLabel('⌘Z')}) while the document is open; once you download, the removed content isn’t in the saved file.
         </p>
         <div className="cpdf__confirm-acts">
           <button ref={cancelRef} type="button" className="cpdf__btn" onClick={onCancel} disabled={busy}>
@@ -4937,6 +4941,18 @@ export function Viewer({
 
   const { state: anno, provides: annoApi } = useAnnotation(documentId);
   const { provides: annoCap } = useAnnotationCapability();
+  // Properties opened BY a note (to type its text) closes again once nothing is
+  // selected and no tool is armed — it doesn't squat 320 px (UXD-30). A panel
+  // the user opened themselves stays.
+  const autoPropsRef = useRef(false);
+  const nothingPicked = !anno?.activeToolId && !(anno?.selectedUids?.length);
+  useEffect(() => {
+    if (!nothingPicked || !autoPropsRef.current) return;
+    autoPropsRef.current = false;
+    setRightPanel((cur) => (cur === 'props' ? null : cur));
+  }, [nothingPicked]);
+  // Opening the signature dialog puts any armed comment/draw tool down (UXD-21).
+  useEffect(() => { if (signing && annoApi?.getActiveTool()) annoApi.setActiveTool(null); }, [signing, annoApi]);
   const { provides: formCap } = useFormCapability();
   // Live collaboration (no-op when `collab` is omitted): bind this document's
   // annotation plugin bidirectionally to a Yjs room + surface remote peers and
@@ -6341,7 +6357,7 @@ export function Viewer({
       // the Properties panel), so typing goes into the note — not into tool
       // shortcuts (H/O/N/T…).
       if (ev.type === 'create' && annoApi.getActiveTool()?.id === 'textComment') {
-        setRightPanel('props');
+        setRightPanel((cur) => { if (cur !== 'props') autoPropsRef.current = true; return 'props'; });
       }
       if (ev.type === 'create' && REVERT_AFTER_CREATE.has(annoApi.getActiveTool()?.id ?? '')) {
         annoApi.setActiveTool(null);
@@ -6503,7 +6519,7 @@ export function Viewer({
         e.preventDefault();
         const target = textTarget();
         if (target === 'textComment') {
-          setRightPanel('props');
+          setRightPanel((cur) => { if (cur !== 'props') autoPropsRef.current = true; return 'props'; });
           const ch = e.key;
           requestAnimationFrame(() => {
             const ta = document.querySelector<HTMLTextAreaElement>(`#${ROOT_ID} .cpdf__comment-input`);
@@ -6976,7 +6992,7 @@ export function Viewer({
   // command; the organizer still rotates selected pages from its grid (UXD-15).
   const hostRotate = actions.find((a) => a.id === 'tool-rotate');
 
-  const toggleRight = (p: Exclude<RightPanel, null>) => setRightPanel((cur) => (cur === p ? null : p));
+  const toggleRight = (p: Exclude<RightPanel, null>) => { autoPropsRef.current = false; setRightPanel((cur) => (cur === p ? null : p)); };
   // Tool options live in the left tool panel (Acrobat) and the selected
   // object's bar — picking a tool never opens/closes a side panel, so the page
   // never jumps sideways under the pointer between two strokes.
@@ -7142,6 +7158,7 @@ export function Viewer({
       .map((a) => ({ id: `host-${a.id}`, label: a.label, icon: (a.icon ?? 'tools') as IconName, title: a.title, disabled: a.disabled, onSelect: a.onSelect }));
   // One dock beside the right rail; opening one panel closes the other.
   const openDock = (p: 'thumbs' | 'outline' | 'signatures' | 'props' | 'comments' | 'ai') => {
+    if (p === 'signatures' && activeToolId) annoApi?.setActiveTool(null);
     if (p === 'props' || p === 'comments' || p === 'ai') {
       setLeftPanel(null);
       toggleRight(p);
@@ -7354,6 +7371,9 @@ export function Viewer({
     c.onOpen?.();
   };
   const onTab = (id: string) => {
+    // A different tool set puts the armed comment/draw tool down (an eraser
+    // used to stay armed across the Sign tab and its dialogs — UXD-21).
+    if (id !== 'comment' && activeToolId) annoApi?.setActiveTool(null);
     if (toolsPanel === id) { setToolsPanel(null); return; }
     pickCategory(id);
   };
@@ -7963,7 +7983,7 @@ export function Viewer({
                         : editNote
                           ? editNote
                           : textRunsReady
-                            ? 'Click text to edit it, or a picture to move, resize, crop or replace it · Enter to apply · Esc to cancel · ⌘Z undo'
+                            ? keyLabel('Click text to edit it, or a picture to move, resize, crop or replace it · Enter to apply · Esc to cancel · ⌘Z undo')
                             : 'Analyzing text runs…'}
                   </span>
                   {(editError || editNote) && (
@@ -8021,7 +8041,7 @@ export function Viewer({
                             : fa.proposals.length
                               ? `${fa.proposals.length} suggested field${fa.proposals.length === 1 ? '' : 's'} — ✓ to add, ✕ to dismiss`
                               : fa.fields.length
-                                ? `${fa.fields.length} new field${fa.fields.length === 1 ? '' : 's'} — drag to move, handles resize, ⌘D duplicates`
+                                ? `${fa.fields.length} new field${fa.fields.length === 1 ? '' : 's'} — drag to move, handles resize, ${keyLabel("⌘D")} duplicates`
                                 : 'Pick a field type, then click the page'}
                   </span>
                   {!fa.active && <button type="button" className="cpdf__btn" onClick={() => { startFormAuthoring(); setToolsPanel('forms'); }}>Resume</button>}

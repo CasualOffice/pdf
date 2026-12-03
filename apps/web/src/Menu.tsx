@@ -8,7 +8,7 @@
  * `menuitemcheckbox` for toggles), Escape closes — however the menu was opened.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { setFocusReturn } from '@casualoffice/pdf';
+import { setFocusReturn, keyLabel } from '@casualoffice/pdf';
 
 export interface MenuItemDef {
   label?: string;
@@ -225,7 +225,7 @@ export function MenuBar({ menus }: { menus: MenuDef[] }) {
                   >
                     <span className="menubar__check" aria-hidden="true">{it.checked && <CheckMark />}</span>
                     <span className="menubar__item-label">{it.label}</span>
-                    {it.shortcut && <span className="menubar__item-sc">{it.shortcut}</span>}
+                    {it.shortcut && <span className="menubar__item-sc">{keyLabel(it.shortcut)}</span>}
                   </button>
                 ),
               );
